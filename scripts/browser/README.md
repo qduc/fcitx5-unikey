@@ -42,11 +42,60 @@ XWayland, browser extensions or physical mouse events.
 
 ## Desktop applications
 
-Run `scripts/test-apps.sh` after building. It uses the same isolation and
-checks the final sentence in KWrite, VS Code and Konsole. Use
-`IMMEDIATE_COMMIT=False scripts/test-apps.sh` for a preedit control.
-VS Code and Konsole deliberately use preedit even with Immediate Commit
-enabled because these clients can ignore or reorder surrounding deletions.
+Run `scripts/test-apps.sh` after building. It tests UniKey VNI, standalone VNI
+and UniKey Telex in separate KWin and Fcitx5 sessions with disposable profiles.
+The default app list is `kwrite kate code konsole writer`. The last command
+uses LibreOffice Writer with the GTK3 backend. Install the selected apps and
+their Wayland backends before running the launcher.
+
+```sh
+scripts/test-apps.sh
+APP_COMPOSER=standalone-vni scripts/test-apps.sh kwrite writer
+IMMEDIATE_COMMIT=False scripts/test-apps.sh
+TRACE_EDITS=1 BUILD_DIR=build-unit scripts/test-apps.sh writer
+```
+
+The suite checks consecutive tone and shape keys, five consecutive sentences
+at roughly 24 ms per key, mixed English and Vietnamese, Backspace before and
+after a word boundary, and two Shift taps to restore raw keys. It checks
+retoning after Left and Right in every app. The document tests also retone a
+word inside an existing sentence and replace selected text with a literal key.
+The Konsole case sends completed lines to a Python Readline receiver without
+shell interpretation. It has no editable selection or prefilled document.
+
+The driver copies final editor text through the private clipboard or reads the
+line received in Konsole. It identifies preedit and commit from native Wayland
+events before Space. For immediately committed editor text it also verifies the
+reported caret positions for both retoning trials. `LIMITED` records an observed
+preedit fallback or literal key where committed-word editing is unavailable.
+A mismatch or a missing required observation exits nonzero. Reports under
+`build/apps-test.*` contain versions and the addon digest. Each composer folder
+has `results.txt`, per-app JSONL reports with focused Fcitx contexts and
+Wayland edit events, and raw application and compositor logs.
+
+### Measured in Fedora KDE
+
+KWin 6.8.4 and Fcitx5 5.1.25, with Qt 6.12.1 and GTK 3.24.52. The three
+composers were exercised with Immediate Commit enabled.
+
+| Application and field | Native Wayland frontend | Both VNI composers | Telex |
+| --- | --- | --- | --- |
+| KWrite 26.12.0 document | Qt text-input-v2 | Full | Preedit only |
+| Kate 26.12.0 document | Qt text-input-v2 | Full | Preedit only |
+| VS Code 1.150.0 editor | Electron 43.8.13 text-input-v3 | Preedit only | Preedit only |
+| Konsole 26.12.0 input line | Qt text-input-v2 | Preedit only | Preedit only |
+| LibreOffice Writer 26.8.3.1 document | GTK3 text-input-v3 | Preedit only | Preedit only |
+
+Telex committed immediately in KWrite and Kate. The committed-word retoning
+checks inserted a literal `f`, which limits the compatibility classification
+to Preedit only.
+
+Writer's Fedora GTK3 path reported `libreoffice-startcenter` to Fcitx5. Before
+that identifier was included in the preedit policy, retoning the `má` in
+`giữ má; cuối` could replace it with `ca2`. The Writer sentence test covers
+that case. The table covers ordinary synthetic documents and a terminal line.
+Other Writer backends, sandboxed app packages and terminal TUI editors need
+their own runs.
 
 ## User override
 

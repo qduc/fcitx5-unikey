@@ -13,14 +13,35 @@ for required in bin/libunikey.so src/unikey-addon.conf src/unikey.conf; do
     exit 1
   fi
 done
-home=$(mktemp -d /tmp/unikey-apps.XXXXXXXX)
-trap 'rm -rf -- "$home"' EXIT
+app_composer=${APP_COMPOSER:-all}
+case "$app_composer" in
+  all) composers=(unikey-vni standalone-vni telex) ;;
+  unikey-vni|standalone-vni|telex) composers=("$app_composer") ;;
+  *) echo 'APP_COMPOSER must be all, unikey-vni, standalone-vni or telex.' >&2; exit 2 ;;
+esac
+test_home=$(mktemp -d /tmp/unikey-apps.XXXXXXXX)
+trap 'rm -rf -- "$test_home"' EXIT
 logs=$(mktemp -d "$build/apps-test.XXXXXXXX")
-echo "VNI ImmediateCommit=$immediate_commit. Logs: $logs"
-mkdir -p "$home/.config/fcitx5/conf" "$home/.local/share/fcitx5/"{addon,inputmethod}
-cp "$build/src/unikey-addon.conf" "$home/.local/share/fcitx5/addon/unikey.conf"
-cp "$build/src/unikey.conf" "$home/.local/share/fcitx5/inputmethod/"
-cat >"$home/.config/fcitx5/profile" <<'PROFILE'
+echo "Desktop app reports: $logs"
+{
+  kwin_wayland --version
+  fcitx5 --version
+  sha256sum "$build/bin/libunikey.so"
+  if command -v rpm >/dev/null; then
+    rpm -q kwrite kate code konsole libreoffice-writer libreoffice-gtk3 gtk3 qt6-qtbase qt6-qtwayland || true
+  fi
+} >"$logs/versions.txt"
+status=0
+for composer in "${composers[@]}"; do
+  home="$test_home/$composer"
+  config="$home/.config/fcitx5"
+  data="$home/.local/share/fcitx5"
+  session_logs="$logs/$composer"
+  mkdir -m700 -p "$home/runtime" "$config/conf" "$data/"{addon,inputmethod} "$session_logs"
+  cp "$build/src/unikey-addon.conf" "$data/addon/unikey.conf"
+  cp "$build/src/unikey.conf" "$data/inputmethod/"
+  printf '[Hotkey]\nAltTriggerKeys=\n' >"$config/config"
+  cat >"$config/profile" <<'PROFILE'
 [Groups/0]
 Name=Default
 Default Layout=us
@@ -35,13 +56,37 @@ Name=unikey
 [GroupOrder]
 0=Default
 PROFILE
-printf 'InputMethod=VNI\nImmediateCommit=%s\nModifySurroundingText=True\nSpellCheck=True\nAutoNonVnRestore=True\nMacro=False\nProcessWAtBegin=False\n' "$immediate_commit" >"$home/.config/fcitx5/conf/unikey.conf"
-status=0
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home" \
-  FCITX_ADDON_DIRS="$build/bin:/usr/lib64/fcitx5" LIBGL_ALWAYS_SOFTWARE=1 \
-  dbus-run-session -- /usr/bin/python3 -Bu scripts/browser/apps.py "$logs" "$@" >"$logs/results.txt" 2>"$logs/session.log" || status=$?
-cat "$logs/results.txt"
-if (( status )); then
-  tail -12 "$logs/session.log" >&2
-fi
+  input_method=VNI
+  standalone=False
+  case "$composer" in
+    standalone-vni) standalone=True ;;
+    telex) input_method=Telex ;;
+  esac
+  cat >"$config/conf/unikey.conf" <<CONF
+InputMethod=$input_method
+StandaloneVNI=$standalone
+ImmediateCommit=$immediate_commit
+ModifySurroundingText=$immediate_commit
+SpellCheck=True
+AutoNonVnRestore=True
+Macro=False
+ProcessWAtBegin=False
+CONF
+  if [[ ${TRACE_EDITS:-0} == 1 ]]; then
+    printf '%s\n' '#!/bin/sh' 'exec /usr/bin/fcitx5 --verbose unikey=5' >"$home/trace-fcitx"
+    chmod +x "$home/trace-fcitx"
+  fi
+  echo "$composer ImmediateCommit=$immediate_commit"
+  session_status=0
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home/runtime" \
+    FCITX_ADDON_DIRS="$build/bin:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
+    LIBGL_ALWAYS_SOFTWARE=1 APP_COMPOSER="$composer" IMMEDIATE_COMMIT="$immediate_commit" \
+    dbus-run-session -- /usr/bin/python3 -Bu scripts/browser/apps.py "$session_logs" "$@" \
+      >"$session_logs/results.txt" 2>"$session_logs/session.log" || session_status=$?
+  cat "$session_logs/results.txt"
+  if (( session_status )); then
+    status=$session_status
+    tail -12 "$session_logs/session.log" >&2
+  fi
+done
 exit "$status"

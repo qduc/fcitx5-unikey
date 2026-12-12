@@ -1,18 +1,20 @@
-"""Type a VNI phrase into desktop applications in a private KWin session."""
+"""Exercise Vietnamese composition in desktop applications in private KWin."""
 
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess as sp
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from gi.repository import GLib
+
+from desktop_cases import BACKSPACE, END, cases
 from keyboard import Keyboard
 
-EXPECTED = "xin chào tiếng việt"
-TYPED = "xin chao2 tie6ng1 vie6t5"
 KEYS = dict(
     zip(
         "1234567890qwertyuiopasdfghjklzxcvbnm ",
@@ -25,8 +27,13 @@ KEYS = dict(
         ),
     )
 )
+KEYS.update({",": 51, ".": 52})
 READY = "Unikey input test"
-APPS = ("kwrite", "code", "konsole")
+APPS = ("kwrite", "kate", "code", "konsole", "writer")
+TEXT_INPUT = re.compile(
+    r'\b(zwp_text_input_v[23])#\d+\.'
+    r'(preedit_string|commit_string|set_surrounding_text|delete_surrounding_text)\((.*)\)$'
+)
 
 
 def wait_for(check, description, timeout=10):
@@ -64,38 +71,89 @@ def switch_to_unikey():
             sp.check_output(["fcitx5-remote", "-n"], timeout=2, text=True).strip()
             == "unikey"
         ),
-        "VNI input method activation",
+        "UniKey input method activation",
         3,
     )
 
 
-def wait_for_editor(kb):
-    def selected_marker():
-        sp.run(["wl-copy", "--clear"], check=True, timeout=2)
+def clipboard(kb, select_all=False):
+    sp.run(["wl-copy", "--clear"], check=True, timeout=2)
+    if select_all:
         kb.press(KEYS["a"], ctrl=True)
-        kb.press(KEYS["c"], ctrl=True)
-        selected = sp.run(
-            ["wl-paste", "-n"], capture_output=True, text=True, timeout=2, check=False
-        )
-        return selected.stdout.strip() == READY
+    kb.press(KEYS["c"], ctrl=True)
+    return sp.run(
+        ["wl-paste", "-n"], capture_output=True, text=True, timeout=2
+    )
 
-    wait_for(selected_marker, "editor focus and initial document", 20)
+
+def wait_for_editor(kb, app, process):
+    def selected_marker():
+        if process.poll() not in (None, 0):
+            raise RuntimeError(f"Application exited with status {process.returncode}")
+        if app == "writer":
+            kb.press(1)  # Dismiss initial tips.
+            kb.press(64, ctrl=True)  # Ctrl+F6 moves focus to the document.
+        result = clipboard(kb, select_all=True)
+        return result.returncode == 0 and result.stdout == READY
+
+    wait_for(selected_marker, "editor focus and initial document", 30)
+    if app == "writer":
+        # The first-run dialog can open after the document first takes focus.
+        time.sleep(0.65)
+        wait_for(selected_marker, "Writer document focus after startup", 10)
+
+
+def writer_command(home):
+    document = home / "test.fodt"
+    document.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" '
+        'office:mimetype="application/vnd.oasis.opendocument.text">'
+        f"<office:body><office:text><text:p>{READY}</text:p></office:text></office:body>"
+        "</office:document>",
+        encoding="utf-8",
+    )
+    profile = home / "writer-profile"
+    user = profile / "user"
+    user.mkdir(parents=True)
+    settings = [
+        ("/org.openoffice.Office.Common/Misc", "ShowTipOfTheDay"),
+        ("/org.openoffice.Office.Common/Misc", "FirstRun"),
+        ("/org.openoffice.Office.Common/AutoCorrect", "CapitalAtStartSentence"),
+        ("/org.openoffice.Office.UI.Infobar/Enabled", "WhatsNew"),
+        ("/org.openoffice.Office.Writer/AutoFunction/Format/Option", "CapitalAtStartSentence"),
+        ("/org.openoffice.Setup/Product", "WhatsNew"),
+    ]
+    (user / "registrymodifications.xcu").write_text(
+        '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
+        + "".join(
+            f'<item oor:path="{path}"><prop oor:name="{name}" oor:op="fuse">'
+            "<value>false</value></prop></item>"
+            for path, name in settings
+        )
+        + "</oor:items>",
+        encoding="utf-8",
+    )
+    return [
+        "env", "GDK_BACKEND=wayland", "SAL_USE_VCLPLUGIN=gtk3",
+        "libreoffice", f"-env:UserInstallation={profile.as_uri()}",
+        "--writer", "--norestore", document,
+    ]
 
 
 def app_command(app, home, result, ready):
     if app == "konsole":
-        # Canonical terminal input lets Enter finish the line. No shell runs it.
-        receiver = (
-            "from pathlib import Path; import sys, time; "
-            "Path(sys.argv[1]).touch(); "
-            "Path(sys.argv[2]).write_text(input(), encoding='utf-8'); "
-            "time.sleep(15)"
-        )
-        return ["konsole", "-e", "/usr/bin/python3", "-c", receiver, ready, result]
+        receiver = Path(__file__).with_name("terminal_receiver.py")
+        return ["konsole", "-e", "/usr/bin/python3", receiver, ready, result]
+    if app == "writer":
+        return writer_command(home)
 
     result.write_text(READY, encoding="utf-8")
     if app == "kwrite":
         return ["kwrite", result]
+    if app == "kate":
+        return ["kate", "--startanon", result]
 
     profile = home / "vscode"
     settings = profile / "User" / "settings.json"
@@ -108,6 +166,7 @@ def app_command(app, home, result, ready):
                 "update.mode": "none",
                 "extensions.autoCheckUpdates": False,
                 "editor.formatOnSave": False,
+                "editor.emptySelectionClipboard": False,
                 "editor.wordBasedSuggestions": "off",
                 "editor.quickSuggestions": {
                     "other": "off",
@@ -119,70 +178,213 @@ def app_command(app, home, result, ready):
         encoding="utf-8",
     )
     return [
-        "code",
-        "--new-window",
-        "--ozone-platform=wayland",
-        "--enable-wayland-ime",
-        "--wayland-text-input-version=3",
-        "--disable-extensions",
-        "--skip-welcome",
-        "--skip-release-notes",
-        "--disable-background-networking",
-        "--proxy-server=http://127.0.0.1:1",
-        "--user-data-dir",
-        profile,
-        "--extensions-dir",
-        home / "extensions",
-        result,
+        "code", "--verbose", "--new-window",
+        "--ozone-platform=wayland", "--enable-wayland-ime", "--wayland-text-input-version=3",
+        "--disable-extensions", "--skip-welcome", "--skip-release-notes",
+        "--disable-background-networking", "--proxy-server=http://127.0.0.1:1",
+        "--user-data-dir", profile, "--extensions-dir", home / "extensions", result,
     ]
 
 
+def send_keys(kb, keys, fast):
+    for keys_or_code in keys:
+        if isinstance(keys_or_code, int):
+            kb.press(keys_or_code)
+        else:
+            for char in keys_or_code:
+                kb.press(KEYS[char])
+                if not fast:
+                    time.sleep(0.025)
+
+
+def prepare_editor(kb, trial):
+    sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
+    kb.press(KEYS["a"], ctrl=True)
+    if trial.seed:
+        sp.run(["wl-copy"], input=trial.seed, text=True, check=True, timeout=2)
+        kb.press(KEYS["v"], ctrl=True)
+        # Chromium reads the Wayland clipboard and applies the paste asynchronously.
+        # Let it fetch the seed before the verification copy clears the clipboard.
+        time.sleep(0.25)
+
+        def seeded():
+            selected = clipboard(kb, select_all=True)
+            return selected.returncode == 0 and selected.stdout == trial.seed
+
+        wait_for(seeded, f"editor to contain the seed {trial.seed!r}", 3)
+        if not trial.selected:
+            kb.press(END)
+    else:
+        kb.press(BACKSPACE)
+
+
+def editor_text(kb):
+    result = clipboard(kb, select_all=True)
+    if result.returncode:
+        raise RuntimeError("Application did not copy the test document")
+    return result.stdout
+
+
+def terminal_lines(report):
+    return [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
+
+
+def read_trace(trace, offset):
+    with trace.open("rb") as entry:
+        entry.seek(offset)
+        lines = entry.read().decode("utf-8", errors="replace").splitlines()
+    return [line for line in lines if TEXT_INPUT.search(line)]
+
+
+def observed_composition(lines, expected):
+    for line in reversed(lines):
+        event = TEXT_INPUT.search(line)
+        if event[2] in ("preedit_string", "commit_string") and event[3].split('"')[:2] == ["", expected]:
+            return event[1], "preedit" if event[2] == "preedit_string" else "committed"
+    return None, None
+
+
+def observed_carets(lines, expected):
+    reports = (TEXT_INPUT.search(line) for line in lines)
+    surrounding = (report[3] for report in reports if report[2] == "set_surrounding_text")
+    for text, position in expected:
+        # Wayland positions count UTF-8 bytes instead of Unicode characters.
+        offset = len(text[:position].encode("utf-8"))
+        args = f'"{text}", {offset}, {offset}'
+        if not any(report == args for report in surrounding):
+            return False
+    return True
+
+
+def debug_context(kb):
+    debug, = kb.bus.call_sync(
+        "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1",
+        "DebugInfo", None, None, 0, 2000, None,
+    ).unpack()
+    active_contexts = [line.strip() for line in debug.splitlines() if line.endswith("focus:1")]
+    if len(active_contexts) != 1:
+        raise RuntimeError(f"Expected one focused Fcitx context: {debug}")
+    return active_contexts[0]
+
+
+def run_trial(app, kb, trial, trace, result, configured, commits_immediately):
+    terminal = app == "konsole"
+    start = trace.stat().st_size
+    if terminal:
+        before = len(terminal_lines(result))
+    else:
+        prepare_editor(kb, trial)
+    switch_to_unikey()
+    offset = trace.stat().st_size
+    send_keys(kb, trial.keys, trial.fast)
+
+    protocol = mode = None
+    if trial.before_boundary:
+        time.sleep(0.25)
+        protocol, mode = observed_composition(read_trace(trace, offset), trial.before_boundary)
+        kb.press(KEYS[" "])
+
+    if terminal:
+        kb.press(28)  # Submit this line to the receiver.
+        wait_for(lambda: len(terminal_lines(result)) > before, "terminal to receive a line", 4)
+        actual = terminal_lines(result)[before]
+    else:
+        time.sleep(0.2)
+        actual = editor_text(kb)
+
+    wayland = read_trace(trace, start)
+    caret_verified = observed_carets(read_trace(trace, offset), trial.carets) if trial.carets else None
+    fallback = trial.fallback is not None and actual == trial.fallback
+    if actual != trial.expected and not fallback:
+        status = "FAIL"
+    elif trial.before_boundary and mode is None:
+        status = "UNVERIFIED"
+    elif commits_immediately and not terminal and caret_verified is False:
+        status = "UNVERIFIED"
+    elif not configured and (mode == "committed" or (trial.fallback is not None and not fallback)):
+        status = "FAIL"
+    elif fallback or (configured and mode == "preedit"):
+        status = "LIMITED" if configured else "PASS"
+    else:
+        status = "PASS"
+    return dict(
+        status=status, expected=trial.expected, actual=actual, fallback=trial.fallback,
+        before_boundary=mode, keys=trial.keys, seed=trial.seed, selected=trial.selected,
+        protocol=protocol, expected_carets=trial.carets, caret_verified=caret_verified, wayland=wayland,
+    )
+
+
 def test_app(app, logs, home, kb):
-    result = home / f"{app}.txt"
-    ready = home / f"{app}.ready"
-    process = launch(logs, app, app_command(app, home, result, ready))
+    home = home / app
+    home.mkdir()
+    result = home / "test.txt"
+    ready = home / "terminal.ready"
+    command = [
+        "env", "QT_QPA_PLATFORM=wayland", "WAYLAND_DEBUG=client",
+        *app_command(app, home, result, ready),
+    ]
+    process = launch(logs, app, command)
     try:
+        sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
         if app == "konsole":
             wait_for(ready.exists, "terminal input receiver")
-            time.sleep(1)
+            time.sleep(0.5)
         else:
-            wait_for_editor(kb)
-            # VS Code can copy the entire line even with no selection.
-            # Verify the saved starting buffer before sending any VNI keys.
-            kb.press(KEYS["a"], ctrl=True)
-            kb.press(14)
-            kb.press(KEYS["s"], ctrl=True)
-            wait_for(lambda: result.exists() and not result.read_text().strip(),
-                     "editor to save the cleared marker")
+            wait_for_editor(kb, app, process)
         switch_to_unikey()
         pid = kb.owner("org.fcitx.Fcitx5")
         module = os.environ["FCITX_ADDON_DIRS"].split(":")[0] + "/libunikey.so"
         if module not in Path(f"/proc/{pid}/maps").read_text():
             raise RuntimeError("Local addon not loaded")
-        for character in TYPED:
-            kb.press(KEYS[character])
-            time.sleep(0.14)
-        kb.press(28)  # Enter commits the final word and completes the line.
-        if app != "konsole":
-            kb.press(KEYS["s"], ctrl=True)
-        wait_for(
-            lambda: (
-                result.exists() and bool(result.read_text(encoding="utf-8").strip())
-            ),
-            "application to record the typed text",
-        )
-        actual = result.read_text(encoding="utf-8").rstrip("\n")
-        passed = actual == EXPECTED
-        print(f"{app} {'PASS' if passed else 'FAIL'} {actual!r} expected {EXPECTED!r}")
-        return passed
+
+        composer = os.environ["APP_COMPOSER"]
+        configured = os.environ["IMMEDIATE_COMMIT"] == "True"
+        trace = logs / f"{app}.log"
+        outcomes = []
+        protocol = mode = None
+        with (logs / f"{app}.jsonl").open("w", encoding="utf-8", buffering=1) as report:
+            for trial in cases(composer, app == "konsole"):
+                try:
+                    context = debug_context(kb)
+                    outcome = run_trial(app, kb, trial, trace, result, configured, mode == "committed")
+                    outcome["context"] = context
+                    if outcome["before_boundary"]:
+                        protocol, mode = outcome["protocol"], outcome["before_boundary"]
+                except (OSError, RuntimeError, ValueError, GLib.Error, sp.SubprocessError) as error:
+                    outcome = dict(status="ERROR", reason=str(error))
+                outcome.update(app=app, composer=composer, immediate_commit=configured, operation=trial.name)
+                report.write(json.dumps(outcome, ensure_ascii=False) + "\n")
+                status = outcome["status"]
+                outcomes.append(status)
+                print(f"{app} {trial.name} {status}", end="")
+                if status in ("LIMITED", "FAIL"):
+                    print(f" {outcome['actual']!r} expected {outcome['expected']!r}", end="")
+                elif status == "ERROR":
+                    print(f" {outcome['reason'].splitlines()[0]}", end="")
+                elif status == "UNVERIFIED":
+                    print(" [missing composition or caret event]", end="")
+                if outcome.get("before_boundary"):
+                    print(f" [{outcome['before_boundary']}]", end="")
+                print()
+        if "FAIL" in outcomes:
+            classification = "Failing"
+        elif "ERROR" in outcomes or "UNVERIFIED" in outcomes:
+            classification = "Unverified"
+        elif mode == "preedit" or "LIMITED" in outcomes:
+            classification = "Preedit only"
+        else:
+            classification = "Full"
+        print(f"{app} {protocol or 'unconfirmed protocol'}: {classification}")
+        return classification in ("Full", "Preedit only")
     finally:
         stop(process)
 
 
 @contextmanager
-def private_session(logs):
+def private_session(logs, *, start_input_method=True):
     trace = Path.home() / "trace-fcitx"
     native = os.environ.get("NATIVE_IBUS")
+    start_fcitx = start_input_method and not native
     kwin = launch(
         logs,
         "kwin",
@@ -194,7 +396,7 @@ def private_session(logs):
             "--no-kactivities",
             "--socket",
             "unikey-test",
-            *([] if native else ["--inputmethod", str(trace) if trace.exists() else "/usr/bin/fcitx5"]),
+            *(["--inputmethod", str(trace) if trace.exists() else "/usr/bin/fcitx5"] if start_fcitx else []),
         ],
     )
     try:
@@ -206,7 +408,7 @@ def private_session(logs):
                 text=True,
                 timeout=2,
             )
-            return "org.kde.KWin " in names and (native or "org.fcitx.Fcitx5 " in names)
+            return "org.kde.KWin " in names and (not start_fcitx or "org.fcitx.Fcitx5 " in names)
 
         wait_for(services_ready, "private desktop services")
         if native:
@@ -239,10 +441,10 @@ def main():
         for app in args.apps or APPS:
             try:
                 results.append(test_app(app, args.logs, home, kb))
-            except (OSError, RuntimeError, sp.SubprocessError) as error:
+            except (OSError, RuntimeError, GLib.Error, sp.SubprocessError) as error:
                 print(f"{app} ERROR {error}")
                 results.append(False)
-    print(f"{sum(results)}/{len(results)} apps passed")
+    print(f"{sum(results)}/{len(results)} apps completed without failures or unverified checks")
     return int(not all(results))
 
 
