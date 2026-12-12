@@ -376,6 +376,7 @@ void UnikeyState::clearImmediateCommitHistory() {
     previousSource_.clear();
     wordContext_.reset();
     pending_.reset();
+    initialPrefixBytes_ = 0;
     editor_.clearHistory();
     if (firefoxLocation_ == FirefoxLocation::Word) {
         firefoxLocation_ = FirefoxLocation::None;
@@ -456,6 +457,43 @@ static bool isNativeDeletion(const SurroundingText &source, const viet::Snapshot
                before.substr(viet::utf8::byteOffset(before, end)), st.text.substr(caret));
 }
 
+// On direct D-Bus the first report can arrive after both appends and
+// a tone key. A single matching echo might be stale. Learn the caret
+// from a proper prefix, then require monotonic progress to the full
+// source. A different first report leaves the literal fallback intact.
+void UnikeyState::observeInitialPrefix() {
+    if (!initialPrefixBytes_ || (expectedCursor_ >= 0 && !*initialPrefixBytes_) ||
+        ic_->frontendName() != "dbus" || !verifyRewrites()) {
+        return;
+    }
+    const auto &word = pending_ ? pending_->before : editor_.history().word();
+    if (word.empty()) {
+        return;
+    }
+    const auto st = editSnapshot();
+    const bool prefix = st.valid && st.surrounding && !st.selected && !st.url &&
+                        !st.text.empty() && st.cursor == st.anchor &&
+                        word.starts_with(st.text) &&
+                        st.cursor == viet::utf8::lengthValidated(st.text);
+    if (*initialPrefixBytes_) {
+        if (!prefix || st.text.size() < *initialPrefixBytes_) {
+            clearImmediateCommitHistory();
+            return;
+        }
+    } else if (prefix && st.text.size() < word.size() && !wordContext_) {
+        expectedCursor_ = static_cast<int>(utf8::length(word));
+        wordContext_ = WordContext{0, {}, {}};
+    } else {
+        initialPrefixBytes_.reset();
+        return;
+    }
+    if (word.size() == st.text.size()) {
+        initialPrefixBytes_.reset();
+    } else {
+        initialPrefixBytes_ = st.text.size();
+    }
+}
+
 void UnikeyState::surroundingChanged(bool current) {
     current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
     surroundingCurrent_ = current;
@@ -489,6 +527,7 @@ void UnikeyState::surroundingChanged(bool current) {
     }
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
                          << " valid=" << (current && ic_->surroundingText().isValid());
+    observeInitialPrefix();
     if (current) {
         if (!replacementCommit_.empty()) {
             // Firefox can echo fragments of the old selection long after
@@ -871,6 +910,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                                snapshot.expectedCursor == previousCursor_ &&
                                wordContext_->start == snapshot.cursor;
     if (before.empty() && !reuseBoundary) {
+        initialPrefixBytes_ = 0;
         wordContext_.reset();
     }
     if (event.type == viet::EventType::Restore) {

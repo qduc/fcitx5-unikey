@@ -138,11 +138,31 @@ the user's own Backspace. A timer can never authorize a deletion.
 Selection, focus loss and context reset cancel the pending edit.
 Navigation retires old snapshots until the frontend supplies new text.
 
-Direct Fcitx and Ozone clients can also report an earlier letter during
-rapid typing. Wait for the same source confirmation there, without
-issuing Firefox's empty commits. For GTK Firefox and native Wayland
-Electron, compose new words in preedit and retone confirmed committed
-text. Retain this preedit if GTK briefly withdraws surrounding text.
+In ordinary fields on Wayland, Fcitx D-Bus and the Fcitx IBus bridge,
+the next keystroke can arrive before the application reports a commit.
+Append only the new suffix when extending a word. For example, extending
+`xi` to `xin` requires only inserting `n`. Verify the source before an
+edit that needs deletion. Application-specific rules still apply. Only
+Firefox uses empty commits to refresh the report. For GTK Firefox and
+native Wayland Electron, compose new words in preedit and retone confirmed
+committed text. Retain this preedit if GTK briefly withdraws surrounding
+text.
+
+A direct D-Bus client can first report `c` at offset 1 after the
+engine has already sent `ca` and received a tone key. Treat that proper
+prefix as a tentative position. It must grow to the complete source at
+its end before the addon can delete text. A shorter report, a moved
+caret or an incompatible document cancels the pending edit. Without a
+starting caret or a prefix, a single late echo cannot authorize deletion.
+Preserve printable keys literally if the wait expires in the same field.
+
+Firefox on Wayland can also apply a new commit before a native Backspace
+has reached the page. In Immediate Commit mode, allow 45 ms after such a
+Backspace before processing the next burst of printable keys. Leave a
+plain Space on the native path when there is no composition. A report
+that removes the selection or text immediately before the caret can
+acknowledge the native deletion. A different document cancels the queued
+input. This delay orders keys and never grants permission to delete text.
 
 The [delivery tests](../../test/testdelivery.cpp) drive real Fcitx key
 events against a document whose caret and reported text can advance
@@ -155,6 +175,16 @@ The [IBus host](../../ibus/README.md) serializes immediate replacements
 against confirmed surrounding text. It can combine queued keystrokes from
 one word into a single edit. Acknowledging an edit gives the next edit
 its own response interval. Extra keystrokes and stale feedback do not.
+
+The session owns the text and offsets used for this check. Avoid caching
+the incoming floating `IBusText` in the base engine. Draining a queued
+edit inside the callback can release that cache before IBus finishes
+dispatching the signal. The host tests treat GLib criticals as failures.
+
+Backspace cancels a queued plain Space before interrupting a pending tone
+change. If the application is handling Backspace itself, the next plain
+Space stays on the native key path, even across a GTK reset. A focus or
+content-type change clears this routing hint.
 
 GTK Firefox can reset its input context on direct commits. Compose new
 words in preedit and use surrounding text for explicit edits to committed

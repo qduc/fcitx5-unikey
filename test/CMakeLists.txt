@@ -35,6 +35,9 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           ozone-field-change ozone-focus-change ozone-reset ozone-corrected-caret
                           ozone-editing ozone-interrupt
                           delayed-direct-append direct-confirmed-caret-move direct-changed-before-confirmation
+                          late-initial-unverified late-initial-prefilled late-initial-caret-moved
+                          late-initial-caret-reversed late-initial-cleared late-initial-shortened
+                          late-initial-caret late-initial-replacement late-initial-prefix late-prefix-replacement
                           gtk4-ibus-selection gtk4-dbus-selection compose-replacement telex-replacement
                           boundary-backspace native-backspace-space native-backspace-letter
                           native-backspace-word native-backspace-reset native-backspace-field-change

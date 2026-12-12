@@ -271,6 +271,98 @@ void delayedDirectAppend(TestEditor &editor) {
     editor.expect("ấ cá cá ", 8);
 }
 
+void lateInitialUnverified(TestEditor &editor) {
+    // A single matching report can come from the old field.
+    editor.press({"c", "a", "1"});
+    editor.setDocument("ka", 2);
+    editor.report("ca", 2);
+    editor.expect("ka", 2);
+}
+
+void lateInitialPrefilled(TestEditor &editor) {
+    // Without an initial caret, preserve the baseline literal fallback.
+    editor.setDocument("雪  cuối", 2);
+    editor.press({"c", "a", "1", "space", "x"});
+    editor.report("雪 c cuối", 3);
+    editor.report();
+    editor.press("Left");
+    editor.expect("雪 ca1 x cuối", 6);
+}
+
+void lateInitialCaretMoved(TestEditor &editor) {
+    editor.press({"c", "a", "1"});
+    editor.report("c", 1);
+    editor.setDocument("ca", 1);
+    editor.report();
+    editor.report("ca", 2);
+    editor.expect("ca", 1);
+}
+
+void lateInitialCaretReversed(TestEditor &editor) {
+    editor.press({"c", "a", "1"});
+    editor.setDocument("c", 0);
+    editor.report();
+    editor.report("c", 1);
+    editor.report("ca", 2);
+    editor.expect("c", 0);
+}
+
+void lateInitialCleared(TestEditor &editor) {
+    editor.press({"c", "a", "1"});
+    editor.report("c", 1);
+    editor.setDocument("", 0);
+    editor.report();
+    editor.report("ca", 2);
+    editor.expect("", 0);
+}
+
+void lateInitialShortened(TestEditor &editor) {
+    editor.press({"c", "a", "n", "1"});
+    editor.report("ca", 2);
+    editor.setDocument("c", 1);
+    editor.report();
+    editor.report("can", 3);
+    editor.expect("c", 1);
+}
+
+void lateInitialCaret(TestEditor &editor) {
+    // The first D-Bus report can arrive after both appends and the
+    // first tone key. Acknowledging only "c" must not authorize a delete.
+    editor.press({"c", "a", "1", "2", "space", "a", "6", "1", "space"});
+    editor.expect("ca", 2);
+    editor.report("c", 1);
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cà ấ ", 5);
+}
+
+void lateInitialReplacement(TestEditor &editor) {
+    // A different first report also invalidates the unanchored edit.
+    editor.press({"c", "a", "1"});
+    editor.setDocument("ma", 2);
+    editor.report();
+    editor.report("ca", 2);
+    editor.expect("ma", 2);
+}
+
+void latePrefixReplacement(TestEditor &editor) {
+    editor.press({"c", "a", "1"});
+    editor.report("c", 1);
+    editor.setDocument("ca khác", 2);
+    editor.report();
+    editor.report("ca", 2);
+    editor.expect("ca khác", 2);
+}
+
+void lateInitialPrefix(TestEditor &editor) {
+    editor.press({"c", "a"});
+    editor.report("c", 1);
+    editor.press({"s", "f", "space"});
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cà ", 3);
+}
+
 void delayedShift(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "Shift_L", "Shift+exclam"});
@@ -1308,6 +1400,16 @@ constexpr std::array scenarios{
              Mode::PlainPreedit, "dbus"},
     Scenario{"delayed-report", delayedReport},
     Scenario{"delayed-direct-append", delayedDirectAppend, "Telex", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-unverified", lateInitialUnverified, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-prefilled", lateInitialPrefilled, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-caret-moved", lateInitialCaretMoved, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-caret-reversed", lateInitialCaretReversed, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-cleared", lateInitialCleared, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-shortened", lateInitialShortened, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-caret", lateInitialCaret, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-replacement", lateInitialReplacement, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-prefix-replacement", latePrefixReplacement, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"late-initial-prefix", lateInitialPrefix, "Telex", "editor", Mode::Immediate, "dbus"},
     Scenario{"direct-confirmed-caret-move", confirmedCaretMove, "VNI", "editor", Mode::Immediate, "dbus"},
     Scenario{"direct-changed-before-confirmation", changedBeforeConfirmation, "VNI", "editor", Mode::Immediate, "dbus"},
     Scenario{"chrome-delayed", ozoneDelayedReport, "VNI", "google-chrome"},

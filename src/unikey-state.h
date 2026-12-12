@@ -129,6 +129,9 @@ private:
     // cannot explain, the caret most likely moved without a key event (e.g. a
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
+    // Zero before the first report, disengaged once resolved or rejected.
+    std::optional<size_t> initialPrefixBytes_ = 0;
+    void observeInitialPrefix();
     bool provisionalCursor_ = false; // A new field may initially report the old offset.
     bool wordConfirmed_ = false; // The client reported this spelling after our last edit.
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
