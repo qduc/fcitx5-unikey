@@ -166,8 +166,15 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
             auto &icEvent = static_cast<InputContextEvent &>(event);
             auto *ic = icEvent.inputContext();
             auto *state = ic->propertyFor(&factory_);
-            state->mayRebuildStateFromSurroundingText_ = true;
-            state->checkPendingRewrite();
+            state->surroundingChanged(true);
+        }));
+    // A single Qt input context can outlive many focused widgets. Its last
+    // snapshot belongs to the previous field until the frontend reports again.
+    eventWatchers_.emplace_back(instance_->watchEvent(
+        EventType::InputContextFocusOut,
+        EventWatcherPhase::PostInputMethod, [this](Event &event) {
+            auto *ic = static_cast<InputContextEvent &>(event).inputContext();
+            ic->propertyFor(&factory_)->surroundingChanged(false);
         }));
 
     reloadConfig();

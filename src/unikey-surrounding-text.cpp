@@ -83,7 +83,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st, auto dec
 
 void UnikeyState::rebuildFromSurroundingText() {
     // Priming the invisible UniKey buffer is specific to UniKey.
-    if (standalone_ || selectionPending_ || clientPolicy().preeditOnly) {
+    if (standalone_ || selectionPending_ || !surroundingCurrent_ || clientPolicy().preeditOnly) {
         return;
     }
     if (mayRebuildStateFromSurroundingText_) {
@@ -195,9 +195,11 @@ size_t UnikeyState::rebuildStateFromSurrounding(RebuildMode mode) {
     // Reset transient stale marker for this attempt.
     lastSurroundingRebuildWasStale_ = false;
 
-    // Ask the frontend to refresh surrounding text so we can see what was
-    // just committed.
-    ic_->updateSurroundingText();
+    // updateSurroundingText() announces a snapshot already supplied by the
+    // frontend. Calling it here would mark the previous widget's cache fresh.
+    if (!surroundingCurrent_) {
+        return 0;
+    }
 
     // If there is an active selection, avoid rebuild/delete/recommit logic.
     // The application will typically replace the selection on commit, and
@@ -559,8 +561,8 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
             }
         }
 
-        ic_->updateSurroundingText();
-        const size_t probeLen = probeWordLengthFromSurrounding(ic_->surroundingText(), strokeDecoder());
+        const size_t probeLen = surroundingCurrent_
+            ? probeWordLengthFromSurrounding(ic_->surroundingText(), strokeDecoder()) : 0;
         if (probeLen > 0) {
             surroundingSuccessCount_++;
             surroundingFailureCount_ = 0;

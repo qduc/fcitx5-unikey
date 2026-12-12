@@ -33,6 +33,7 @@ public:
     void observeDelivery();
     void resetDelivery() { feedback_.reset(); }
     void checkPendingRewrite(bool final = false);
+    void surroundingChanged(bool current);
     void preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey);
     void handleIgnoredKey();
     void commit();
@@ -90,6 +91,7 @@ private:
     KeySym lastShiftPressed_ = FcitxKey_None;
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
+    bool surroundingCurrent_ = true;
 
     // --- Experimental: mouse-driven cursor-move detection ---
     // Our running belief of where the document caret is. It is anchored from the

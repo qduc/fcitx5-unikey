@@ -165,7 +165,17 @@ bool UnikeyState::hasActiveSelection(const SurroundingText &st) {
 }
 
 bool UnikeyState::hasActiveSelection() const {
-    return hasActiveSelection(ic_->surroundingText());
+    return surroundingCurrent_ && hasActiveSelection(ic_->surroundingText());
+}
+
+void UnikeyState::surroundingChanged(bool current) {
+    surroundingCurrent_ = current;
+    mayRebuildStateFromSurroundingText_ = current;
+    FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
+                         << " valid=" << ic_->surroundingText().isValid();
+    if (current) {
+        checkPendingRewrite();
+    }
 }
 
 bool UnikeyState::canRewriteImmediateCommit() const {
@@ -397,6 +407,11 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
 viet::Snapshot UnikeyState::editSnapshot() const {
     const auto &st = ic_->surroundingText();
     const auto flags = ic_->capabilityFlags();
+    if (!surroundingCurrent_) {
+        return {{}, 0, 0, expectedCursor_, false, false,
+                flags.test(CapabilityFlag::SurroundingText),
+                flags.test(CapabilityFlag::Url)};
+    }
     return {
         st.text(), st.cursor(), st.anchor(), expectedCursor_, st.isValid(),
         hasActiveSelection(st), flags.test(CapabilityFlag::SurroundingText),
