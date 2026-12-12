@@ -69,6 +69,33 @@ void editing(bool immediate) {
     check(host.document == "ca1 xin,ca1 ca1 cá ", "delete visible consonant");
 }
 
+void delayedRewrite() {
+    VniComposer composer;
+    Host host(composer);
+    host.type("vie6");
+    const Context shortReport{policyFor("firefox"),
+        {"xin vi", 6, 6, 7, true, false, true, false}, true, true};
+    auto moved = shortReport;
+    moved.snapshot.text = "xin vie";
+    check(!host.editor.extendRewrite(moved, "vie", 't'), "ignore a caret inside the word");
+    moved.snapshot.text = "xin ma";
+    check(!host.editor.extendRewrite(moved, "vie", 't'), "reject unrelated prefix");
+    check(!host.editor.extendRewrite(shortReport, "vie", '5'), "keep modifiers separate");
+    auto joined = host.editor.extendRewrite(shortReport, "vie", 't');
+    check(joined && joined->remove == 1 && joined->insert == "êt" &&
+          host.editor.history().word() == "viêt", "combine letter with held shape");
+    host.document = "viêt";
+    host.type("5");
+    check(host.document == "việt", "continue after combined edit");
+
+    host.send({EventType::Reset});
+    host.type("tie6ng1");
+    joined = host.editor.extendRewrite({policyFor("firefox"),
+        {"tiên", 4, 4, 5, true, false, true, false}, true, true}, "tiêng", ' ');
+    check(joined && joined->remove == 3 && joined->insert == "ếng " &&
+          !host.editor.history().active(), "space ends the held word exactly once");
+}
+
 void existingWords() {
     VniComposer composer;
     Host host(composer);
@@ -104,6 +131,7 @@ int main() {
         words(immediate);
         editing(immediate);
     }
+    delayedRewrite();
     existingWords();
     for (const auto report : {"ca", "mẹ"}) {
         VniComposer composer;

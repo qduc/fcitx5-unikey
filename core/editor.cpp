@@ -123,6 +123,36 @@ void Editor::erasePreedit() {
     }
 }
 
+std::optional<Edit> Editor::extendRewrite(const Context &context,
+                                           std::string source, Key key) {
+    const auto &s = context.snapshot;
+    const auto length = utf8::lengthValidated(source);
+    if (!context.immediate() || !context.requireConfirmedSource || !session_.active() ||
+        (key != ' ' && (key < 'a' || key > 'z')) ||
+        !s.valid || s.selected || s.cursor != s.anchor || s.expectedCursor < 1 ||
+        s.cursor + 1 != static_cast<size_t>(s.expectedCursor) ||
+        length < 2 || length == utf8::INVALID_LENGTH) {
+        return std::nullopt;
+    }
+    // Only tolerate the specific one-character lag. Do not treat a caret
+    // moved left inside a complete word as a delayed acknowledgment.
+    const auto prefix = withoutLast(source);
+    auto observed = s;
+    observed.expectedCursor--;
+    if (utf8::lengthValidated(s.text) != s.cursor || !confirmsWord(observed, prefix)) {
+        return std::nullopt;
+    }
+    const auto before = session_.word();
+    handle({EventType::Text, key}, context);
+    const auto target = key == ' ' ? before + " " : session_.word();
+    if (target.empty()) {
+        // An unsupported composer result cannot justify removing the word.
+        clearHistory();
+        return std::nullopt;
+    }
+    return planEdit(context.policy, s, source, target);
+}
+
 Result Editor::handle(Event event, const Context &context) {
     Result result;
     // Finish existing preedit in its original mode. A later capability

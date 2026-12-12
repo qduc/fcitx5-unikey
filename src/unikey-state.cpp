@@ -44,6 +44,21 @@ void UnikeyState::selectComposer() {
 }
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
+    // Keep the original deadline. At most one unmodified VNI letter or
+    // Space can join a held rewrite, before any deletion has been sent.
+    if (pending_ && pending_->edit && pending_->literal.size() == 1 &&
+        !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
+        *engine_->config().im == UkVni && ic_->hasFocus() && verifyRewrites()) {
+        const auto key = keyEvent.rawKey().sym();
+        if (auto edit = editor_.extendRewrite({clientPolicy(), editSnapshot(), true, true},
+                                               pending_->before, key)) {
+            pending_->edit = std::move(edit);
+            pending_->literal += static_cast<char>(key);
+            FCITX_UNIKEY_DEBUG() << "[pending] extended by one key";
+            keyEvent.filterAndAccept();
+            return;
+        }
+    }
     checkPendingRewrite(!keyEvent.isRelease());
     if (keyEvent.isRelease()) {
         // On Firefox Wayland the report for an edit can describe the
@@ -149,7 +164,7 @@ bool UnikeyState::verifyRewrites() const {
 }
 
 // Hold the entire edit until the host acknowledges its source. No text is
-// removed while waiting. Resolve before the next key so it cannot overtake us.
+// removed while waiting. Resolve before passing any later key to the client.
 void UnikeyState::checkPendingRewrite(bool final) {
     const auto st = editSnapshot();
     if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_)) {
@@ -173,9 +188,9 @@ void UnikeyState::checkPendingRewrite(bool final) {
             dispatch({viet::EventType::Restore}, true);
         }
     } else if (final || !active) {
-        const char key = pending_->key;
+        auto literal = std::move(pending_->literal);
         pending_.reset();
-        if (active && !key && !previousSource_.empty()) {
+        if (active && literal.empty() && !previousSource_.empty()) {
             const auto result = editor_.handle({viet::EventType::Restore},
                 {clientPolicy(), st, true, true, previousSource_});
             if (!result.edits.empty()) {
@@ -185,9 +200,9 @@ void UnikeyState::checkPendingRewrite(bool final) {
             }
         }
         clearImmediateCommitHistory();
-        if (active && key) {
+        if (active && !literal.empty()) {
             // Preserve the printable key without deleting at an uncertain caret.
-            commitStringTracked(std::string(1, key));
+            commitStringTracked(literal);
         }
     }
 }
@@ -269,7 +284,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                              << " matches=" << viet::confirmsWord(snapshot, before);
         if (!before.empty() && verifyRewrites() && !snapshot.selected &&
             !viet::confirmsWord(snapshot, before)) {
-            pending_ = PendingRewrite{before, std::nullopt, 0};
+            pending_ = PendingRewrite{before, std::nullopt, {}};
             scheduleSurroundingRefresh();
             ic_->commitString("");
             return true;
@@ -292,7 +307,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                 execute(*raw, snapshot.cursor);
                 continue;
             }
-            pending_ = PendingRewrite{before, edit, static_cast<char>(event.key)};
+            pending_ = PendingRewrite{before, edit, std::string(1, static_cast<char>(event.key))};
             scheduleSurroundingRefresh();
             ic_->commitString("");
         } else {

@@ -59,6 +59,10 @@ public:
     // Finish any visible preedit first. Opaque replay tokens cannot cross engines.
     void setComposer(Composer &composer);
     Result handle(Event event, const Context &context);
+    // Fold one following key into a held edit. The original source still
+    // needs confirmation before the host may execute the replacement.
+    std::optional<Edit> extendRewrite(const Context &context, std::string source,
+                                      Key key);
     const std::string &preedit() const { return text_; }
     bool composing() const { return !keys_.empty() || !text_.empty(); }
     const EditSession &history() const { return session_; }

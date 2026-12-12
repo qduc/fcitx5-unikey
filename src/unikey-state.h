@@ -98,7 +98,7 @@ private:
     struct PendingRewrite {
         std::string before;
         std::optional<viet::Edit> edit; // Empty for a pending restore gesture.
-        char key;
+        std::string literal;
     };
     std::optional<PendingRewrite> pending_;
     std::string previousSource_;
