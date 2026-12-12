@@ -24,6 +24,11 @@ struct Symbols : Composer {
 int main() {
     Symbols symbols;
     Host host(symbols);
+    check(host.editor.adoptSurrounding(":", {{':'}}) && host.editor.history().active(),
+          "adopt an exact spelling");
+    check(!host.editor.adoptSurrounding("::", {{':'}, {':'}}) &&
+              !host.editor.history().active() && !host.editor.composing(),
+          "never replace the width of a converted replay in the original text");
     host.type("::");
     check(host.document == "🙂" && !host.editor.composing(), "immediate replacement");
     host.send({EventType::Restore});

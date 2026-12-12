@@ -66,6 +66,19 @@ void Editor::rebuild(EditSession::Strokes strokes) {
     session_.seed(std::move(strokes), keys_.size());
 }
 
+bool Editor::adoptSurrounding(std::string_view spelling, EditSession::Strokes strokes) {
+    // Replaying literal input such as ca1 may produce cá. The replay then
+    // describes a different source, possibly with a different deletion width.
+    rebuild(std::move(strokes));
+    if (spelling.empty() || text_ != spelling) {
+        clearHistory();
+        resetComposition();
+        return false;
+    }
+    adoptWord();
+    return true;
+}
+
 void Editor::adoptWord() {
     session_.update(text_, keys_);
 }

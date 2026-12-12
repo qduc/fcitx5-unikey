@@ -69,6 +69,7 @@ public:
 
     // Hosts may rebuild a word for preedit or adopt it for immediate editing.
     void rebuild(EditSession::Strokes strokes);
+    bool adoptSurrounding(std::string_view spelling, EditSession::Strokes strokes);
     void adoptWord();
     void resetComposition();
     void clearHistory() { session_ = {}; }
