@@ -379,3 +379,26 @@ TRACE_EDITS=1 TRACE_WAYLAND=1 scripts/test-input-lab.sh --vni --app firefox --mo
 Compare `[pending]` in `kwin.log`, `set_surrounding_text` in
 `firefox-wayland.log` and the DOM values in `results.jsonl`. These logs
 include typed text. Tracing can change the timing of a failure.
+
+### Auditing a run
+
+Pass one or more run directories printed by the launcher to the summary
+tool. It works with the composition suites and needs only Python.
+
+```sh
+python3 scripts/input-lab/report.py "$run_dir"
+python3 scripts/input-lab/report.py --json "$run_dir" > "$run_dir/summary.jsonl"
+python3 scripts/input-lab/test_report.py
+```
+
+Each row describes one observed field in one run. Keep `versions.txt`
+beside it for the exact runtime, command and overrides. Compare stock
+and locally patched results separately. A full immediate result needs
+22 passing operations for a single line or contenteditable, and 23 for
+a textarea. A preedit result needs 14 passes and 7 or 8 explicitly
+skipped committed-word checks. Protected fields have four independent
+checks. The tool flags incomplete repeats, setup errors and partial
+suites as unverified. A single mismatch takes precedence over other
+results. The exit code is nonzero for any failing or unverified row.
+The report only describes observed fields. Also check the launcher's
+exit status for clients that could not start or emit any results.

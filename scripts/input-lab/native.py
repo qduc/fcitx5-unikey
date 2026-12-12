@@ -109,7 +109,8 @@ def check_runtime(app, module, runtime):
                     Path(plugins.split(os.pathsep)[0]) / "platforminputcontexts" / Path(plugin).name)):
                 raise RuntimeError(f"Unexpected {app} {module} plugin: {plugin}")
     else:
-        platform = "GdkX11Display" if x11 else "GdkWaylandDisplay"
+        # PyGObject may omit the Gdk prefix after loading the backend GIR.
+        platform = "X11Display" if x11 else "WaylandDisplay"
         if app == "gtk4":
             lib = os.environ.get("LAB_GTK4_LIBRARY_DIR")
             if lib and not Path(runtime["library"]).samefile(Path(lib) / "libgtk-4.so.1"):
@@ -120,7 +121,7 @@ def check_runtime(app, module, runtime):
                 if not plugin or not any(Path(plugin).samefile(candidate)
                                          for candidate in Path(plugins).glob("*/immodules/libim-fcitx5.so")):
                     raise RuntimeError(f"Requested GTK module not loaded from {plugins}")
-    if runtime["platform"] != platform:
+    if runtime["platform"].removeprefix("Gdk") != platform:
         raise RuntimeError(f"Expected {platform}, got {runtime['platform']}")
 
 

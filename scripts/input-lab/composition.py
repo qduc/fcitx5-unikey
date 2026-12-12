@@ -168,7 +168,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         nonlocal failed
         failed |= result["status"] in ("mismatch", "error")
         result.update(suite=args.method, composer=os.environ["VNI_COMPOSER"],
-                      repeat=repeat, key_delay_ms=args.key_delay_ms,
+                      repeat=repeat, requested_repeats=args.repeat, key_delay_ms=args.key_delay_ms,
                       display=os.environ.get("LAB_DISPLAY") or
                       ("xwayland" if os.environ.get("DISPLAY") else "wayland"),
                       host="ibus" if NATIVE else "fcitx",
