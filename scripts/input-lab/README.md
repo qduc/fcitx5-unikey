@@ -323,8 +323,8 @@ in a rich-text editor.
 ```sh
 scripts/test-input-lab.sh --vni --app firefox --module wayland \
   --display wayland --key-delay-ms 1 --repeat 10 \
-  --operation backspace-native-letter --operation backspace-native-compose \
-  --operation backspace-boundary-letter
+  --operation backspace-native-letter --operation backspace-native-burst \
+  --operation backspace-native-compose --operation backspace-boundary-letter
 ```
 
 Repeat with `--key-delay-ms 12`, `--telex` or `VNI_COMPOSER=standalone`.

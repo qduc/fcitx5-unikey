@@ -445,6 +445,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     # contenteditable. Use visible punctuation for the native deletion.
     for name, seed, keys, text in (
             ("backspace-native-letter", "xin cá!", ["BackSpace", "b"], "xin cáb"),
+            ("backspace-native-burst", "xin cá!!", ["BackSpace", "BackSpace", "b"], "xin cáb"),
             ("backspace-native-compose", "xin cá x", ["BackSpace", *acute, " "], "xin cá cá "),
             ("backspace-boundary-letter", "", [*"xin ", *acute, " ", "BackSpace", "b", " "],
              "xin cáb ")):
