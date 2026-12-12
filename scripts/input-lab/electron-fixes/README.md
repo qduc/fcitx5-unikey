@@ -45,6 +45,56 @@ The DOM recorded an insertion of `ca` followed by an insertion of `cá` with
 no intervening deletion. The protocol and editor reports are needed together
 to distinguish missing deletions from wrong edits in a specific application.
 
+## Switching fields while composing on Wayland
+
+The Fcitx5 addon now uses preedit for new words and allows direct
+retone of confirmed text when Ozone reports the exact program name
+`Electron` or `electron` on Wayland. Branded Electron applications have
+their own identities and need separate tests. The VS Code policy stays
+independent.
+
+On a new window, Electron 39.2.4 and 43.8.13 both lost the first `c`
+in direct mode. All six cold starts failed. Composing the new word in
+preedit passed 54/54 trials across six new sessions. There was a second failure when changing
+fields during a live composition. With preedit for new words and direct
+retone, 15 of 18 rapid switches replaced `má` with `m` instead of `mà`.
+One trace recorded both `delete_surrounding_text(2, 0)` and
+`commit_string("à")` in the same Wayland update, about 95 ms after enable.
+Only the deletion reached the DOM.
+
+[Chromium's Linux input method](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/base/ime/linux/input_method_auralinux.cc)
+suppresses asynchronous commits and preedit updates for 100 ms after
+resetting an active composition. The deletion path lacks that check.
+On ordinary Wayland fields the addon waits out that interval when Fcitx
+observes a reset or focus loss with live client preedit. It holds up to
+64 key presses and never sends the deletion ahead of a deferred edit.
+Opening a window by itself adds no timer. A further reset or changed
+document cancels the held input. A shortcut can deliver the pending prefix
+literally. A reset that the client keeps internal is invisible to Fcitx.
+
+To exercise the same field switch with a disposable Electron binary, run
+
+```sh
+export ELECTRON=/absolute/path/to/electron
+TRACE_WAYLAND=1 TRACE_EDITS=1 scripts/test-input-lab.sh --vni \
+  --app electron --module wayland --display wayland --key-delay-ms 1 \
+  --operation retone-after-field-replacement \
+  --operation restore-after-field-replacement \
+  --operation preedit-after-field-replacement --repeat 4
+scripts/test-input-lab.sh --vni --app electron --module wayland \
+  --key-delay-ms 1 --repeat 4 --operation left-after-field-replacement \
+  --operation backspace-after-field-replacement \
+  --operation select-after-field-replacement
+```
+
+Repeat with `VNI_COMPOSER=standalone` or replace `--vni` with `--telex`.
+For Chrome use `--app chromium --preedit` in the second command. Across
+the two Electron versions the first group passed 216/216. The second
+group passed 216/216 across both Electron versions and Chrome 157 with
+UniKey VNI and Telex. Forced preedit on Chrome and Electron also passed
+90/90 rapid switches across the three composer choices. These filtered
+trials supplement the standard field suite.
+
 ## Password hint loss in Electron
 
 Electron 43.8.13 on the native Wayland route sent

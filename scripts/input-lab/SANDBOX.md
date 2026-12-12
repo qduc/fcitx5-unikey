@@ -30,9 +30,9 @@ and Python in read-only mounts. Flatpak packaging, input method portals and
 sandboxed X11 require separate runs.
 
 Verification on Fedora KDE exercised GTK 3.24.52 and GTK 4.24.2 with KWin
-6.8.4, Fcitx5 5.1.25 and Bubblewrap 0.13.1. All 78 checks passed for each of
-UniKey VNI, standalone VNI and UniKey Telex in the sandbox. The unsandboxed
-UniKey VNI run also passed all 78 checks. Each run tested `Gtk.Entry` and
+6.8.4, Fcitx5 5.1.25 and Bubblewrap 0.13.1. All 90 checks passed for each of
+UniKey VNI, standalone VNI and UniKey Telex in the sandbox. The earlier
+78-check suite also passed with UniKey VNI outside the sandbox. Each run tested `Gtk.Entry` and
 `Gtk.TextView` on both GTK versions through `GdkWaylandDisplay`.
 
 A sandbox probe confirmed a fresh home, a single lab socket under `/run`,

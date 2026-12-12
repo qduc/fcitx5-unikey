@@ -27,14 +27,18 @@ history. It performs no platform I/O.
    sending later input. After exact confirmation, `finishRewrite` can replay
    buffered printable ASCII and Backspace (`\b`) against a private copy of
    the source word. It returns one replacement limited to that word.
-   The Firefox Wayland host holds up to 512 keys and requests feedback
-   three times at 45 ms intervals. If Firefox keeps reporting the source
-   of a same-length edit, `canAppendLiteral` permits the typed modifier
+   On Firefox Wayland, Fcitx5 holds up to 512 keys. It requests fresh text
+   immediately and retries at 45 ms intervals. A single key gets three
+   retries, a burst up to six. The deadline runs from the first held key.
+   If Firefox keeps reporting the source of a same-length edit,
+   `canAppendLiteral` permits the typed modifier
    or the missing suffix of a raw restoration from `takeRawWord` to
    appear briefly. This advances the caret. The host waits for the new
    spelling, the appended text and their exact offset before replacing
-   anything. A timeout allows only previously undelivered literal input.
-   Reset and focus loss discard pending state.
+   anything. A timeout never authorizes a rewrite. If the caret stays
+   inside the source word, only keystrokes entered after that move
+   can be delivered at the new position. Reset, focus loss or a
+   conflicting document discards pending state.
    Commit removes the given number of code points
    before the caret and inserts the supplied UTF-8. DismissCompletion
    first dismisses a verified completion. Decline leaves the document alone.

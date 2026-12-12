@@ -43,9 +43,15 @@ position when the client confirms the same text and the expected caret.
 A word that starts in preedit finishes in preedit. With an identifiable
 GTK Firefox client, the immediate engines start new words in preedit and
 use confirmed surrounding text for re-editing. This keeps the original
-strokes through Firefox's input context resets.
+strokes through Firefox's input context resets. Standalone punctuation and
+spaces use the same composition path. A delayed report of an earlier word
+cannot turn a new word's first Telex letter or VNI digit into a tone
+change across that boundary.
 
-Input that overtakes an edit waits briefly for the client's response.
+Input that overtakes an immediate edit waits briefly for the client's
+response. Several keys in the same word can then be applied as a single
+replacement. Each acknowledged edit gives the next edit its own response
+interval. Extra input alone does not extend that interval.
 The engine accepts the intermediate report between a deletion and an
 insertion. Changing the document, selection or caret cancels queued input
 so a later shortcut cannot flush it into another field. Missing, invalid or

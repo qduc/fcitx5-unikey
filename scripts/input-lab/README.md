@@ -379,6 +379,17 @@ on new words and direct retoning of existing text. Native IBus also
 reports its delivery mode in the private engine trace. The ordinary
 Firefox Wayland module still uses immediate editing.
 
+On Wayland, stock Electron 39.2.4 and 43.8.13 also use preedit for
+new words and allow retone. This applies to the exact Fcitx program
+names `Electron` and `electron`. Chrome uses immediate editing in ordinary
+fields. See the [field-switch trials](electron-fixes/README.md#switching-fields-while-composing-on-wayland)
+for rapid navigation, Backspace and Shift+Left during a composition reset.
+
+A full ordinary-field suite has 22 checks for immediate editing, 23 for
+preedit with retone or 14 plus seven navigation skips for plain preedit.
+Textareas add a multiline retone check, skipped on plain preedit.
+Additional filtered operations have separate results.
+
 ### Passwords and sensitive input
 
 Run these separately using disposable text. The ordinary control must

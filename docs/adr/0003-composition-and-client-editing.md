@@ -71,12 +71,42 @@ showed that queuing keys and canceling on focus change still allows a
 delayed insertion to overwrite a new selection in the same field. Keep
 preedit when surrounding text is unavailable.
 
+### Selections and field changes
+
+Some GTK widgets report a collapsed caret for a keyboard selection.
+Ctrl+A and Shift+navigation therefore set a selection hint. A normal
+replacement starts in preedit so the first commit can replace the
+selection as a unit. A lone VNI tone key replaces it literally. The
+Telex letters `s`, `r` and `x` can also start a new word. Hold off on
+direct editing until the client reports the replacement at the new
+caret. For GTK4 through the Fcitx IBus bridge, show this composition
+in the Fcitx panel because starting widget preedit can clear the selection
+and reset the IM.
+
+Firefox on native Wayland can label its address bar as ordinary text.
+Ctrl+L identifies a possible address entry for one word, through an
+optional Ctrl+A and one immediate focus transition within 100 ms.
+With no reported selection, allow direct delivery so the browser can
+complete the prefix. Ignore the changing completion suffix for that
+word. Still verify the source spelling and caret before a rewrite.
+See the [address bar trials](../../scripts/browser/README.md).
+
+On [Ozone Wayland](../../scripts/input-lab/electron-fixes/README.md#switching-fields-while-composing-on-wayland)
+a reset during live preedit can temporarily suppress an insertion
+while accepting the deletion. Wait for the end of the client's 100 ms
+interval before processing new text. Hold complete keys so an edit
+cannot be split across that interval. A navigation key flushes a
+literal prefix first, with Backspace applied locally. Never carry
+input through another reset or into a protected field.
+
 ### Delayed feedback
 
 For ordinary Firefox Wayland fields, hold the entire rewrite until
 the reported word ends at the expected caret with no selection. Request
-fresh text on release. Buffer up to 512 printable keys or Backspaces
-under the first key's deadline. Replay them against a private copy of the
+fresh text on release and at 45 ms intervals. Buffer up to 512 printable
+keys or Backspaces. The first key sets a deadline of 180 ms, extended
+to 315 ms for a burst. Extra keys cannot restart the timer.
+Replay them against a private copy of the
 confirmed source. A Backspace that removes a buffered space restores the
 preceding word's strokes. Stop at the start of the source, even if the
 user kept pressing Backspace. Send the combined change as one edit.
@@ -89,17 +119,48 @@ either spelling and preserve the entire reported spelling in the result.
 A consecutive VNI digit or Telex tone key can replace the divergent suffix with
 a new spelling of equal character count, such as `a → â → ấ`. Require
 the result to retain the prefix shared by both possible spellings.
-A conflicting report at the expected position, selection, caret move or
-context reset invalidates the old source. Navigation and widget resets retire
-the old snapshot until the frontend supplies new text. A timer never
-establishes the source. If no safe edit
-is available, leave the word in place and retain printable input literally
-while the original context and caret are active.
+When a synchronized edit identifies the text on either side of the
+active word, keep both sides as a check against replacement widgets.
+Treat ordinary and nonbreaking spaces as equivalent in that surrounding
+context. The source spelling must still match exactly. A batched edit
+can start a second word before Firefox has reported the first change.
+Keep the new word boundary if the batched edit ends at a delimiter.
+For example, stale `cáf` and corrected `cà ` occupy the same three
+positions. The next `a` belongs to the corrected prefix in both cases.
+Check the surrounding context of the previous spelling too. A conflicting
+document cancels the rewrite even if a matching report arrives later.
+
+The text of the whole word can arrive before its caret. When the caret
+is inside that word, wait for confirmation and record which keys came
+after the apparent move. If the caret stays there, discard the original
+rewrite. Only those later keys can be delivered at that position, including
+the user's own Backspace. A timer can never authorize a deletion.
+Selection, focus loss and context reset cancel the pending edit.
+Navigation retires old snapshots until the frontend supplies new text.
+
+Direct Fcitx and Ozone clients can also report an earlier letter during
+rapid typing. Wait for the same source confirmation there, without
+issuing Firefox's empty commits. For GTK Firefox and native Wayland
+Electron, compose new words in preedit and retone confirmed committed
+text. Retain this preedit if GTK briefly withdraws surrounding text.
 
 The [delivery tests](../../test/testdelivery.cpp) drive real Fcitx key
 events against a document whose caret and reported text can advance
 independently. This covers stale widget data, reordered reports, keyboard
 and pointer navigation, keypad input and delayed editing before a suffix.
+
+### Native IBus
+
+The [IBus host](../../ibus/README.md) serializes immediate replacements
+against confirmed surrounding text. It can combine queued keystrokes from
+one word into a single edit. Acknowledging an edit gives the next edit
+its own response interval. Extra keystrokes and stale feedback do not.
+
+GTK Firefox can reset its input context on direct commits. Compose new
+words in preedit and use surrounding text for explicit edits to committed
+words. Deliver standalone boundaries through preedit too. A report of an
+earlier word after punctuation or Space must not turn `x` in `xin` into a
+Telex tone change. The same rule applies to queued input and live keys.
 
 ### Ignored deletion
 
