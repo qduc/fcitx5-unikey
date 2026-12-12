@@ -47,6 +47,8 @@ FCITX_CONFIGURATION(
         this, "InputMethod", _("Input Method"), UkTelex};
     OptionWithAnnotation<UkConv, UkConvI18NAnnotation> oc{
         this, "OutputCharset", _("Output Charset"), UkConv::XUTF8};
+    Option<bool> standaloneVni{
+        this, "StandaloneVNI", _("Use standalone VNI for Unicode (experimental)"), false};
     Option<bool> spellCheck{this, "SpellCheck", _("Enable spell check"), true};
     Option<bool> macro{this, "Macro", _("Enable Macro"), true};
     Option<bool> process_w_at_begin{this, "ProcessWAtBegin",

@@ -47,10 +47,12 @@ struct Result {
 
 class Editor {
 public:
-    explicit Editor(Composer &composer) : composer_(composer) {}
+    explicit Editor(Composer &composer) : composer_(&composer) {}
     Editor(const Editor &) = delete;
     Editor &operator=(const Editor &) = delete;
 
+    // Finish any visible preedit first. Opaque replay tokens cannot cross engines.
+    void setComposer(Composer &composer);
     Result handle(Event event, const Context &context);
     const std::string &preedit() const { return text_; }
     bool composing() const { return !keys_.empty() || !text_.empty(); }
@@ -68,7 +70,7 @@ public:
 private:
     std::string_view replay(const EditSession::Strokes &strokes);
     void erasePreedit();
-    Composer &composer_;
+    Composer *composer_;
     EditSession session_;
     std::string text_;
     std::vector<Key> keys_;

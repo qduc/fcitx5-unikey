@@ -19,7 +19,29 @@
 namespace fcitx {
 
 UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
-    : engine_(engine), composer_(engine->im()), editor_(composer_), ic_(ic) {}
+    : engine_(engine), unikey_(engine->im()), editor_(unikey_), ic_(ic) {}
+
+void UnikeyState::selectComposer() {
+    const auto &config = engine_->config();
+    const bool standalone = *config.standaloneVni && *config.im == UkVni &&
+                            *config.oc == UkConv::XUTF8;
+    if (standalone_ == standalone) {
+        return;
+    }
+    // Preserve any visible preedit, then discard opaque recovery tokens
+    // before the new composer sees this context.
+    if (editor_.composing()) {
+        commit();
+    }
+    clearImmediateCommitHistory();
+    lastShiftPressed_ = FcitxKey_None;
+    standalone_ = standalone;
+    if (standalone_) {
+        editor_.setComposer(vni_);
+    } else {
+        editor_.setComposer(unikey_);
+    }
+}
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     checkPendingRewrite(!keyEvent.isRelease());
@@ -44,9 +66,11 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
 
     surroundingRefresh_.reset();
     const auto &config = engine_->config();
-    composer_.configure(*config.oc == UkConv::XUTF8,
-                        (*config.im == UkTelex || *config.im == UkSimpleTelex2) &&
-                        !*config.process_w_at_begin);
+    if (!standalone_) {
+        unikey_.configure(*config.oc == UkConv::XUTF8,
+                          (*config.im == UkTelex || *config.im == UkSimpleTelex2) &&
+                          !*config.process_w_at_begin);
+    }
     const bool immediate = immediateCommitMode();
 
     // Space is treated as a literal space: it should commit the current
@@ -305,7 +329,7 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
     if (!isDigit) {
         return false;
     }
-    if (editor_.history().active() || !composer_.atBeginning()) {
+    if (editor_.history().active() || !atBeginning()) {
         return false;
     }
     if (clientPolicy().preeditOnly ||
@@ -450,7 +474,9 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         return;
     }
     if (sym >= FcitxKey_space && sym <= FcitxKey_asciitilde) {
-        composer_.setCapsState(state.test(KeyState::Shift), state.test(KeyState::CapsLock));
+        if (!standalone_) {
+            unikey_.setCapsState(state.test(KeyState::Shift), state.test(KeyState::CapsLock));
+        }
         tryReeditImmediateFromSurrounding(sym);
         const bool rawSpace = state.test(KeyState::Shift) || rawAsciiRebuiltFromSurrounding_;
         rawAsciiRebuiltFromSurrounding_ = false;

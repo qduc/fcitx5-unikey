@@ -42,8 +42,8 @@ coordinate conversions, lifecycle and feedback handling.
 Implement `reset` and `apply`. Each application updates the supplied visible
 word in place. Replaying a sequence after reset must reproduce the same
 text. A composer may opt into literal strokes, word boundaries, restoration
-and flushing. Rebuilt tokens belong to their originating composer. Reset
-the context when changing composers. Rebuild seeds a preedit from existing
+and flushing. Rebuilt tokens belong to their originating composer. Finish pending preedit before calling `setComposer`. It resets the incoming
+composer and discards the previous replay and recovery state. Rebuild seeds a preedit from existing
 text. Adopt the rebuilt word only when it is already committed in the host.
 
 [The symbol composer](../test/testeditor.cpp) exercises these boundaries
@@ -52,8 +52,13 @@ uses the existing upstream context. The full build's
 [testcomposer](../test/testcomposer.cpp) runs VNI and Telex without a desktop
 or input method daemon. The upstream wrapper still links Fcitx5Utils.
 
-The production addon binds UniKey at build time. Framework settings and
-Vietnamese word recovery still have integration code in `src/`. A second
-production host or linguistic engine needs its own adapter and real-client
-validation. See [ADR 0003](../docs/adr/0003-composition-and-client-editing.md)
+The Fcitx5 addon defaults to UniKey. Select VNI and Unicode with
+`StandaloneVNI=True` to use [the independent composer](../vni/README.md).
+The addon finishes visible preedit before changing engines on the next
+key event. Framework settings and Vietnamese word recovery still have
+integration code in `src/`. The optional [native IBus host](../ibus/README.md)
+uses preedit and exposes separate engine IDs. Both binaries link UniKey
+and Fcitx5Utils. The standalone editor and VNI library need neither.
+
+See [ADR 0003](../docs/adr/0003-composition-and-client-editing.md)
 and [the compatibility lab](../scripts/input-lab/README.md).

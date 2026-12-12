@@ -78,6 +78,7 @@ void printCases() {
     std::cout << " 21: Backspace after late VNI modifiers in preedit\n";
     std::cout << " 22: Backspace after interleaved VNI modifiers in preedit\n";
     std::cout << " 23: Shift+Shift restoration in immediate commit mode\n";
+    std::cout << " 24: Switch between independent VNI and UniKey in one context\n";
 }
 
 void announceCase(int id) {
@@ -653,6 +654,23 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
 
             env.expect("trườn ");
             env.type("space");
+        }
+
+        if (shouldRunCase(selCopy, 24)) {
+            announceCase(24);
+            env.resetIC();
+            config.setValueByPath("InputMethod", "VNI");
+            config.setValueByPath("ImmediateCommit", "False");
+            config.setValueByPath("ModernStyle", "True");
+            config.setValueByPath("StandaloneVNI", "True");
+            setTestConfig(unikey, config);
+            env.typeChars("hoa2");
+            // The incoming engine must finish the previous preedit exactly once.
+            config.setValueByPath("StandaloneVNI", "False");
+            setTestConfig(unikey, config);
+            env.expectThenType("hòa", "h");
+            env.typeChars("oa2");
+            env.expectThenType("hoà ", "space");
         }
 
         instance->deactivate();

@@ -21,7 +21,7 @@ its XML under `CMAKE_INSTALL_DATADIR/ibus/component`. Configure
 The component XML records the executable's configured absolute path.
 Once IBus reloads its components, add **UniKey (Telex)**, **UniKey (VNI)** or **Standalone VNI**
 from the Vietnamese input sources. Their engine IDs are
-`fcitx5-unikey-telex` `fcitx5-unikey-vni` and `viet-vni`.
+`fcitx5-unikey-telex`, `fcitx5-unikey-vni` and `viet-vni`.
 
 The IBus host uses the shared editor in preedit mode and commits UTF-8.
 Navigation and shortcuts finish composition before passing through.

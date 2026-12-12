@@ -38,8 +38,14 @@ bool canRestore(const Context &context, std::string_view word) {
 
 } // namespace
 
+void Editor::setComposer(Composer &composer) {
+    clearHistory();
+    composer_ = &composer;
+    resetComposition();
+}
+
 void Editor::resetComposition() {
-    composer_.reset();
+    composer_->reset();
     text_.clear();
     keys_.clear();
 }
@@ -47,7 +53,7 @@ void Editor::resetComposition() {
 std::string_view Editor::replay(const EditSession::Strokes &strokes) {
     resetComposition();
     for (const auto &stroke : strokes) {
-        composer_.apply(stroke, text_);
+        composer_->apply(stroke, text_);
         if (!stroke.rebuilt) {
             keys_.push_back(stroke.sym);
         }
@@ -68,11 +74,11 @@ void Editor::erasePreedit() {
     const auto target = withoutLast(text_);
     const auto length = utf8::lengthValidated(target);
     auto simulate = [&](size_t skip) {
-        composer_.reset();
+        composer_->reset();
         std::string word;
         for (size_t i = 0; i < keys_.size(); ++i) {
             if (i != skip) {
-                composer_.apply({keys_[i]}, word);
+                composer_->apply({keys_[i]}, word);
             }
         }
         return word;
@@ -148,7 +154,7 @@ Result Editor::handle(Event event, const Context &context) {
         resetComposition();
         return result;
     case EventType::Flush:
-        composer_.flush(text_);
+        composer_->flush(text_);
         commit(text_);
         clearHistory();
         resetComposition();
@@ -182,13 +188,13 @@ Result Editor::handle(Event event, const Context &context) {
                 result.refreshPreedit = false;
                 return result;
             }
-            if (composer_.restoreRaw(text_)) {
+            if (composer_->restoreRaw(text_)) {
                 replace(session_.word(), text_);
                 session_.clearWord();
             }
             resetComposition();
         } else {
-            result.refreshPreedit = composer_.restoreRaw(text_);
+            result.refreshPreedit = composer_->restoreRaw(text_);
         }
         return result;
     case EventType::Text:
@@ -203,7 +209,7 @@ Result Editor::handle(Event event, const Context &context) {
     }
     if (event.key == ' ' && (immediate || event.rawSpace)) {
         if (event.rawSpace) {
-            composer_.restoreRaw(text_);
+            composer_->restoreRaw(text_);
         }
         if (immediate) {
             if (event.rawSpace) {
@@ -219,8 +225,8 @@ Result Editor::handle(Event event, const Context &context) {
         return result;
     }
 
-    const bool literal = composer_.literal(event.key);
-    composer_.apply({event.key, literal}, text_);
+    const bool literal = composer_->literal(event.key);
+    composer_->apply({event.key, literal}, text_);
     keys_.push_back(event.key);
     if (immediate) {
         replace(session_.word(), text_);
@@ -232,7 +238,7 @@ Result Editor::handle(Event event, const Context &context) {
         }
         resetComposition();
     } else if (!text_.empty() && static_cast<unsigned char>(text_.back()) == event.key &&
-               composer_.boundary(event.key)) {
+               composer_->boundary(event.key)) {
         commit(text_);
         resetComposition();
     }

@@ -13,6 +13,7 @@
 #include <fcitx-utils/event.h>
 #include <fcitx/surroundingtext.h>
 #include "composition.h"
+#include "vni.h"
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ public:
     UnikeyState(UnikeyEngine *engine, InputContext *ic);
     ~UnikeyState() = default;
 
+    void selectComposer();
     void keyEvent(KeyEvent &keyEvent);
     void clearImmediateCommitHistory();
     void checkPendingRewrite(bool final = false);
@@ -71,7 +73,15 @@ public:
 
 private:
     UnikeyEngine *engine_;
-    UnikeyComposer composer_;
+    UnikeyComposer unikey_;
+    viet::VniComposer vni_;
+    bool standalone_ = false;
+    bool atBeginning() const {
+        return standalone_ ? !editor_.composing() : unikey_.atBeginning();
+    }
+    auto strokeDecoder() const {
+        return standalone_ ? viet::VniComposer::strokeFor : UnikeyComposer::strokeFor;
+    }
     viet::Editor editor_;
     InputContext *ic_;
     KeySym lastShiftPressed_ = FcitxKey_None;

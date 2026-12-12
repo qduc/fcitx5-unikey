@@ -27,7 +27,7 @@ namespace {
 // Probe the last contiguous "word" before cursor, without mutating UnikeyState.
 // This is used to detect when surrounding text becomes reliable again while we
 // are in the "unreliable" state (where we must not rewrite/delete text).
-static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
+static size_t probeWordLengthFromSurrounding(const SurroundingText &st, auto decode) {
     if (!st.isValid() ||
         (st.cursor() != st.anchor() || !st.selectedText().empty())) {
         return 0;
@@ -63,7 +63,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
             return 0;
         }
 
-        const auto item = UnikeyComposer::strokeFor(unicode);
+        const auto item = decode(unicode);
         if (!item) {
             items.clear();
         } else {
@@ -82,7 +82,8 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
 } // namespace
 
 void UnikeyState::rebuildFromSurroundingText() {
-    if (clientPolicy().preeditOnly) {
+    // Priming the invisible UniKey buffer is specific to UniKey.
+    if (standalone_ || clientPolicy().preeditOnly) {
         return;
     }
     if (mayRebuildStateFromSurroundingText_) {
@@ -106,7 +107,7 @@ void UnikeyState::rebuildFromSurroundingText() {
         return;
     }
 
-    if (!composer_.atBeginning()) {
+    if (!atBeginning()) {
         FCITX_UNIKEY_DEBUG() << "[rebuildFromSurroundingText] Not at word beginning";
         return;
     }
@@ -183,7 +184,7 @@ void UnikeyState::rebuildFromSurroundingText() {
         << "[rebuildFromSurroundingText] Rebuild surrounding with: \""
         << std::string_view(&*start, std::distance(start, end)) << "\"";
     for (; start != end; ++start) {
-        composer_.prime(*start);
+        unikey_.prime(*start);
     }
 }
 
@@ -259,7 +260,7 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
             return 0;
         }
 
-        const auto item = UnikeyComposer::strokeFor(unicode);
+        const auto item = strokeDecoder()(unicode);
 
         if (!item) {
             items.clear();
@@ -410,7 +411,7 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
         if (unicode == utf8::INVALID_CHAR || unicode == utf8::NOT_ENOUGH_SPACE) {
             return 0;
         }
-        const auto item = UnikeyComposer::strokeFor(unicode);
+        const auto item = strokeDecoder()(unicode);
         if (!item) {
             return 0;
         }
@@ -480,7 +481,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         return;
     }
 
-    bool atWordBeginning = composer_.atBeginning();
+    bool atWordBeginning = atBeginning();
     if (!atWordBeginning) {
         return;
     }
@@ -541,7 +542,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         }
 
         ic_->updateSurroundingText();
-        const size_t probeLen = probeWordLengthFromSurrounding(ic_->surroundingText());
+        const size_t probeLen = probeWordLengthFromSurrounding(ic_->surroundingText(), strokeDecoder());
         if (probeLen > 0) {
             surroundingSuccessCount_++;
             surroundingFailureCount_ = 0;

@@ -8,7 +8,7 @@ This project is a fork of the official [fcitx5-unikey](https://github.com/fcitx/
 
 The primary motivation for this fork is to implement **Immediate Commit Mode**. In the official version, text remains in "preedit" mode until committed, which often prevents browsers (like Firefox and Chromium) from accurately reading the input field for URL bar autocompletion and search suggestions.
 
-By committing characters immediately to the application while still maintaining the Vietnamese composition state internally, this fork ensures that browser suggestions work seamlessly as you type.
+By committing characters immediately to the application while still maintaining the Vietnamese composition state internally, this fork makes typed text available to browser suggestions. Reliability depends on how the application reports and applies edits.
 
 ## Features
 
@@ -25,11 +25,22 @@ By committing characters immediately to the application while still maintaining 
 
 ## Portable editing core
 
-The [C++20 editor](core/README.md) builds independently of Fcitx5 and
-UniKey. Its standalone tests use an in-memory document. The full build
-also tests the real UniKey composer with that host and the Fcitx5 addon.
-See the [input compatibility lab](scripts/input-lab/README.md) for
-isolated browser and desktop checks.
+The [C++20 editor](core/README.md) supports two hosts and two Vietnamese
+composers. The defaults remain Fcitx5 and UniKey.
+
+| Host | UniKey | [Standalone VNI](vni/README.md) |
+| --- | --- | --- |
+| Fcitx5 | Existing input methods and settings | Select VNI, Unicode and enable `StandaloneVNI` |
+| [Native IBus](ibus/README.md) | `fcitx5-unikey-telex` or `fcitx5-unikey-vni` | `viet-vni` |
+
+The independent composer is experimental. It uses traditional tone placement
+and supports NFC Vietnamese text. UniKey-specific options such as spell
+checking, macros and modern tone placement have no effect on it. Other
+input methods and character sets continue to use UniKey.
+
+Configure `-DENABLE_IBUS=ON` to build the native preedit-only IBus host.
+The [input compatibility lab](scripts/input-lab/README.md) exercises each
+combination in private desktop sessions.
 
 ## Requirements
 

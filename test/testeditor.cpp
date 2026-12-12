@@ -37,6 +37,15 @@ int main() {
     host.type(":");
     check(host.document == ":: ::", "reset must isolate history");
 
+    Symbols replacement;
+    replacement.raw = "stale";
+    host.editor.setComposer(replacement);
+    check(!host.editor.history().active() && !host.editor.composing(),
+          "changing composers must drop replay history");
+    host.type(":");
+    check(host.document == ":: :::", "replacement composer starts clean");
+    host.editor.setComposer(symbols);
+    host.document = ":: ::";
     host.surrounding = false;
     host.type("a");
     host.surrounding = true;
