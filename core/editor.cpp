@@ -136,12 +136,24 @@ void Editor::erasePreedit() {
     }
 }
 
+std::optional<std::string> Editor::takeRawWord() {
+    if (!session_.restore([this](const auto &strokes) { return replay(strokes); })) {
+        return std::nullopt;
+    }
+    std::optional<std::string> raw;
+    if (composer_->restoreRaw(text_)) {
+        raw = std::move(text_);
+        session_.clearWord();
+    }
+    resetComposition();
+    return raw;
+}
+
 std::optional<Edit> Editor::finishRewrite(const Context &context,
                                           std::string_view source, const Edit &held,
-                                          std::string_view following, bool modifier) {
-    const bool confirmed = confirmsWord(context.snapshot, source);
+                                          std::string_view following) {
     if (!context.immediate() || !context.requireConfirmedSource ||
-        (!confirmed && !confirmsWord(context.snapshot, context.previousSource))) {
+        !confirmsWord(context.snapshot, source)) {
         return std::nullopt;
     }
 
@@ -158,9 +170,7 @@ std::optional<Edit> Editor::finishRewrite(const Context &context,
         target += edit.insert;
         return true;
     };
-    if (!apply(held) ||
-        (!confirmed && !reconcileRewrite(context.snapshot, context.previousSource,
-                                         source, target, modifier))) {
+    if (!apply(held)) {
         return std::nullopt;
     }
     // A buffered space commits the active word. If Backspace removes that
@@ -195,11 +205,6 @@ std::optional<Edit> Editor::finishRewrite(const Context &context,
             return std::nullopt;
         }
     }
-    if (!confirmed) {
-        // The client may already display either spelling. Both have the
-        // same width, but a suffix common to just one is unsafe to keep.
-        return Edit{Action::Commit, utf8::lengthValidated(source), std::move(target)};
-    }
     return planEdit(context.policy, context.snapshot, std::string(source), target);
 }
 
@@ -219,9 +224,7 @@ Result Editor::handle(Event event, const Context &context) {
         resetComposition();
         event.rawSpace = false;
     } else if (immediate && (event.type == EventType::Restore || rawSpace) &&
-               !canRestore(context, session_.word()) &&
-               !(event.type == EventType::Restore && context.requireConfirmedSource &&
-                 confirmsWord(context.snapshot, context.previousSource))) {
+               !canRestore(context, session_.word())) {
         session_.clearWord();
         resetComposition();
         event.rawSpace = false;
@@ -272,21 +275,15 @@ Result Editor::handle(Event event, const Context &context) {
         return result;
     case EventType::Restore:
         if (immediate) {
-            if (context.snapshot.selected || !session_.restore(replayWord)) {
+            const auto before = session_.word();
+            if (context.snapshot.selected || !session_.active() ||
+                (context.requireConfirmedSource && !confirmsWord(context.snapshot, before))) {
                 result.refreshPreedit = false;
                 return result;
             }
-            if (composer_->restoreRaw(text_)) {
-                if (!context.requireConfirmedSource ||
-                    confirmsWord(context.snapshot, session_.word())) {
-                    replace(session_.word(), text_);
-                } else if (auto edit = reconcileRewrite(
-                               context.snapshot, context.previousSource, session_.word(), text_)) {
-                    result.edits.push_back(std::move(*edit));
-                }
-                session_.clearWord();
+            if (auto raw = takeRawWord()) {
+                replace(before, *raw);
             }
-            resetComposition();
         } else {
             result.refreshPreedit = composer_->restoreRaw(text_);
         }

@@ -169,25 +169,19 @@ void testReportOrder() {
 
 int main() {
     Snapshot old{"🙂ca!", 3, 3, 3, true, false, true, false};
-    const auto undo = reconcileRewrite(old, "ca", "cá", "ca1");
-    check(undo.has_value(), "allow raw undo over confirmed preceding spelling");
-    expect(*undo, Action::Commit, 1, "a1", "same raw result from ca and cá");
-    check(!reconcileRewrite(old, "ca", "cá", "cà") &&
-          !reconcileRewrite(old, "ca", "cán", "ca1") &&
-          !reconcileRewrite(old, "mẹ", "cá", "ca1"), "reject ambiguous raw undo");
-    const auto retone = reconcileRewrite(old, "ca", "cá", "cà", true);
-    check(retone.has_value(), "second tone over delayed spelling");
-    expect(*retone, Action::Commit, 1, "à", "replace the same vowel from ca or cá");
-    check(!reconcileRewrite(old, "ca", "cá", "mà", true),
+    check(canAppendLiteral(old, "ca", "cá", "ca1"), "raw undo can append a literal");
+    check(!canAppendLiteral(old, "ca", "cá", "cà") &&
+          !canAppendLiteral(old, "ca", "cán", "ca1") &&
+          !canAppendLiteral(old, "mẹ", "cá", "ca1"), "reject ambiguous raw undo");
+    check(canAppendLiteral(old, "ca", "cá", "cà", true), "second tone over delayed spelling");
+    check(!canAppendLiteral(old, "ca", "cá", "mà", true),
           "never change the common prefix");
-    const auto shape = reconcileRewrite({"a", 1, 1, 1, true, false, true, false},
-                                        "a", "â", "ấ", true);
-    check(shape && shape->remove == 1 && shape->insert == "ấ",
-          "stack a tone on a shape before its acknowledgment");
+    check(canAppendLiteral({"a", 1, 1, 1, true, false, true, false}, "a", "â", "ấ", true),
+          "append the tone key while the shape is unconfirmed");
     old.anchor = 2;
-    check(!reconcileRewrite(old, "ca", "cá", "ca1"), "never restore over selection");
+    check(!canAppendLiteral(old, "ca", "cá", "ca1"), "never restore over selection");
     old.cursor = 2;
-    check(!reconcileRewrite(old, "ca", "cá", "ca1"), "never restore after caret change");
+    check(!canAppendLiteral(old, "ca", "cá", "ca1"), "never restore after caret change");
     ClientFeedback feedback;
     const Snapshot source{"🙂ca", 3, 3, 3, true, false, true, false};
     const Edit tone{Action::Commit, 1, "á"};

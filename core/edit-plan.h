@@ -7,7 +7,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -69,11 +68,11 @@ private:
     bool ignoredDelete_ = false;
 };
 
-// Require one suffix edit that produces the target from either side of
-// a verified same-width replacement. Require a recognized composer modifier.
-std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view previous,
-                                     std::string_view current, std::string_view target,
-                                     bool modifier = false);
+// A previous spelling is only evidence for appending a literal key.
+// Never authorize a deletion before the client reports the new spelling.
+bool canAppendLiteral(const Snapshot &snapshot, std::string_view previous,
+                      std::string_view current, std::string_view target,
+                      bool modifier = false);
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &snapshot,
               const std::string &before, const std::string &after);

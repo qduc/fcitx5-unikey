@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,6 +74,7 @@ public:
     }
 
     void report() { report(document_, caret_); }
+    std::function<void()> nextRefresh;
 
     void expect(std::string_view document, size_t caret) const {
         FCITX_ASSERT(document_ == document && caret_ == caret)
@@ -100,6 +103,10 @@ private:
     }
 
     void commitStringImpl(const std::string &text) override {
+        if (text.empty() && nextRefresh) {
+            std::exchange(nextRefresh, {})();
+            return;
+        }
         document_.insert(byteOffset(caret_), text);
         caret_ += utf8::length(text);
     }
@@ -180,7 +187,68 @@ void reorderedReport(WaylandEditor &editor) {
     editor.press("2");
     editor.expect("cá", 2);
     editor.report("ca", 2);
-    editor.expect("cà", 2);
+    editor.expect("cá2", 3);
+}
+
+void overlappingTones(WaylandEditor &editor) {
+    editor.setDocument("đã ", 3);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("a");
+    editor.expect("đã â", 4);
+    // Firefox still advertises the old spelling and caret while it
+    // processes the previous delete and insert in two separate batches.
+    editor.press("s");
+    editor.expect("đã â", 4);
+    editor.report("đã a", 4);
+    editor.report("đã a", 3);
+    editor.expect("đã âs", 5);
+    editor.report("đã â", 4);
+    editor.expect("đã âs", 5);
+    editor.report();
+    editor.expect("đã ấ", 4);
+    // The last report still includes the literal key. Re-anchoring the
+    // cursor there loses the first tone change in the next word.
+    editor.press("space");
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("a");
+    editor.expect("đã ấ â", 6);
+}
+
+void delayedRawRestore(WaylandEditor &editor) {
+    editor.setDocument("🙂  cuối", 2);
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press({"1", "Shift_R", "Shift_R"});
+    editor.expect("🙂 cá cuối", 4);
+    editor.report("🙂 ca cuối", 4);
+    editor.expect("🙂 cá1 cuối", 5);
+    editor.press("space");
+    editor.report("🙂 cá cuối", 4);
+    editor.expect("🙂 cá1 cuối", 5);
+    editor.report();
+    editor.expect("🙂 ca1  cuối", 6);
+}
+
+void unconfirmedLiteral(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press({"1", "2"});
+    editor.report("ca", 2);
+    editor.expect("cá2", 3);
+    editor.press("n");
+    editor.report("ca", 2);
+    // An unrelated spelling at the predicted offset cannot authorize
+    // deletion. Flush only the keys we have not already delivered.
+    editor.setDocument("má2", 3);
+    editor.report();
+    editor.press("Tab");
+    editor.expect("má2n", 4);
 }
 
 void surplusBackspace(WaylandEditor &editor) {
@@ -351,6 +419,9 @@ constexpr std::array scenarios{
     Scenario{"confirmed-caret-move", confirmedCaretMove},
     Scenario{"vni-inside-word", vniInsideWord},
     Scenario{"reordered-report", reorderedReport},
+    Scenario{"overlapping-tones", overlappingTones, "Telex"},
+    Scenario{"delayed-raw-restore", delayedRawRestore},
+    Scenario{"unconfirmed-literal", unconfirmedLiteral},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},
     Scenario{"keypad", keypad},
@@ -413,12 +484,32 @@ int main(int argc, char **argv) {
 
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
-    dispatcher.schedule([&] {
-        configure(instance, *scenario);
-        WaylandEditor editor(instance, scenario->program);
-        scenario->run(editor);
+    std::unique_ptr<WaylandEditor> editor;
+    auto finish = [&] {
+        editor.reset();
         dispatcher.detach();
         instance.exit();
+    };
+    dispatcher.schedule([&] {
+        configure(instance, *scenario);
+        editor = std::make_unique<WaylandEditor>(instance, scenario->program);
+        scenario->run(*editor);
+        if (scenario->run == reorderedReport) {
+            // Firefox can continue reporting the earlier spelling. Deliver
+            // that report after a real refresh request from the engine.
+            editor->nextRefresh = [&] {
+                dispatcher.schedule([&] {
+                    editor->expect("cá2", 3);
+                    editor->report("ca", 2);
+                    editor->expect("cá2", 3);
+                    editor->report();
+                    editor->expect("cà", 2);
+                    finish();
+                });
+            };
+        } else {
+            finish();
+        }
     });
     return instance.exec();
 }

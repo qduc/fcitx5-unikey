@@ -116,14 +116,14 @@ void delayedRewrite() {
     host.send({EventType::Reset});
     host.type("ca12");
     Context older{policyFor("firefox"), {"ca", 2, 2, 2, true, false, true, false},
-                  true, true, "ca"};
+                  true, true};
     check(!host.editor.finishRewrite(older, "cá", {Action::Commit, 1, "à"}, "n"),
-          "an earlier spelling needs a recognized modifier");
-    check(!host.editor.finishRewrite(older, "cá", {Action::Commit, 2, "mà"}, "n", true),
-          "never change an unrelated prefix over a reordered report");
-    joined = host.editor.finishRewrite(older, "cá", {Action::Commit, 1, "à"}, "n", true);
-    check(joined && joined->remove == 2 && joined->insert == "càn",
-          "replay buffered keys against either side of a same-width edit");
+          "an earlier spelling cannot authorize a second deletion");
+    joined = host.editor.finishRewrite({policyFor("firefox"),
+        {"cá2", 3, 3, 3, true, false, true, false}, true, true},
+        "cá2", {Action::Commit, 2, "à"}, "n");
+    check(joined && joined->remove == 2 && joined->insert == "àn",
+          "replay buffered keys after confirming the modifier and the actual word");
 }
 
 void existingWords() {
@@ -169,13 +169,15 @@ int main() {
         host.type("ca1");
         const auto undo = host.editor.handle({EventType::Restore},
             {policyFor("firefox"), {report, 2, 2, 2, true, false, true, false},
-             true, true, "ca"});
-        if (std::string_view(report) == "ca") {
-            check(undo.edits.size() == 1 && undo.edits.front().remove == 1 &&
-                  undo.edits.front().insert == "a1", "recover raw spelling from delayed report");
-        } else {
-            check(undo.edits.empty(), "leave same-length replacement untouched");
-        }
+             true, true});
+        check(undo.edits.empty(), "never delete for restoration without the current spelling");
+    }
+    {
+        VniComposer composer;
+        Host host(composer);
+        host.type("ca1");
+        check(host.editor.takeRawWord() == "ca1" && !host.editor.history().active(),
+              "prepare the restoration before authorizing any deletion");
     }
     check(!VniComposer::strokeFor(U'\u0301'), "reject decomposed vowel marks");
 }

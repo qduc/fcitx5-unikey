@@ -106,14 +106,17 @@ private:
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
     struct PendingRewrite {
         std::string before;
-        std::optional<viet::Edit> edit; // Empty for a pending restore gesture.
-        std::string literal;
+        viet::Edit edit;
+        char literal = 0; // Only a printable modifier that has not yet been committed.
+        std::string following;
     };
     std::optional<PendingRewrite> pending_;
     std::string previousSource_;
+    int previousCursor_ = -1;
     viet::ClientFeedback feedback_;
     bool verifyRewrites() const;
     bool pendingCaretMoved(const viet::Snapshot &snapshot) const;
+    void appendPendingKey(const viet::Snapshot &snapshot);
     void scheduleSurroundingRefresh();
     void observeCursor();
     viet::Snapshot editSnapshot() const;

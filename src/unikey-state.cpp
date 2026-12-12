@@ -67,14 +67,14 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // rewrite. Keep the original deadline and flush before any shortcut,
     // navigation or other unhandled input.
     constexpr size_t maxHeldKeys = 512;
-    if (pending_ && pending_->edit && pending_->literal.size() < maxHeldKeys &&
+    if (pending_ && pending_->following.size() < maxHeldKeys - 1 &&
         !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
         ic_->hasFocus() && verifyRewrites() && !hasActiveSelection() &&
         !pendingCaretMoved(editSnapshot())) {
         const auto key = normalizedKey(keyEvent.rawKey().sym());
         if ((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
             key == FcitxKey_BackSpace) {
-            pending_->literal += key == FcitxKey_BackSpace ? '\b' : static_cast<char>(key);
+            pending_->following += key == FcitxKey_BackSpace ? '\b' : static_cast<char>(key);
             checkPendingRewrite();
             keyEvent.filterAndAccept();
             return;
@@ -86,7 +86,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
         // preceding key. Request feedback on release, before a fast next
         // press cancels the pause timer. Never replay a deletion here.
         if (surroundingRefresh_ && surroundingRefresh_->isEnabled() &&
-            ic_->hasFocus() && editor_.history().active() &&
+            ic_->hasFocus() && (pending_ || editor_.history().active()) &&
             canRewriteImmediateCommit()) {
             ic_->commitString("");
         }
@@ -255,15 +255,36 @@ bool UnikeyState::pendingCaretMoved(const viet::Snapshot &snapshot) const {
                viet::CursorChange::Moved;
 }
 
-// Hold the entire edit until the host acknowledges its source. No text is
+// Firefox can coalesce the delete and insert of a same-length tone
+// change. Even after a refresh it may report the old spelling while a
+// deletion is still in flight. Append the user's literal key once. Its
+// new caret offset lets us verify the *actual* spelling before deleting.
+void UnikeyState::appendPendingKey(const viet::Snapshot &snapshot) {
+    auto &held = *pending_;
+    const auto &target = held.literal ? editor_.history().word() : held.edit.insert;
+    if (!viet::canAppendLiteral(snapshot, previousSource_, held.before, target,
+                                held.literal && isModifier(*engine_->config().im, held.literal))) {
+        return;
+    }
+    // For Shift+Shift only the missing suffix of the raw spelling is
+    // eligible. No placeholder or other untyped character is sent.
+    const auto suffix = held.literal ? std::string(1, held.literal)
+                                     : target.substr(previousSource_.size());
+    previousSource_.clear();
+    held.before += suffix;
+    held.edit.remove += utf8::length(suffix);
+    held.literal = 0;
+    commitStringTracked(suffix);
+}
+
+// Hold the edit until the host acknowledges its source. No text is
 // removed while waiting. Resolve before passing any later key to the client.
 void UnikeyState::checkPendingRewrite(bool final) {
     const auto st = editSnapshot();
     if (provisionalCursor_ && viet::confirmsWord(st, editor_.history().word())) {
         provisionalCursor_ = false;
     }
-    if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_) &&
-        viet::classifyCursor(st, true, true, previousSource_, {}) != viet::CursorChange::Ignore) {
+    if (!previousSource_.empty() && viet::confirmsWord(st, editor_.history().word())) {
         previousSource_.clear();
     }
     if (!pending_) {
@@ -284,21 +305,10 @@ void UnikeyState::checkPendingRewrite(bool final) {
                          << " source=" << pending_->before
                          << " matches=" << viet::confirmsWord(st, pending_->before);
     const bool confirmed = active && viet::confirmsWord(st, pending_->before);
-    if (!confirmed && active && pending_->edit && !previousSource_.empty() &&
-        viet::confirmsWord(st, previousSource_)) {
-        const auto &keys = pending_->literal;
-        auto edit = editor_.finishRewrite({clientPolicy(), st, true, true, previousSource_},
-                                           pending_->before, *pending_->edit,
-                                           std::string_view(keys).substr(1),
-                                           isModifier(*engine_->config().im, keys.front()));
-        if (edit) {
-            pending_.reset();
-            previousSource_.clear();
-            execute(*edit, st.cursor);
-            return;
-        }
-    }
     if (!confirmed && !final && active) {
+        if (!previousSource_.empty() && viet::confirmsWord(st, previousSource_)) {
+            appendPendingKey(st);
+        }
         return;
     }
     auto pending = std::move(*pending_);
@@ -306,32 +316,23 @@ void UnikeyState::checkPendingRewrite(bool final) {
     if (confirmed) {
         provisionalCursor_ = false;
         previousSource_ = pending.before;
-        if (!pending.edit) {
-            dispatch({viet::EventType::Restore}, true);
-            return;
-        }
-        const auto following = std::string_view(pending.literal).substr(1);
+        previousCursor_ = st.expectedCursor;
         if (auto edit = editor_.finishRewrite({clientPolicy(), st, true, true},
-                                               pending.before, *pending.edit, following)) {
+                                               pending.before, pending.edit, pending.following)) {
             feedback_.sent(st, pending.before, *edit);
             execute(*edit, st.cursor);
             return;
         }
-    } else if (active && !pending.edit && !previousSource_.empty()) {
-        const auto result = editor_.handle({viet::EventType::Restore},
-            {clientPolicy(), st, true, true, previousSource_});
-        if (!result.edits.empty()) {
-            previousSource_.clear();
-            execute(result.edits.front(), st.cursor);
-            return;
-        }
     }
     clearImmediateCommitHistory();
-    if (active && !pending.literal.empty()) {
+    if (active && (pending.literal || !pending.following.empty())) {
         // A timeout cannot authorize a deletion. Backspace can still undo
         // buffered input without touching any text already in the field.
         std::string fallback;
-        for (const char key : pending.literal) {
+        if (pending.literal) {
+            fallback += pending.literal;
+        }
+        for (const char key : pending.following) {
             if (key != '\b') {
                 fallback += key;
             } else if (!fallback.empty()) {
@@ -421,7 +422,12 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                              << " matches=" << viet::confirmsWord(snapshot, before);
         if (!before.empty() && verifyRewrites() && !snapshot.selected &&
             !viet::confirmsWord(snapshot, before)) {
-            pending_ = PendingRewrite{before, std::nullopt, {}};
+            auto raw = editor_.takeRawWord();
+            if (!raw) {
+                return true;
+            }
+            pending_ = PendingRewrite{before, {viet::Action::Commit, utf8::length(before),
+                                               std::move(*raw)}, 0, {}};
             scheduleSurroundingRefresh();
             ic_->commitString("");
             return true;
@@ -442,13 +448,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
-            const bool modifier = isModifier(*engine_->config().im, event.key);
-            if (auto replacement = viet::reconcileRewrite(
-                    snapshot, previous, before, editor_.history().word(), modifier)) {
-                execute(*replacement, snapshot.cursor);
-                continue;
-            }
-            pending_ = PendingRewrite{before, edit, std::string(1, static_cast<char>(event.key))};
+            pending_ = PendingRewrite{before, edit, static_cast<char>(event.key), {}};
             previousSource_ = std::move(previous);
             scheduleSurroundingRefresh();
             ic_->commitString("");
@@ -456,6 +456,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
             if (edit.remove && event.type == viet::EventType::Text &&
                 verifyRewrites() && viet::confirmsWord(snapshot, before)) {
                 previousSource_ = before;
+                previousCursor_ = snapshot.expectedCursor;
             }
             feedback_.sent(snapshot, before, edit);
             execute(edit, snapshot.cursor);
@@ -539,6 +540,16 @@ viet::Snapshot UnikeyState::editSnapshot() const {
 
 void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
+    if (!previousSource_.empty() && !wordConfirmed_ &&
+        previousCursor_ > snapshot.expectedCursor && verifyRewrites()) {
+        // A report from just before a shortening edit still includes the
+        // literal key. It cannot establish a new, longer caret position.
+        auto previous = snapshot;
+        previous.expectedCursor = previousCursor_;
+        if (viet::confirmsWord(previous, previousSource_)) {
+            return;
+        }
+    }
     auto change = viet::classifyCursor(
         snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
         editor_.history().active(), editor_.history().word(), editor_.preedit(),

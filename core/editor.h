@@ -4,6 +4,8 @@
 #include "edit-plan.h"
 #include "edit-session.h"
 
+#include <optional>
+
 namespace viet {
 
 // One composer per editor. A stroke is a printable key, a literal, or
@@ -34,8 +36,6 @@ struct Context {
     // The host can defer a printable rewrite for feedback. For native
     // Backspace and raw-space gestures a stale source must pass through.
     bool requireConfirmedSource = false;
-    // Verified source of our last replacement, while still reported unchanged.
-    std::string_view previousSource{};
 
     bool immediate() const {
         return immediateRequested && snapshot.surrounding && !policy.preeditOnly;
@@ -59,11 +59,13 @@ public:
     // Finish any visible preedit first. Opaque replay tokens cannot cross engines.
     void setComposer(Composer &composer);
     Result handle(Event event, const Context &context);
+    // End the active immediate session and retrieve its raw keystrokes.
+    // The host must still verify the source before replacing a committed word.
+    std::optional<std::string> takeRawWord();
     // Replay a short burst only after the host confirms the held edit's
     // source. The final replacement cannot delete beyond that source.
     std::optional<Edit> finishRewrite(const Context &context, std::string_view source,
-                                      const Edit &held, std::string_view following,
-                                      bool modifier = false);
+                                      const Edit &held, std::string_view following);
     const std::string &preedit() const { return text_; }
     bool composing() const { return !keys_.empty() || !text_.empty(); }
     const EditSession &history() const { return session_; }

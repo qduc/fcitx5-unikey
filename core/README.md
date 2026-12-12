@@ -23,13 +23,18 @@ history. It performs no platform I/O.
    code points. Convert UTF-8 bytes or UTF-16 units at the host boundary.
    The snapshot borrows text during the call. The editor never retains it.
 3. Call `handle`. Apply the returned edits in order in the same context.
-   If awaiting confirmation, hold the entire rewrite and resolve it before
-   sending later input. After confirmation, `finishRewrite` can replay
+   If awaiting confirmation, hold the deletion and resolve it before
+   sending later input. After exact confirmation, `finishRewrite` can replay
    buffered printable ASCII and Backspace (`\b`) against a private copy of
    the source word. It returns one replacement limited to that word.
-   The Firefox Wayland host holds up to 512 keys under the first key's
-   deadline, with three feedback requests at 45 ms intervals. A timeout
-   allows only literal insertion. Reset and focus loss discard pending state.
+   The Firefox Wayland host holds up to 512 keys and requests feedback
+   three times at 45 ms intervals. If Firefox keeps reporting the source
+   of a same-length edit, `canAppendLiteral` permits the typed modifier
+   or the missing suffix of a raw restoration from `takeRawWord` to
+   appear briefly. This advances the caret. The host waits for the new
+   spelling, the appended text and their exact offset before replacing
+   anything. A timeout allows only previously undelivered literal input.
+   Reset and focus loss discard pending state.
    Commit removes the given number of code points
    before the caret and inserts the supplied UTF-8. DismissCompletion
    first dismisses a verified completion. Decline leaves the document alone.
@@ -72,7 +77,7 @@ The Fcitx5 addon defaults to UniKey. Select VNI and Unicode with
 The addon finishes visible preedit before changing engines on the next
 key event. Framework settings and Vietnamese word recovery still have
 integration code in `src/`. The optional [native IBus host](../ibus/README.md)
-uses preedit and exposes separate engine IDs. Both binaries link UniKey
+exposes separate preedit and opt-in immediate engine IDs. Both binaries link UniKey
 and Fcitx5Utils. The standalone editor and VNI library need neither.
 
 See [ADR 0003](../docs/adr/0003-composition-and-client-editing.md)
