@@ -34,7 +34,7 @@ index 31ae00a..fe6c97a 100644
      uint64_t surroundingContextCursorPosition;
      uint64_t surroundingContextSelectionPosition;
 diff --git a/Source/WebKit/Shared/glib/InputMethodState.h b/Source/WebKit/Shared/glib/InputMethodState.h
-index c992c70..abc46a4 100644
+index c992c70..61108df 100644
 --- a/Source/WebKit/Shared/glib/InputMethodState.h
 +++ b/Source/WebKit/Shared/glib/InputMethodState.h
 @@ -28,6 +28,7 @@
@@ -49,7 +49,7 @@ index c992c70..abc46a4 100644
  
      Purpose purpose { Purpose::FreeForm };
      OptionSet<Hint> hints;
-+    WTF::UUID focusSession;
++    WTF::UUID focusSession { WTF::UUID::emptyValue };
  };
  
  } // namespace WebKit

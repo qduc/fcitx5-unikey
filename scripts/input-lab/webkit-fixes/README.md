@@ -66,18 +66,51 @@ editable. It also schedules a fresh editor state and filters surrounding
 updates by focus identifier. A delete still depends on the toolkit's delivery
 and on the currency of the editor state within the focused editable.
 
-The patch applies to the `webkitgtk-2.54.3` tag and the upstream IPC generator
-accepts the two changed serialization schemas. A patched WebKit runtime has
-yet to be built and exercised. To test a private build, use its library,
-typelib and matching WebKit subprocesses and run the focused API fixture.
-It requires no Fcitx or IBus daemon. Stock WebKitGTK 2.54.3 passes the
-same-element check and fails the distinct-element check with a fresh snapshot
-arriving before any lifecycle event.
+### Build and test in a private prefix
+
+Use the [WebKitGTK 2.54.3 source release](https://webkitgtk.org/releases/webkitgtk-2.54.3.tar.xz)
+with the usual WebKitGTK build tools and development libraries. Set
+`WEBKIT_SOURCE` to the absolute path of the extracted source and
+`WEBKIT_BUILD` to a new build directory. The GTK release tarball omits the
+WPE client, so skip that file's patch when using the tarball. From a Git
+checkout of the full `webkitgtk-2.54.3` tag, apply the full patch with
+`git apply`.
 
 ```sh
-git -C "$WEBKIT_SOURCE" apply --check "$PWD/scripts/input-lab/webkit-fixes/webkitgtk-2.54.3-editable-focus.patch"
-git -C "$WEBKIT_SOURCE" apply "$PWD/scripts/input-lab/webkit-fixes/webkitgtk-2.54.3-editable-focus.patch"
+awk '/^diff --git/ { include = ($0 !~ /\/wpe\/WPEWebView\.cpp$/) } include' \
+  scripts/input-lab/webkit-fixes/webkitgtk-2.54.3-editable-focus.patch |
+  patch -d "$WEBKIT_SOURCE" -p1 --forward
 
+CC=clang CXX=clang++ cmake -S "$WEBKIT_SOURCE" -B "$WEBKIT_BUILD" -G Ninja \
+  -DCMAKE_INSTALL_PREFIX="$WEBKIT_BUILD/prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" \
+  -DCMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG" -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+  -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld \
+  -DPORT=GTK -DUSE_GTK4=OFF -DENABLE_INTROSPECTION=OFF \
+  -DENABLE_DOCUMENTATION=OFF -DENABLE_WAYLAND_TARGET=OFF -DENABLE_MINIBROWSER=OFF \
+  -DUSE_GSTREAMER=OFF -DENABLE_VIDEO=OFF -DENABLE_WEB_AUDIO=OFF \
+  -DENABLE_WEB_RTC=OFF -DENABLE_WEB_CODECS=OFF -DENABLE_WEBGL=OFF \
+  -DUSE_SYSTEM_SYSPROF_CAPTURE=OFF -DUSE_LIBHYPHEN=OFF -DUSE_LIBSECRET=OFF \
+  -DUSE_LIBBACKTRACE=OFF -DUSE_SKIA_OPENTYPE_SVG=OFF -DUSE_GBM=OFF -DUSE_LIBDRM=OFF \
+  -DUSE_JPEGXL=OFF -DUSE_AVIF=OFF -DENABLE_XSLT=OFF -DENABLE_SPELLCHECK=OFF \
+  -DENABLE_SPEECH_SYNTHESIS=OFF -DUSE_WPE_RENDERER=OFF -DENABLE_GAMEPAD=OFF
+cmake --build "$WEBKIT_BUILD" --parallel 6
+cmake --install "$WEBKIT_BUILD"
+```
+
+The optional features disabled here reduce dependencies for the X11 test.
+You can supply development packages and generator tools from a private
+prefix through CMake, pkg-config and the compiler's search paths. The
+layout above installs the instrumented library and its matching WebKit
+subprocesses under `$WEBKIT_BUILD/prefix`. The patch leaves the public
+WebKitGTK API unchanged, so the test can use the stock 2.54.3 WebKit2 4.1
+typelib. The changed GTK and IPC compilation units compile in this
+configuration. A patched WebKit runtime has yet to be exercised. Stock
+WebKitGTK 2.54.3 passes the same-element check and fails the distinct-element
+check with a fresh snapshot arriving before any lifecycle event.
+
+```sh
+LD_LIBRARY_PATH="$WEBKIT_BUILD/prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
   dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py --editable-focus
 ```
@@ -102,6 +135,9 @@ changes. The stock lab WebView and its browser fixture keep their existing
 lifecycle. The isolated verification sends actual X11 keys through
 GtkIMContextSimple. It checks an active composition in the first field, a
 distinct new commit in the second, and the original text in the first.
+The same assertions passed with Vietnamese VNI preedit through private
+Fcitx and native IBus daemons, using `cá` in the first field and committing
+`chào ` in the second.
 
 ```sh
 PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
