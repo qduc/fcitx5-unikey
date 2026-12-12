@@ -1,4 +1,4 @@
-"""Measure the same Fcitx operations across GTK and web editors."""
+"""Measure input operations across GTK and web editors."""
 import argparse
 import json
 import os
@@ -142,6 +142,10 @@ def main():
     mode.add_argument("--stress", action="store_true")
     parser.add_argument("--preedit", action="store_true")
     args = parser.parse_args()
+    if os.environ.get("NATIVE_IBUS"):
+        if args.module and args.module != ["ibus"]:
+            parser.error("Native IBus requires the ibus GTK module")
+        args.module = ["ibus"]
     if args.preedit and not args.vni:
         parser.error("--preedit requires --vni")
     if (args.vni or args.stress) and (args.gtk or not args.app or args.gap_ms):

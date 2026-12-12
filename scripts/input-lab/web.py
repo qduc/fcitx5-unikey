@@ -115,7 +115,10 @@ def browser(logs, app, module):
         server.report = {}
         server.trial = None
         url = f"http://127.0.0.1:{server.server_port}{path}"
-        proc = launch(logs, f"{app}-{module}", command(app, module, url))
+        args = command(app, module, url)
+        if app == "firefox" and os.environ.get("TRACE_WAYLAND") == "1":
+            args = ["env", "WAYLAND_DEBUG=client", *args]
+        proc = launch(logs, f"{app}-{module}", args)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,))
         thread.start()
         try:

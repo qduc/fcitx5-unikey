@@ -1,4 +1,4 @@
-"""Exercise the checkout's UniKey VNI engine in the private browser session."""
+"""Exercise either VNI composer through the checkout's Fcitx or IBus host in the private browser session."""
 
 import json
 import os
@@ -18,9 +18,22 @@ CONTEXT = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 SURROUNDING_TEXT = 0x40
+NATIVE = os.environ.get("NATIVE_IBUS")
+
+
+def active_engine(kb):
+    if NATIVE:
+        engine = kb.ibus.get_global_engine()
+        return engine.get_name() if engine else None
+    command = ["fcitx5-remote", "-n"]
+    return sp.check_output(command, text=True, timeout=2).strip()
 
 
 def focused_context(kb, module):
+    if NATIVE:
+        if active_engine(kb) != NATIVE:
+            raise RuntimeError("Unexpected IBus engine")
+        return dict(frontend="native-ibus", engine=NATIVE, surrounding=None)
     debug, = kb.bus.call_sync(
         "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1",
         "DebugInfo", None, None, 0, 2000, None,
@@ -43,7 +56,7 @@ def run(kb, server, proc, app, module, field, out):
         return report["states"] if report.get("trial") == server.trial["id"] else []
 
     def prepare(text, *, switch=True):
-        if switch:
+        if switch and not NATIVE:
             sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
         trial_id = server.trial["id"] + 1 if server.trial else 1
         server.trial = dict(id=trial_id, field=field, text=text)
@@ -56,7 +69,7 @@ def run(kb, server, proc, app, module, field, out):
                     history[-1]["text"] == text and history[-1]["cursor"] == len(text))
 
         wait_for(ready, "editor focus and initial value", 10)
-        if switch:
+        if switch and not NATIVE:
             if text:
                 kb.press(CODES["Left"])
                 wait_for(lambda: states()[-1]["cursor"] == len(text) - 1,
@@ -95,7 +108,8 @@ def run(kb, server, proc, app, module, field, out):
     def write(operation, expected, result):
         nonlocal failed
         failed |= result["status"] in ("mismatch", "error")
-        result.update(suite="vni", app=app, module=module, field=field, operation=operation,
+        result.update(suite="vni", composer=os.environ["VNI_COMPOSER"],
+                      app=app, module=module, field=field, operation=operation,
                       expected=expected, configured_immediate=configured)
         print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
         print(app, module, field, operation, result["status"], result.get("reason", ""))
@@ -103,10 +117,11 @@ def run(kb, server, proc, app, module, field, out):
     try:
         prepare("")
         caps = focused_context(kb, module)
-        pid = kb.owner("org.fcitx.Fcitx5")
-        addon = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
-        if str(addon) not in Path(f"/proc/{pid}/maps").read_text():
-            raise RuntimeError(f"Checkout addon not loaded: {addon}")
+        if not NATIVE:
+            pid = kb.owner("org.fcitx.Fcitx5")
+            addon = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
+            if str(addon) not in Path(f"/proc/{pid}/maps").read_text():
+                raise RuntimeError(f"Checkout addon not loaded: {addon}")
     except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
         write("setup", None, dict(status="error", reason=str(error)))
         return True
@@ -122,7 +137,7 @@ def run(kb, server, proc, app, module, field, out):
             state["keys"].insert(0, "SelectAll")
         if navigation and not immediate:
             write(operation, expected, dict(state, status="skipped",
-                  reason="retone after navigation requires immediate commit with surrounding text"))
+                  reason="retoning committed text requires immediate mode and surrounding text"))
             return
 
         history = []
@@ -146,12 +161,12 @@ def run(kb, server, proc, app, module, field, out):
                 state["replacement_context"] = focused_context(kb, module)
             press(keys)
             ok = sample(expected) and ok
-            state["active_im"] = sp.check_output(["fcitx5-remote", "-n"], text=True, timeout=2).strip()
+            state["active_im"] = active_engine(kb)
             composing = any(event["event"] == "compositionstart" for event in states())
             if operation == "commit-boundary" or operation.startswith("restore-"):
                 committed = any(event["event"] == "compositionend" for event in states())
                 ok = (not composing if immediate else composing and committed) and ok
-            ok = ok and state["active_im"] == "unikey"
+            ok = ok and state["active_im"] == (NATIVE or "unikey")
             state.update(status="pass" if ok else "mismatch")
         except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
             state.update(status="error", reason=str(error))

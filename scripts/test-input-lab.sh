@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p "${BUILD_DIR:-build}"
-logs=$(mktemp -d "$(realpath "${BUILD_DIR:-build}")/input-lab.XXXXXXXX")
+default_build=build
+if [[ ${VNI_HOST:-fcitx} == ibus ]]; then
+    default_build=build-ibus
+fi
+mkdir -p "${BUILD_DIR:-$default_build}"
+build=$(realpath "${BUILD_DIR:-$default_build}")
+logs=$(mktemp -d "$build/input-lab.XXXXXXXX")
 home=$(mktemp -d /tmp/unikey-lab.XXXXXXXX)
 trap 'rm -rf -- "$home"' EXIT
 echo "Input lab reports: $logs"
@@ -15,11 +20,34 @@ for option in "$@"; do
         --preedit) immediate=False ;;
     esac
 done
+composer=${VNI_COMPOSER:-unikey}
+case "$composer" in
+    unikey) standalone=False; engine=fcitx5-unikey-vni ;;
+    standalone) standalone=True; engine=viet-vni ;;
+    *) echo "Unknown VNI_COMPOSER: $composer" >&2; exit 2 ;;
+esac
+if [[ ${VNI_HOST:-fcitx} == ibus && $im == unikey ]]; then
+    CCACHE_DISABLE=1 cmake --build "$build" --target ibus-engine-fcitx5-unikey --parallel 6 >"$logs/build.log" 2>&1 || {
+        cat "$logs/build.log" >&2
+        exit 1
+    }
+    component=$(find "$build/ibus/components" -name fcitx5-unikey.xml -print -quit)
+    test -n "$component" || { echo "Configure ENABLE_IBUS=ON and ENABLE_TEST=ON" >&2; exit 2; }
+    { kwin_wayland --version; ibus-daemon --version; } >"$logs/versions.txt"
+    env -i ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" LANG=C.UTF-8 \
+        PYTHONPATH="$PWD/scripts/browser" LIBGL_ALWAYS_SOFTWARE=1 VNI_COMPOSER="$composer" \
+        VNI_IMMEDIATE_COMMIT=False NATIVE_IBUS="$engine" \
+        dbus-run-session -- sh ibus/test-daemon.sh /usr/bin/ibus-daemon "$(dirname "$component")" \
+        /usr/bin/python3 -Bu scripts/input-lab/run.py "$logs" "$@" 2>"$logs/session.log"
+    exit 0
+elif [[ ${VNI_HOST:-fcitx} != fcitx ]]; then
+    echo "VNI_HOST must be fcitx or ibus (requires --vni)" >&2
+    exit 2
+fi
 data="$home/.local/share/fcitx5"
 config="$home/.config/fcitx5"
 mkdir -p "$data"/{addon,inputmethod} "$config/conf"
 if [[ $im == unikey ]]; then
-    build=$(realpath "${BUILD_DIR:-build}")
     CCACHE_DISABLE=1 cmake --build "$build" --parallel 6 >"$logs/build.log" 2>&1 || {
         cat "$logs/build.log" >&2
         exit 1
@@ -31,6 +59,7 @@ if [[ $im == unikey ]]; then
     printf '[Hotkey]\nAltTriggerKeys=\n' > "$config/config"
     cat > "$config/conf/unikey.conf" <<CONF
 InputMethod=VNI
+StandaloneVNI=$standalone
 ImmediateCommit=$immediate
 Macro=False
 ProcessWAtBegin=False
@@ -75,7 +104,11 @@ CONF
     printf "Fcitx5 "
     fcitx5 --version
 } > "$logs/versions.txt"
-env -i FIREFOX_DISABLE_WAYLAND_VSYNC="${FIREFOX_DISABLE_WAYLAND_VSYNC:-0}" ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" XDG_RUNTIME_DIR="$home" LANG=C.UTF-8 \
+if [[ ${TRACE_EDITS:-0} == 1 ]]; then
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/fcitx5 --verbose unikey=5' >"$home/trace-fcitx"
+  chmod +x "$home/trace-fcitx"
+fi
+env -i TRACE_WAYLAND="${TRACE_WAYLAND:-0}" FIREFOX_DISABLE_WAYLAND_VSYNC="${FIREFOX_DISABLE_WAYLAND_VSYNC:-0}" ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" XDG_RUNTIME_DIR="$home" LANG=C.UTF-8 \
     PYTHONPATH="$PWD/scripts/browser" LIBGL_ALWAYS_SOFTWARE=1 \
-    VNI_IMMEDIATE_COMMIT="$immediate" FCITX_ADDON_DIRS="$addon_dir:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
+    VNI_COMPOSER="$composer" VNI_IMMEDIATE_COMMIT="$immediate" FCITX_ADDON_DIRS="$addon_dir:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
     dbus-run-session -- /usr/bin/python3 -Bu scripts/input-lab/run.py "$logs" "$@" 2>"$logs/session.log"

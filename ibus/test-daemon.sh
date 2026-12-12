@@ -25,7 +25,8 @@ export IBUS_ADDRESS="unix:path=$runtime/bus"
 "$1" --address="$IBUS_ADDRESS" --single --emoji-extension=disable --cache=none >"$runtime/daemon.log" 2>&1 &
 daemon_pid=$!
 
-if ! "$3"; then
+shift 2
+if ! "$@"; then
     cat "$runtime/daemon.log"
     exit 1
 fi

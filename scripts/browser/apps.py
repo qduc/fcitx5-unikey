@@ -181,6 +181,8 @@ def test_app(app, logs, home, kb):
 
 @contextmanager
 def private_session(logs):
+    trace = Path.home() / "trace-fcitx"
+    native = os.environ.get("NATIVE_IBUS")
     kwin = launch(
         logs,
         "kwin",
@@ -192,8 +194,7 @@ def private_session(logs):
             "--no-kactivities",
             "--socket",
             "unikey-test",
-            "--inputmethod",
-            "/usr/bin/fcitx5",
+            *([] if native else ["--inputmethod", str(trace) if trace.exists() else "/usr/bin/fcitx5"]),
         ],
     )
     try:
@@ -205,9 +206,20 @@ def private_session(logs):
                 text=True,
                 timeout=2,
             )
-            return "org.kde.KWin " in names and "org.fcitx.Fcitx5 " in names
+            return "org.kde.KWin " in names and (native or "org.fcitx.Fcitx5 " in names)
 
-        wait_for(services_ready, "private KWin and Fcitx services")
+        wait_for(services_ready, "private desktop services")
+        if native:
+            import gi
+            gi.require_version("IBus", "1.0")
+            from gi.repository import IBus
+            IBus.init()
+            kb = Keyboard(kwin.pid)
+            kb.ibus = IBus.Bus.new()
+            if not kb.ibus.is_connected() or not kb.ibus.set_global_engine(native):
+                raise RuntimeError(f"Failed to activate {native} on private IBus")
+            yield kb
+            return
         yield Keyboard(kwin.pid)
     finally:
         stop(kwin)

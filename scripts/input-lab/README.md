@@ -248,3 +248,34 @@ must compose through preedit. The second command forces ordinary preedit
 by disabling both options. Three navigation-dependent checks per preedit
 context report `skipped`. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
+
+### Host and composer matrix
+
+The defaults are Fcitx5 and UniKey. With Fcitx5, `--module ibus` tests
+the Fcitx IBus bridge. To exercise [native IBus](../../ibus/README.md),
+install the IBus GI bindings and daemon and configure the optional build.
+The launcher uses a private daemon, the build-tree component and the GTK
+IBus module. Native IBus always uses preedit. Its reports verify the
+active engine ID and leave Fcitx capability information unavailable.
+
+```sh
+cmake -S . -B build-ibus -DENABLE_IBUS=ON -DENABLE_TEST=ON -DENABLE_QT=OFF
+for host in fcitx ibus; do
+    for composer in unikey standalone; do
+        VNI_HOST="$host" VNI_COMPOSER="$composer" scripts/test-input-lab.sh \
+            --vni --app electron --app chromium --app firefox --field contenteditable
+    done
+done
+```
+
+Reports go under `build` for Fcitx5 and `build-ibus` for IBus. Override
+with `BUILD_DIR` for a custom build. Each invocation prints its own path.
+For Firefox Wayland diagnostics on Fcitx5, capture both sides of a rewrite.
+
+```sh
+TRACE_EDITS=1 TRACE_WAYLAND=1 scripts/test-input-lab.sh --vni --app firefox --module wayland
+```
+
+Compare `[pending]` in `kwin.log`, `set_surrounding_text` in
+`firefox-wayland.log` and the DOM values in `results.jsonl`. These logs
+include typed text. Tracing can change the timing of a failure.
