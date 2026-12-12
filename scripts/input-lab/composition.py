@@ -4,12 +4,12 @@ import json
 import os
 import re
 import subprocess as sp
-import time
 from pathlib import Path
 
 from gi.repository import GLib
 
 from apps import KEYS, wait_for
+from samples import wait_for_settled_editor
 
 CODES = {**KEYS, ",": 51, ".": 52, "Left": 105, "Right": 106,
          "ShiftLeft": 42, "ShiftRight": 54, "BackSpace": 14}
@@ -137,12 +137,10 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                 return False
             wait_for(negotiated, "GTK Fcitx surrounding-text negotiation", 2)
 
+    settle_times = []
+
     def settle():
-        time.sleep(0.2)
-        previous = server.report
-        wait_for(lambda: server.report is not previous and states(), "editor report", 3)
-        if not states()[-1]["active"]:
-            raise RuntimeError("editor lost focus or stopped reporting")
+        settle_times.append(wait_for_settled_editor(server))
 
     def press(keys):
         for key in keys:
@@ -182,6 +180,9 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                       expected=expected, configured_immediate=configured)
         if preedit_app:
             result["preedit_application"] = preedit_app
+        if settle_times:
+            result["settle_ms"] = list(settle_times)
+            settle_times.clear()
         print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
         print(app, module, field, operation, result["status"], result.get("reason", ""))
 
@@ -231,6 +232,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         write("setup", None, dict(status="error", reason=str(error)))
         return True
 
+    settle_times.clear()  # Discard setup probes.
     forced = preedit_app and not NATIVE and caps["program"] == preedit_app
     reedit = configured and caps["surrounding"] and not forced
     if NATIVE:

@@ -294,6 +294,14 @@ editor also reports the actual loaded toolkit or input module. The runner
 rejects an unexpected platform or a requested plugin that failed to load.
 When using a plugin search path, put the desired input module first.
 
+After sending keys, composition trials allow 200 ms for delivery and then
+require at least three live reports spanning 80 ms without changes to the
+text, caret, selection, preedit or event count. The check is independent
+of the expected text. A missing or continuously changing report times out
+after three seconds. `settle_ms` records the wait at each checkpoint,
+including the final observation. It includes the observation interval and
+does not measure keystroke latency.
+
 ```sh
 scripts/test-input-lab.sh --vni --app electron --app chromium --app firefox --field contenteditable
 scripts/test-input-lab.sh --vni --preedit --app electron --app chromium --app firefox --module wayland --field input
