@@ -91,10 +91,10 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
                 .preeditNewWords = firefox &&
                                    (directFcitx || route == ClientRoute::DirectFcitxWithoutSurrounding)};
     }
-    // Direct D-Bus and bridged IBus clients can process the next key
+    // D-Bus, IBus bridge and Wayland clients can process the next key
     // before reporting the preceding commit. Append without a deletion
     // whenever possible and verify the source before a rewrite.
-    const bool asynchronous = directFcitx || route == ClientRoute::IBusBridge;
+    const bool asynchronous = directFcitx || route == ClientRoute::IBusBridge || waylandText;
     return {.appendSuffix = asynchronous, .delayedSurrounding = asynchronous,
             .verifyRewrites = asynchronous};
 }

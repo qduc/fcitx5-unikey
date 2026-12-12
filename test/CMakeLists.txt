@@ -31,7 +31,7 @@ add_executable(testdelivery testdelivery.cpp)
 target_link_libraries(testdelivery Fcitx5::Core)
 add_dependencies(testdelivery unikey copy-addon copy-im)
 foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-backspace
-                          chrome-delayed electron-delayed ibus-delayed-report
+                          chrome-delayed electron-delayed ibus-delayed-report wayland-delayed-report
                           ozone-field-change ozone-focus-change ozone-reset ozone-corrected-caret
                           ozone-editing ozone-interrupt
                           delayed-direct-append direct-confirmed-caret-move direct-changed-before-confirmation
@@ -43,7 +43,7 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           prefix-before-caret contenteditable-space
                           changed-word-append changed-word-backspace
                           changed-before-confirmation stale-after-switch
-                          fresh-after-switch delayed-same-width changed-before-backspace
+                          fresh-after-switch delayed-same-width wayland-same-width changed-before-backspace
                           delayed-caret caret-move-and-type confirmed-caret-move
                           typing-during-caret-delay replace-after-caret-delay
                           caret-move-and-backspace changed-context changed-context-after-move

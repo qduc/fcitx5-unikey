@@ -218,8 +218,11 @@ int main() {
                   !policyFor(name).guardAfterReset && !policyFor(name).delayedSurrounding,
               "Electron waits for surrounding text on Wayland");
     }
-    check(!policyFor("my-electron", ClientRoute::WaylandText).delayedSurrounding &&
-              !policyFor("my-electron", ClientRoute::WaylandText).guardAfterReset &&
+    const auto wayland = policyFor("my-electron", ClientRoute::WaylandText);
+    check(wayland.appendSuffix && wayland.delayedSurrounding && wayland.verifyRewrites,
+          "ordinary Wayland clients can report the preceding key");
+    check(!wayland.preeditNewWords &&
+              !wayland.guardAfterReset && !wayland.guardAfterBackspace &&
               !policyFor("firefox", ClientRoute::WaylandText).guardAfterReset,
           "do not infer Electron capabilities from part of an application name");
     const auto firefox = policyFor("org.mozilla.firefox");
@@ -247,6 +250,9 @@ int main() {
               policyFor("org.kde.konsole", ClientRoute::DirectFcitx, true).preeditOnly,
           "LibreOffice opt-in cannot affect other fallback clients");
 
+    check(policyFor("firefox", ClientRoute::WaylandText).guardAfterBackspace &&
+              !firefox.guardAfterBackspace && !ozone.guardAfterBackspace,
+          "only Firefox Wayland waits for native Backspace");
     check(firefox.refreshAfterPause && !chrome.refreshAfterPause &&
               !generic.refreshAfterPause, "empty refresh is Firefox-specific");
 

@@ -1011,6 +1011,20 @@ void delayedSameWidth(TestEditor &editor) {
     editor.expect("cà", 2);
 }
 
+void waylandSameWidth(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("1");
+    editor.report("ca", 2);
+    editor.press("2");
+    // The retained source and the new spelling have the same length.
+    // Wait for the new spelling before applying a second tone.
+    editor.expect("cá", 2);
+    editor.report();
+    editor.expect("cà", 2);
+}
+
 void changedBeforeBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a"});
@@ -1275,6 +1289,7 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
+    Scenario{"wayland-delayed-report", delayedReport, "VNI", "org.example.Editor"},
     Scenario{"ibus-delayed-report", delayedReport, "VNI", "python3", Mode::Immediate, "ibus"},
     Scenario{"ozone-field-change", ozoneFieldChange, "VNI", "chromium"},
     Scenario{"ozone-focus-change", ozoneFocusChange, "VNI", "chromium"},
@@ -1371,7 +1386,8 @@ constexpr std::array scenarios{
     Scenario{"changed-before-confirmation", changedBeforeConfirmation, "VNI", "editor"},
     Scenario{"stale-after-switch", staleAfterSwitch, "VNI", "editor"},
     Scenario{"fresh-after-switch", freshAfterSwitch, "VNI", "editor"},
-    Scenario{"delayed-same-width", delayedSameWidth, "VNI", "editor"},
+    Scenario{"delayed-same-width", delayedSameWidth, "VNI", "editor", Mode::Immediate, "test"},
+    Scenario{"wayland-same-width", waylandSameWidth, "VNI", "editor"},
     Scenario{"changed-before-backspace", changedBeforeBackspace, "VNI", "editor"},
     Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
     Scenario{"vscode-default", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::Preedit},
