@@ -238,7 +238,7 @@ public:
     }
 
     void requestSurrounding(IBusEngine *engine) const {
-        if (immediateRequested_ && !privateSurrounding_) {
+        if (immediateRequested_ && !surroundingBlocked_) {
             ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
         }
     }
@@ -256,6 +256,10 @@ public:
 
     void setContentType(IBusEngine *engine, guint purpose, guint hints) {
         const bool addressField = purpose == IBUS_INPUT_PURPOSE_URL || purpose == IBUS_INPUT_PURPOSE_EMAIL;
+        bool terminal = false;
+#if IBUS_CHECK_VERSION(1, 5, 24)
+        terminal = purpose == IBUS_INPUT_PURPOSE_TERMINAL;
+#endif
         bool hidden = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN;
         bool sensitive = false;
 #if IBUS_CHECK_VERSION(1, 5, 34)
@@ -266,17 +270,20 @@ public:
 #else
         (void)hints;
 #endif
-        sensitive |= hidden;
-        if (hidden != privateInput_ || sensitive != privateSurrounding_ ||
-            (immediateRequested_ && telex_ && addressField != addressField_)) {
+        const bool blockSurrounding = hidden || sensitive || terminal;
+        const bool surroundingEnabled = surroundingBlocked_ && !blockSurrounding;
+        const bool changed = hidden != privateInput_ || blockSurrounding != surroundingBlocked_ ||
+                             terminal != terminalInput_ ||
+                             (immediateRequested_ && telex_ && addressField != addressField_);
+        privateInput_ = hidden;
+        surroundingBlocked_ = blockSurrounding;
+        terminalInput_ = terminal;
+        addressField_ = addressField;
+        if (changed) {
             selectionGesture_ = false;
             reset(engine);
         }
-        const bool becamePublic = privateSurrounding_ && !sensitive;
-        privateInput_ = hidden;
-        privateSurrounding_ = sensitive;
-        addressField_ = addressField;
-        if (becamePublic && focused_) {
+        if (surroundingEnabled && focused_) {
             requestSurrounding(engine);
         }
     }
@@ -406,7 +413,7 @@ private:
     }
 
     bool canObserve(IBusEngine *engine) const {
-        return immediateRequested_ && !privateSurrounding_ && focused_ && !preeditForFocus_ &&
+        return immediateRequested_ && !surroundingBlocked_ && focused_ && !preeditForFocus_ &&
                (engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT);
     }
 
@@ -557,7 +564,8 @@ private:
     bool waitingForInitial_ = false;
     bool selectionGesture_ = false;
     bool privateInput_ = false;
-    bool privateSurrounding_ = false;
+    bool surroundingBlocked_ = false;
+    bool terminalInput_ = false;
     bool addressField_ = false;
 };
 

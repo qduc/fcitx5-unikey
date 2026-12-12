@@ -40,6 +40,7 @@ fields. The engine needs client-reported text for the current focus
 before enabling immediate commits. A word that starts in preedit finishes
 in preedit. Missing, invalid or inconsistent feedback can switch the field
 to preedit for the current focus. Private fields avoid surrounding edits.
+Fields that report the terminal input purpose use preedit.
 Hidden, password and PIN fields receive the original keys.
 With IBus 1.5.27 or later, the engine uses the client ID to interpret Qt IBus
 offsets as UTF-16. IBus without a client ID uses preedit when an offset

@@ -361,6 +361,31 @@ void testFallback(IBusBus *bus, const char *engine) {
         check(client.deletions() == 0, "No deletes when capability is revoked or the field is private");
         client.focusOut();
     }
+#if IBUS_CHECK_VERSION(1, 5, 24)
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("雪 má", 4, 4);
+        client.key('2');
+        client.expectField("雪 mà", 4);
+        check(client.deletions() == 1, "The original field permits a surrounding edit");
+
+        client.contentType(IBUS_INPUT_PURPOSE_TERMINAL);
+        client.field("雪 má", 4, 4);
+        client.type("ca1");
+        client.expectField("雪 má", 4, "cá");
+        check(client.deletions() == 1, "Terminal input ignores surrounding feedback and uses preedit");
+
+        client.contentType(IBUS_INPUT_PURPOSE_FREE_FORM);
+        client.expectField("雪 má", 4);
+        client.field("雪 vá", 4, 4);
+        client.key('2');
+        client.expectField("雪 và", 4);
+        check(client.deletions() == 2, "Leaving a terminal clears its preedit and accepts fresh feedback");
+        client.focusOut();
+    }
+#endif
 }
 
 void testTelexImmediate(IBusBus *bus) {
