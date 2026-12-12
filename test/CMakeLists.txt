@@ -36,7 +36,9 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           ozone-editing ozone-interrupt
                           delayed-direct-append direct-confirmed-caret-move direct-changed-before-confirmation
                           gtk4-ibus-selection gtk4-dbus-selection compose-replacement telex-replacement
-                          boundary-backspace native-backspace-space keypad field-reset navigation caret-move
+                          boundary-backspace native-backspace-space native-backspace-letter
+                          native-backspace-word native-backspace-reset native-backspace-field-change
+                          keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
                           prefix-before-caret contenteditable-space
                           changed-word-append changed-word-backspace

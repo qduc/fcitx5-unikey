@@ -108,7 +108,7 @@ private:
     bool passwordWithoutHint_ = false;
     void selectComposer();
     void observeDelivery();
-    // Only during the brief interval in which Ozone discards IM commits.
+    // A client reset or a pending native edit can hold up IM commits.
     struct EarlyInput {
         std::vector<Key> keys;
         std::optional<SurroundingText> source;
@@ -116,6 +116,7 @@ private:
     };
     uint64_t commitsAllowedAt_ = 0;
     std::optional<EarlyInput> earlyInput_;
+    bool canDeferInput() const;
     bool deferEarlyKey(KeyEvent &event);
     void deliverEarlyInput();
     void interruptEarlyInput(KeyStates modifiers);

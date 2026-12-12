@@ -14,7 +14,7 @@ from samples import wait_for_settled_editor
 
 CODES = {**KEYS, ",": 51, ".": 52, "Left": 105, "Right": 106,
          "ShiftLeft": 42, "ShiftRight": 54, "BackSpace": 14}
-SHIFTED = {"!": KEYS["1"], "?": 53}
+SHIFTED = {"M": KEYS["m"], "!": KEYS["1"], "?": 53}
 CONTEXT = re.compile(
     r"^[ \t]*IC \[([^\]]+)\] program:(.*?) frontend:(\S+) "
     r"cap:(?:0x)?([a-fA-F0-9]+) focus:(?:1|true)$",
@@ -434,6 +434,15 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     trial("shape-and-tone", "tiếng ", language + " ")
     trial("grave-tone", "chào ", hello + " ")
     trial("backspace-in-word", "cá ", [*closed, "BackSpace", " "])
+    # A seed ending in a normal space can be visually collapsed in
+    # contenteditable. Use visible punctuation for the native deletion.
+    for name, seed, keys, text in (
+            ("backspace-native-letter", "xin cá!", ["BackSpace", "b"], "xin cáb"),
+            ("backspace-native-compose", "xin cá x", ["BackSpace", *acute, " "], "xin cá cá "),
+            ("backspace-boundary-letter", "", [*"xin ", *acute, " ", "BackSpace", "b", " "],
+             "xin cáb ")):
+        if name in requested:
+            trial(name, text, keys, initial=seed)
     trial("backspace-across-boundary", "xin c ", [*"xin ", *acute, " ", "BackSpace", "BackSpace", " "])
     trial("mixed-language", "linux xin chào, editor. ", f"linux xin {hello}, editor. ")
     if "shifted-punctuation" in requested:
@@ -469,6 +478,9 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         # A shortcut during the first word must not overtake its prefix.
         # Backspace here cancels the new letter, never the original á.
         for name, keys, expected, cursor in (
+                ("capital-left-after-field-replacement", ["M", "Left"], "máM", 2),
+                ("shift-left-after-field-replacement", ["m", "SelectLeft", "Left"], "mám", 2),
+                ("capital-select-after-field-replacement", ["M", "SelectAll", "Right"], "máM", 3),
                 ("left-after-field-replacement", ["m", "Left"], "mám", 2),
                 ("backspace-after-field-replacement", ["m", "BackSpace", "Left"], "má", 1),
                 ("select-after-field-replacement", ["m", "SelectLeft", "Right"], "mám", 3)):

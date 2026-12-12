@@ -79,6 +79,11 @@ void UnikeyState::noteClientReset() {
     }
 }
 
+bool UnikeyState::canDeferInput() const {
+    const auto policy = clientPolicy();
+    return policy.guardAfterReset || (policy.guardAfterBackspace && immediateCommitMode());
+}
+
 bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     if (!commitsAllowedAt_ || event.isRelease()) {
         return false;
@@ -87,7 +92,7 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
         commitsAllowedAt_ = 0;
         return false;
     }
-    if (!clientPolicy().guardAfterReset || !ic_->hasFocus() ||
+    if (!canDeferInput() || !ic_->hasFocus() ||
         ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
         earlyInput_.reset();
         return false;
@@ -98,6 +103,9 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     const bool printable = key >= FcitxKey_space && key <= FcitxKey_asciitilde &&
                            (!modifiers || modifiers == KeyState::Shift);
     const bool shift = key == FcitxKey_Shift_L || key == FcitxKey_Shift_R;
+    if (nativeBackspace_ && !earlyInput_ && key == FcitxKey_space && !modifiers) {
+        return false;
+    }
     const bool editingPrefix = earlyInput_ && (shift || (key == FcitxKey_BackSpace && !modifiers));
     if ((!printable && !editingPrefix) || (earlyInput_ && earlyInput_->keys.size() >= 64)) {
         // A shortcut or navigation must not overtake the typed prefix.
@@ -152,13 +160,13 @@ void UnikeyState::interruptEarlyInput(KeyStates modifiers) {
 }
 
 void UnikeyState::deliverEarlyInput() {
-    // Keep the timer alive through its callback. An edit may cause another
-    // reset, which starts a new interval and cancels the rest of this batch.
+    // Keep the timer alive through its callback. An Ozone reset cancels
+    // this batch. Another native Backspace queues the remaining keys again.
     auto input = std::exchange(earlyInput_, std::nullopt);
+    nativeBackspace_ = false;
     for (const auto &key : input->keys) {
-        if (commitsAllowedAt_ || !ic_->hasFocus() || passwordField() ||
-            !clientPolicy().guardAfterReset ||
-            ic_->capabilityFlags().test(CapabilityFlag::Sensitive)) {
+        if ((commitsAllowedAt_ && !nativeBackspace_) || !ic_->hasFocus() || passwordField() ||
+            !canDeferInput() || ic_->capabilityFlags().test(CapabilityFlag::Sensitive)) {
             break;
         }
         KeyEvent held(ic_, key);
@@ -325,6 +333,9 @@ bool UnikeyState::immediateCommitMode() const {
 
 void UnikeyState::reset(std::optional<EventType> cause) {
     earlyInput_.reset();
+    if (nativeBackspace_ && !clientPolicy().guardAfterReset) {
+        commitsAllowedAt_ = 0;
+    }
     nativeBackspace_ = false;
     replacementCommit_.clear();
     // Moving from a page field to the address bar can disable and re-enable
@@ -423,6 +434,28 @@ void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags
     reset();
 }
 
+// Only a deletion immediately before the caret (or of the selection)
+// can change the document while keys wait for a native Backspace.
+static bool isNativeDeletion(const SurroundingText &source, const viet::Snapshot &st) {
+    const auto end = std::max(source.cursor(), source.anchor());
+    if (!st.valid || st.selected || st.cursor >= end ||
+        st.cursor > std::min(source.cursor(), source.anchor())) {
+        return false;
+    }
+    const auto before = std::string_view(source.text());
+    const auto oldLength = viet::utf8::lengthValidated(before);
+    const auto newLength = viet::utf8::lengthValidated(st.text);
+    if (oldLength == viet::utf8::INVALID_LENGTH || newLength == viet::utf8::INVALID_LENGTH ||
+        oldLength < end || newLength < st.cursor || oldLength - end != newLength - st.cursor) {
+        return false;
+    }
+    const auto caret = viet::utf8::byteOffset(st.text, st.cursor);
+    return viet::utf8::sameTextWithNormalizedSpaces(
+               before.substr(0, viet::utf8::byteOffset(before, st.cursor)), st.text.substr(0, caret)) &&
+           viet::utf8::sameTextWithNormalizedSpaces(
+               before.substr(viet::utf8::byteOffset(before, end)), st.text.substr(caret));
+}
+
 void UnikeyState::surroundingChanged(bool current) {
     current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
     surroundingCurrent_ = current;
@@ -431,7 +464,9 @@ void UnikeyState::surroundingChanged(bool current) {
         // Mouse moves and in-place field changes can happen without reset.
         const auto st = editSnapshot();
         const auto &source = earlyInput_->source;
-        if (!current || (source && (!st.valid || source->text() != st.text))) {
+        if (nativeBackspace_ && source && isNativeDeletion(*source, st)) {
+            earlyInput_->source = ic_->surroundingText();
+        } else if (!current || (source && (!st.valid || source->text() != st.text))) {
             earlyInput_.reset();
         } else if (source && (source->cursor() != st.cursor || source->anchor() != st.anchor)) {
             // An initial caret correction may arrive after the first letter.
@@ -1080,7 +1115,11 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
     // Firefox Wayland can advertise the normal text purpose in its address bar.
     // Keep the Ctrl+L hint through Ctrl+A, then consume it on the next key.
     const auto &raw = keyEvent.rawKey();
-    const bool afterNativeBackspace = std::exchange(nativeBackspace_, false);
+    const bool shiftOnly = sym == FcitxKey_Shift_L || sym == FcitxKey_Shift_R;
+    const bool afterNativeBackspace = !shiftOnly && std::exchange(nativeBackspace_, false);
+    if (afterNativeBackspace && !policy.guardAfterReset) {
+        commitsAllowedAt_ = 0;
+    }
     const bool afterLocationShortcut = firefoxLocation_ == FirefoxLocation::Shortcut;
     if (allowImmediateCommitForThisKey && raw.check(FcitxKey_l, KeyState::Ctrl) &&
         ic_->frontendName() == "wayland" && !flags.test(CapabilityFlag::Url) &&
@@ -1177,6 +1216,12 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             keyEvent.filterAndAccept();
         } else {
             nativeBackspace_ = true;
+            if (allowImmediateCommitForThisKey && policy.guardAfterBackspace) {
+                // Firefox re-advertises the pre-deletion snapshot on every
+                // key, even before the physical Backspace reaches the DOM.
+                constexpr uint64_t waitForNativeUsec = 45000;
+                commitsAllowedAt_ = now(CLOCK_MONOTONIC) + waitForNativeUsec;
+            }
             if (allowImmediateCommitForThisKey) {
                 expectedCursor_ = -1;
                 surroundingChanged(false);

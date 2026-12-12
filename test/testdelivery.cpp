@@ -825,6 +825,56 @@ void nativeBackspaceSpace(TestEditor &editor) {
     editor.expect("xin c á", 7);
 }
 
+void nativeBackspaceLetter(TestEditor &editor) {
+    editor.setDocument("xin cá ", 7);
+    editor.report();
+    // Deliver the physical Backspace after the next IM event, as seen
+    // in Firefox. The following letter must survive the native deletion.
+    KeyEvent backspace(&editor, Key("BackSpace"), false);
+    FCITX_ASSERT(!editor.keyEvent(backspace));
+    editor.report(); // KWin can repeat the old snapshot before every key.
+    editor.press("b");
+    editor.expect("xin cá ", 7);
+    editor.setDocument("xin cá", 6);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb", 7); };
+}
+
+void nativeBackspaceWord(TestEditor &editor) {
+    editor.setDocument("xin cá x", 8);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press({"c", "a", "1", "space"});
+    editor.expect("xin cá ", 7);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.report();
+        field.expect("xin cá cá ", 10);
+    };
+}
+
+void nativeBackspaceFieldChange(TestEditor &editor) {
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.report("xin cá!", 7);
+    editor.press("b");
+    editor.setDocument("xin mẹ", 6);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin mẹ", 6); };
+}
+
+void nativeBackspaceReset(TestEditor &editor) {
+    editor.setDocument("x", 1);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press("b");
+    editor.reset();
+    editor.setDocument("new", 3);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("new", 3); };
+}
+
 void keypad(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "KP_2"});
@@ -1307,6 +1357,10 @@ constexpr std::array scenarios{
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},
     Scenario{"native-backspace-space", nativeBackspaceSpace},
+    Scenario{"native-backspace-letter", nativeBackspaceLetter},
+    Scenario{"native-backspace-word", nativeBackspaceWord},
+    Scenario{"native-backspace-reset", nativeBackspaceReset},
+    Scenario{"native-backspace-field-change", nativeBackspaceFieldChange},
     Scenario{"keypad", keypad},
     Scenario{"field-reset", fieldReset},
     Scenario{"navigation", navigation, "Telex"},

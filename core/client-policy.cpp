@@ -86,6 +86,7 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
     if (firefox || prog == "firefox-bin" || prog == "Firefox") {
         return {.appendSuffix = true, .delayedSurrounding = true,
                 .verifyRewrites = waylandText,
+                .guardAfterBackspace = waylandText,
                 .refreshAfterPause = true,
                 .preeditNewWords = firefox &&
                                    (directFcitx || route == ClientRoute::DirectFcitxWithoutSurrounding)};

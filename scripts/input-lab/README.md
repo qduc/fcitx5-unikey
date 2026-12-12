@@ -309,6 +309,35 @@ selection and immediately composes a second word. It checks for stale
 caret reports across the first commit. `--operation replace-selection-consonant`
 starts `sắc` with `s`, which Telex can also interpret as a tone key.
 
+Firefox Wayland can deliver a physical Backspace to the DOM after a
+later IM commit. With `xin cá!` at the caret, rapid Backspace and `b`
+should produce `xin cáb`. A failing event log inserted the letter first
+and then erased it. Replaying the unchanged surrounding text on each
+key did not confirm the deletion. The Fcitx addon now keeps a plain
+Space native and holds the next printable burst for up to 45 ms after an
+unhandled Backspace in Firefox's direct Wayland mode. A reset, a change
+to protected input, or a different document cancels the pending input.
+An actual deletion at the caret may convert a trailing space to NBSP
+in a rich-text editor.
+
+```sh
+scripts/test-input-lab.sh --vni --app firefox --module wayland \
+  --display wayland --key-delay-ms 1 --repeat 10 \
+  --operation backspace-native-letter --operation backspace-native-compose \
+  --operation backspace-boundary-letter
+```
+
+Repeat with `--key-delay-ms 12`, `--telex` or `VNI_COMPOSER=standalone`.
+The second operation begins a new word after deleting a seeded letter.
+The third deletes the space following a word composed in the same trial.
+Test the same field types with each composer.
+
+To check interruption by navigation or a shortcut after a live preedit
+switch, use `--app chromium --preedit` or `--app electron` and select
+`capital-left-after-field-replacement`, `shift-left-after-field-replacement`
+or `capital-select-after-field-replacement`. Each trial checks the typed
+letter and the final caret. These are filtered stress tests.
+
 The optional `--operation shifted-punctuation` sends physical Shift
 chords for `!` and `?` immediately after tone and shape keys. Use
 `--key-delay-ms 1` to check whether a pending edit survives the modifier
