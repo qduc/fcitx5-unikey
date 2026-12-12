@@ -24,13 +24,21 @@ history. It performs no platform I/O.
    The snapshot borrows text during the call. The editor never retains it.
 3. Call `handle`. Apply the returned edits in order in the same context.
    If awaiting confirmation, hold the entire rewrite and resolve it before
-   the next press. Discard pending state on reset or focus loss.
+   sending later input. A host may use `extendRewrite` to fold one VNI
+   continuation into a pending edit without extending its deadline.
+   Discard pending state on reset or focus loss.
    Commit removes the given number of code points
    before the caret and inserts the supplied UTF-8. DismissCompletion
    first dismisses a verified completion. Decline leaves the document alone.
 4. When requested, publish `preedit()`, including an empty string to clear
    the panel. Pass unconsumed keys to the application. Supply fresh observations
    on subsequent events. An edit request gives no guarantee of delivery.
+
+Hosts that support deletion can use `ClientFeedback` to detect clients
+that only append. Call `sent` before delivering a confirmed replacement
+while the source snapshot is still valid. Call `observe` on the next key
+press before choosing the mode. If it detects a duplicate, drop committed
+history and use preedit until the context resets.
 
 [The in-memory host](../test/editor-host.h) demonstrates a caret at the
 end of a document. [The Fcitx5 host](../src/unikey-state.cpp) also handles

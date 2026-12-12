@@ -23,6 +23,22 @@ By committing characters immediately to the application while still maintaining 
     - `Shift` + `Shift`: Restoration of previous keystrokes for quick editing.
     - `Shift` + `Space`: Commit current composition with a space.
 
+## Application compatibility
+
+Fcitx5 chooses how to deliver text for each input context. Immediate Commit
+requires Unicode and surrounding-text support. Clients without that support,
+password and sensitive fields, VS Code, Konsole and LibreOffice use preedit.
+A client that visibly appends a replacement without deleting its source
+also falls back to preedit until the context resets. The first duplicate
+may need manual correction.
+
+In ordinary Firefox Wayland fields, the addon checks the word and caret
+before rewriting. If feedback is too late or ambiguous, a tone digit may
+remain literal or Shift+Shift may leave the word intact. For consistent
+preedit throughout a session, disable both Immediate Commit and Modify
+Surrounding Text. See the [editing decisions](docs/adr/0003-composition-and-client-editing.md)
+and the [application tests](scripts/input-lab/README.md).
+
 ## Portable editing core
 
 The [C++20 editor](core/README.md) supports two hosts and two Vietnamese

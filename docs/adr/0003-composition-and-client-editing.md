@@ -71,14 +71,36 @@ showed that queuing keys and canceling on focus change still allows a
 delayed insertion to overwrite a new selection in the same field. Keep
 preedit when surrounding text is unavailable.
 
-In ordinary Firefox Wayland fields, Fcitx holds an unconfirmed immediate
-rewrite before issuing any deletion. A refresh asks for a fresh snapshot.
-Confirmation requires the expected caret, no selection and the expected
-word immediately before the caret. A timeout or the next press ends the
-wait. Without confirmation, a printable modifier can remain literal and
-Shift+Shift can leave the composed word intact. A timer cannot establish
-the source text. In particular Firefox has reported `ca` while the page
-already displayed `cá`. Keep preedit available for these clients.
+### Delayed feedback
+
+For ordinary Firefox Wayland fields, hold the entire rewrite until
+the reported word ends at the expected caret with no selection. Request
+fresh text on release and use a bounded deadline. If the report ends
+exactly one character short of the word, one plain VNI letter or Space
+can join the pending rewrite. Replan from the original source and keep
+the original deadline. No deletion has been sent at this point.
+
+Firefox can report `ca` even after the DOM displays `cá`. Track the
+verified source of the last replacement only while the client continues
+to report it. For raw undo, the same suffix edit must yield `ca1` from
+either spelling and preserve the entire reported spelling in the result.
+A consecutive VNI digit can instead replace the divergent suffix with
+a new spelling of equal character count, such as `a → â → ấ`. Require
+the result to retain the prefix shared by both possible spellings.
+A different report, selection, caret move or context reset invalidates
+the old source. A timer never establishes the source. If no safe edit
+is available, leave the word in place and retain printable input literally
+while the original context is active.
+
+### Ignored deletion
+
+For a confirmed replacement, [ClientFeedback](../../core/client-policy.cpp)
+records what would appear if the client inserted the new suffix without
+deleting anything. On the next press, require both that exact sequence
+and the corresponding caret before falling back to preedit. The check
+expires after that press. Skip URL completions and selections. Keep the
+fallback until context reset, focus loss or input method switch. The first
+duplicate can remain visible. Retrying could delete unrelated text.
 
 Run `ctest --test-dir build -R testediting` for isolated decisions and
 the full suite for composition and context behavior. Keep native browser

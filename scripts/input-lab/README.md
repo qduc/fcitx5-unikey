@@ -237,7 +237,8 @@ clears Fcitx's alternative trigger so left Shift reaches UniKey. A user
 shortcut that consumes Shift can still prevent restoration.
 
 The first command enables Immediate Commit and Modify Surrounding Text.
-It checks `ca1` through Space, tones, shapes, continuous sentences, selection
+It checks `ca1` through Space, repeated tone undo (`ca11 → ca1`),
+consecutive modifiers (`ca12 a61 → cà ấ`), continuous sentences, selection
 replacement, field changes and raw restoration before and after Space.
 Restoration after punctuation must preserve the earlier word. Immediate
 mode also checks that a new field at the same caret offset survives

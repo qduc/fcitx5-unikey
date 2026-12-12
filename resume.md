@@ -18,42 +18,48 @@ through UniKey. The standalone editor and VNI library build independently.
   second composer and host, build options and switching.
 - `47f85dd` and `cbd334b` guarded Firefox rewrites and field changes.
 - `bf7598b` added host and composer selection and tracing in the lab.
+- `e5c3f45` and `d4539d6` reconcile raw undo and consecutive modifiers
+  with the last verified spelling on Firefox Wayland.
+- `3ade34a` allows one VNI continuation during a one-character delay.
+- `5ad7c40` detects ignored deletions and uses preedit for sensitive fields.
 
 ## Verification on 2026-12-12
 
 Default and Qt-disabled builds passed 12/12 each, editor-only 2/2,
 standalone VNI with ASan/UBSan 3/3 and IBus-enabled 13/13. The daemon
 test passed ten consecutive runs. Browser checks passed 46/46
-(`build/browser-test.s0Clocu8`). KWrite, VS Code and Konsole passed 3/3
-(`build/apps-test.cIiNCt2r`).
+(`build/browser-test.Zulr6rEW`). KWrite, VS Code and Konsole passed 3/3
+(`build/apps-test.lmplIJpC`).
 
-Contenteditable across Electron 39.2.4, Google Chrome and Firefox.
-These local reports are under `build/input-lab.*`. Native IBus now
-defaults to `build-ibus`. Each row excludes nine checks requiring
-committed-text editing on a preedit path.
+Final contenteditable matrix across Electron 39.2.4, Google Chrome and
+Firefox. Each row skips nine committed-text checks on preedit paths.
+Reports live under `build/input-lab.*` for Fcitx5 and
+`build-ibus/input-lab.*` for native IBus.
 
 | Host | Composer | Pass | Mismatch | Report |
 | --- | --- | ---: | ---: | --- |
-| Fcitx5 | UniKey | 64 | 2 | uvALEXVO |
-| Fcitx5 | Standalone VNI | 66 | 0 | kkRwoT77 |
-| Native IBus | UniKey | 27 | 0 | 6mC3taWl |
-| Native IBus | Standalone VNI | 27 | 0 | xqUu9auu |
+| Fcitx5 | UniKey | 78 | 0 | rp2mOtVR |
+| Fcitx5 | Standalone VNI | 78 | 0 | J3W1kerY |
+| Native IBus | UniKey | 33 | 0 | yH1qWY8x |
+| Native IBus | Standalone VNI | 33 | 0 | t17TwfU7 |
 
-## Next investigation
+## Compatibility evidence and limits
 
-Firefox Wayland immediate mode remains intermittent. Both matrix misses
-were Shift+Shift restoration. A separate traced Firefox run across three
-field types (`OIMEAaBe`) passed 34/39. Four restorations preserved the
-composed word and one sentence retained literal digits. Firefox reported
-`ca` while the DOM displayed `cá`, even after a second refresh. Both
-composers use this host path. Preedit passed 27 applicable checks across
-the same fields (`HYEIv3jm`), skipping nine committed-text operations.
+The earlier Firefox run `OIMEAaBe` missed four restorations and one
+sentence. Firefox reported `ca` while the DOM displayed `cá`. A separate
+run `F4KrUNK0` missed consecutive modifiers in all three field types.
+After the fixes, the traced Firefox Wayland run `e7XzCGGv` passed 45/45
+across input, textarea and contenteditable. The 100-repeat Firefox
+passage run `build/browser-test.OdQjFnVj` passed 23/23. One earlier
+Electron IBus setup timed out (`pGP84lUe`). The full rerun passed.
 
-Compare the protocol, editor and DOM traces as described in the lab README.
-Investigate how to obtain a fresh snapshot after same-length replacements.
-Do not authorize deletion from elapsed time or caret offset alone. Preserve
-the regression where another field replaces `cá` with `mẹ`. Keep the
-earlier deletion endpoint issue below open until verified independently.
+Keep the older observations below for regression work. A green run
+cannot establish protocol ordering for every application. Tests cover
+a one-character delayed report and an unchanged spelling at the same
+caret. Arbitrary lag still permits literal fallback. Surrounding-text
+case 44 simulates a client that ignores deletion. The first duplicate
+can remain visible. Case 45 checks sensitive-field preedit. Use the
+lab commands above to reproduce failures without changing live profiles.
 
 ## Codex Desktop input path
 
