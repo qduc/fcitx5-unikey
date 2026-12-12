@@ -35,6 +35,9 @@ struct Snapshot {
     bool url;
 };
 
+// Validate the source of a pending rewrite against newly observed text.
+bool confirmsWord(const Snapshot &snapshot, std::string_view word);
+
 enum class CursorChange { Ignore, Anchor, Moved };
 
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,

@@ -121,3 +121,24 @@ succeeds. The trace does not identify which component chose the endpoint.
 Keep this issue open. A delay or a rule based on lag alone risks losing
 correct edits. The separate ordinary preedit regression involves no
 deletion request and is covered by surrounding text case 43.
+
+### Checking the source before a Firefox Wayland rewrite
+
+In the isolated contenteditable lab a grave tone failure occurred with
+`chao` at predicted offset 4 and a report at 2. Release-time refreshes
+alone reduced lag but still allowed that misplaced deletion. On ordinary
+Firefox Wayland fields, the host now holds a printable-key rewrite when
+the reported word and offset do not confirm the source. It requests fresh
+feedback without first deleting anything. A matching observation authorizes
+the whole edit. A new press or the pause deadline ends the wait. If the
+context is still active but the source cannot be confirmed, the original
+printable key survives literally. A pending Shift+Shift gesture gets one
+extra refresh and can expire without modifying the field. Focus loss, reset
+or a selection cancels pending work. URL completion uses its own path.
+
+The guard can trade a missed tone for avoiding a misplaced deletion.
+It cannot ensure the application still has the observed state when applying
+the edit. A late report after clearing a long field can also leave an old
+offset. The cursor classifier can re-anchor to a shorter document when it
+ends in the complete active word. Test this with a long passage immediately
+followed by a shorter one in the same input.

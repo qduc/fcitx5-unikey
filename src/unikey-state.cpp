@@ -22,7 +22,16 @@ UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
     : engine_(engine), composer_(engine->im()), editor_(composer_), ic_(ic) {}
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
+    checkPendingRewrite(!keyEvent.isRelease());
     if (keyEvent.isRelease()) {
+        // On Firefox Wayland the report for an edit can describe the
+        // preceding key. Request feedback on release, before a fast next
+        // press cancels the pause timer. Never replay a deletion here.
+        if (surroundingRefresh_ && surroundingRefresh_->isEnabled() &&
+            ic_->hasFocus() && editor_.history().active() &&
+            canRewriteImmediateCommit()) {
+            ic_->commitString("");
+        }
         // Do not clear lastShiftPressed_ here.
         //
         // Shift+Shift restoration is triggered by tapping two different shift
@@ -62,6 +71,7 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset() {
+    pending_.reset();
     FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << editor_.preedit() << "\"";
     editor_.resetComposition();
     rawAsciiRebuiltFromSurrounding_ = false;
@@ -75,6 +85,7 @@ void UnikeyState::reset() {
 }
 
 void UnikeyState::clearImmediateCommitHistory() {
+    pending_.reset();
     editor_.clearHistory();
     lastSurroundingRebuildWasStale_ = false;
 
@@ -105,21 +116,68 @@ bool UnikeyState::canRewriteImmediateCommit() const {
            !clientPolicy().preeditOnly && !hasActiveSelection();
 }
 
-// Firefox on Wayland can report the state preceding an IME edit until the
-// next commit. Request the current caret with an empty commit after a pause.
-// Cancel on the next key or focus change to avoid racing a burst of edits.
+bool UnikeyState::verifyRewrites() const {
+    return clientPolicy().refreshAfterPause && immediateCommitMode() &&
+           ic_->frontendName() == "wayland" &&
+           !ic_->capabilityFlags().test(CapabilityFlag::Url);
+}
+
+// Hold the entire edit until the host acknowledges its source. No text is
+// removed while waiting. Resolve before the next key so it cannot overtake us.
+void UnikeyState::checkPendingRewrite(bool final) {
+    if (!pending_) {
+        return;
+    }
+    const auto st = editSnapshot();
+    const bool active = ic_->hasFocus() && verifyRewrites() && !st.selected;
+    FCITX_UNIKEY_DEBUG() << "[pending] final=" << final << " active=" << active
+                         << " cursor=" << st.cursor << " expected=" << st.expectedCursor
+                         << " source=" << pending_->before
+                         << " matches=" << viet::confirmsWord(st, pending_->before);
+    if (active && viet::confirmsWord(st, pending_->before)) {
+        auto edit = std::move(pending_->edit);
+        pending_.reset();
+        if (edit) {
+            execute(*edit, st.cursor);
+        } else {
+            dispatch({viet::EventType::Restore}, true);
+        }
+    } else if (final || !active) {
+        const char key = pending_->key;
+        pending_.reset();
+        clearImmediateCommitHistory();
+        if (active && key) {
+            // Preserve the printable key without deleting at an uncertain caret.
+            commitStringTracked(std::string(1, key));
+        }
+    }
+}
+
+// Firefox can keep reporting the state preceding an IME edit. A release
+// requests fresh text during typing. The timer covers held keys.
 void UnikeyState::scheduleSurroundingRefresh() {
-    if (!clientPolicy().refreshAfterPause || !immediateCommitMode() ||
-        ic_->frontendName() != "wayland" ||
-        ic_->capabilityFlags().test(CapabilityFlag::Url)) {
+    if (!verifyRewrites()) {
         return;
     }
     constexpr uint64_t pauseUsec = 45000;
     surroundingRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
-        [this](EventSourceTime *, uint64_t) {
-            if (ic_->hasFocus() && editor_.history().active() &&
-                canRewriteImmediateCommit()) {
+        [this, retryRestore = pending_ && !pending_->edit](EventSourceTime *timer, uint64_t) mutable {
+            // Firefox may expose the old spelling even after a same-length
+            // tone change. Ask once more after the pause, while the gesture
+            // is still current. A timer never authorizes a deletion.
+            if (pending_ && retryRestore && ic_->hasFocus() && canRewriteImmediateCommit()) {
+                retryRestore = false;
+                timer->setNextInterval(pauseUsec);
+                timer->setOneShot();
+                ic_->commitString("");
+            } else if (pending_) {
+                // Resolving may schedule a new timer. Keep this source alive
+                // until the callback returns.
+                auto source = std::move(surroundingRefresh_);
+                checkPendingRewrite(true);
+            } else if (ic_->hasFocus() && editor_.history().active() &&
+                       canRewriteImmediateCommit()) {
                 ic_->commitString("");
             }
             return true;
@@ -165,6 +223,19 @@ void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
 bool UnikeyState::dispatch(viet::Event event, bool immediate) {
     const auto snapshot = editSnapshot();
     const auto before = editor_.history().word();
+    if (event.type == viet::EventType::Restore) {
+        FCITX_UNIKEY_DEBUG() << "[restore] cursor=" << snapshot.cursor
+                             << " expected=" << snapshot.expectedCursor
+                             << " selected=" << snapshot.selected
+                             << " matches=" << viet::confirmsWord(snapshot, before);
+        if (!before.empty() && verifyRewrites() && !snapshot.selected &&
+            !viet::confirmsWord(snapshot, before)) {
+            pending_ = PendingRewrite{before, std::nullopt, 0};
+            scheduleSurroundingRefresh();
+            ic_->commitString("");
+            return true;
+        }
+    }
     const auto result = editor_.handle(event, {clientPolicy(), snapshot, immediate});
     for (const auto &edit : result.edits) {
         FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
@@ -172,7 +243,15 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                              << " expected=" << snapshot.expectedCursor
                              << " before=" << before << " after=" << editor_.history().word()
                              << " remove=" << edit.remove << " insert=" << edit.insert;
-        execute(edit, snapshot.cursor);
+        if (edit.remove && event.type == viet::EventType::Text &&
+            event.key != ' ' && !snapshot.selected && verifyRewrites() &&
+            !viet::confirmsWord(snapshot, before)) {
+            pending_ = PendingRewrite{before, edit, static_cast<char>(event.key)};
+            scheduleSurroundingRefresh();
+            ic_->commitString("");
+        } else {
+            execute(edit, snapshot.cursor);
+        }
     }
     if (result.refreshPreedit) {
         if (!editor_.composing()) {

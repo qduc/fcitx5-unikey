@@ -28,6 +28,7 @@ public:
 
     void keyEvent(KeyEvent &keyEvent);
     void clearImmediateCommitHistory();
+    void checkPendingRewrite(bool final = false);
     void preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey);
     void handleIgnoredKey();
     void commit();
@@ -84,6 +85,13 @@ private:
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
+    struct PendingRewrite {
+        std::string before;
+        std::optional<viet::Edit> edit; // Empty for a pending restore gesture.
+        char key;
+    };
+    std::optional<PendingRewrite> pending_;
+    bool verifyRewrites() const;
     void scheduleSurroundingRefresh();
     void observeCursor();
     viet::Snapshot editSnapshot() const;

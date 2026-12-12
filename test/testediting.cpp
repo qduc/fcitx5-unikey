@@ -214,6 +214,19 @@ int main() {
           "previous insertion has not been reported");
     expect(planEdit(firefox, delayed, "chao", "chào"), Action::Commit, 2, "ào",
            "current partial rewrite policy for a late report");
+    check(!confirmsWord(delayed, "chao"), "short report cannot authorize a rewrite");
+    Snapshot shorter{"xin chao", 8, 8, 67, true, false, true, false};
+    check(classifyCursor(shorter, true, true, "chao", "") == CursorChange::Anchor,
+          "re-anchor an exact word after the previous field was cleared");
+    check(classifyCursor(shorter, true, true, "chaoo", "") == CursorChange::Ignore,
+          "a partial word cannot re-anchor a delayed report");
+    Snapshot actual{"🙂cá!", 3, 3, 3, true, false, true, false};
+    check(confirmsWord(actual, "cá"), "word confirmed at a Unicode caret");
+    check(!confirmsWord(actual, "mẹ"), "same caret but different word");
+    actual.anchor = 4;
+    check(!confirmsWord(actual, "cá"), "selection invalidates pending rewrite");
+    actual.anchor = actual.cursor = 2;
+    check(!confirmsWord(actual, "c"), "moved caret");
     delayed.text = "chao";
     check(classifyCursor(delayed, true, true, "chao", "") == CursorChange::Moved,
           "caret moved inside complete word");

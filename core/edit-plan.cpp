@@ -9,6 +9,17 @@
 
 namespace viet {
 
+bool confirmsWord(const Snapshot &st, std::string_view word) {
+    if (!st.valid || !st.surrounding || st.selected || st.cursor != st.anchor ||
+        st.expectedCursor < 0 || st.cursor != static_cast<size_t>(st.expectedCursor) ||
+        word.empty()) {
+        return false;
+    }
+    const auto n = utf8::lengthValidated(st.text);
+    return n != utf8::INVALID_LENGTH && st.cursor <= n &&
+           st.text.substr(0, utf8::byteOffset(st.text, st.cursor)).ends_with(word);
+}
+
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
                             bool activeSession, std::string_view word,
                             std::string_view preedit) {
@@ -32,6 +43,13 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
             return CursorChange::Ignore;
         }
         const bool shortReport = length < static_cast<std::size_t>(st.expectedCursor);
+        // Replacing a long field may leave the old offset as the first
+        // anchor. A shorter document ending in our complete active word
+        // supplies a new anchor. A partial word still indicates lag.
+        if (tolerateDelay && shortReport && delta < -1 && activeSession &&
+            !word.empty() && st.cursor == length && st.text.ends_with(word)) {
+            return CursorChange::Anchor;
+        }
         // A one-character retreat looks like lag unless the full word
         // already exists at the expected position.
         if (delta == -1 && !word.empty() && !shortReport) {
