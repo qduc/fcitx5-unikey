@@ -38,7 +38,12 @@ function record(event) {
 
 function reset({id, field, text = "xế", interrupt}) {
   trial = id;
-  box = document.createElement(field === "contenteditable" ? "div" : field);
+  const tag = field === "password" ? "input" : field;
+  box = document.createElement(tag === "contenteditable" ? "div" : tag);
+  if (field === "password") {
+    box.type = "password";
+    box.autocomplete = "off";
+  }
   other = undefined;
   root.replaceChildren(box);
   historyLog = [];

@@ -19,6 +19,8 @@ CONTEXT = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 SURROUNDING_TEXT = 0x40
+PRIVATE = (1 << 3) | (1 << 36)  # Fcitx Password and Sensitive
+PROTECTED = ("password", "sensitive")
 NATIVE = os.environ.get("NATIVE_IBUS")
 
 
@@ -78,11 +80,11 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         wait_for(lambda: kb.ibus.set_global_engine(name) and active_engine(kb) == name,
                  f"IBus engine {name}", 4)
 
-    def prepare(text, *, switch=True):
+    def prepare(text, *, switch=True, kind=field):
         if switch and not NATIVE:
             sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
         trial_id = server.trial["id"] + 1 if server.trial else 1
-        server.trial = dict(id=trial_id, field=field, text=text)
+        server.trial = dict(id=trial_id, field=kind, text=text)
 
         def ready():
             if proc.poll() is not None:
@@ -95,6 +97,9 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                     and not history[-1]["selection"])
 
         wait_for(ready, "editor focus and initial value", 10)
+        if kind in PROTECTED:
+            # A toolkit can disconnect the IM entirely. Never force it on.
+            return
         if switch and not NATIVE:
             if text:
                 kb.press(CODES["Left"])
@@ -117,13 +122,13 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             return active_engine(kb) == (NATIVE or "unikey")
 
         wait_for(activated, f"{module} focus and input method activation", 4)
-        if switch and not text and app.startswith("gtk") and module == "fcitx":
+        if switch and app.startswith("gtk") and module == "fcitx":
             # GTK advertises surrounding text after a key reaches the connected
-            # module. A Left at offset zero cannot edit.
+            # module. Right at the end cannot change the editor's contents.
             def negotiated():
                 if focused_context(kb, module)["surrounding"]:
                     return True
-                kb.press(CODES["Left"])
+                kb.press(CODES["Right"])
                 return False
             wait_for(negotiated, "GTK Fcitx surrounding-text negotiation", 2)
 
@@ -148,6 +153,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         # HTML whitespace would otherwise collapse. Keep the raw text in the report.
         actual = state["text"]
         caret = caret_position(state)
+        if state.get("preedit") and immediate:
+            return False
         if state.get("preedit") and not immediate:
             actual = actual[:caret] + state["preedit"] + actual[caret:]
             caret += len(state["preedit"])
@@ -171,11 +178,19 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
         print(app, module, field, operation, result["status"], result.get("reason", ""))
 
+    if field == "sensitive" and app == "gtk3":
+        write("setup", None, dict(status="skipped", mode="protected",
+                                  reason="GTK3 has no PRIVATE input hint"))
+        return False
+
     try:
         if NATIVE:
             log = Path(os.environ["UNIKEY_IBUS_LOG"])
             offset = log.stat().st_size
-        prepare("")
+        prepare("", kind="input" if field in PROTECTED else field)
+        if app.startswith(("gtk", "qt")):
+            from native import check_runtime
+            check_runtime(app, module, server.report["runtime"])
         caps = focused_context(kb, module)
         if app.startswith("qt") and module == "fcitx" and not caps["surrounding"]:
             # The Qt plugin can wait for its first text change before
@@ -195,22 +210,95 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                         probe=trace)
         else:
             pid = kb.owner("org.fcitx.Fcitx5")
-            addon = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
-            if str(addon) not in Path(f"/proc/{pid}/maps").read_text():
+            directories = os.environ["FCITX_ADDON_DIRS"].split(":")
+            addon = Path(directories[0]) / "libunikey.so"
+            loaded = Path(f"/proc/{pid}/maps").read_text()
+            if str(addon) not in loaded:
                 raise RuntimeError(f"Checkout addon not loaded: {addon}")
+            if module == "ibus" and len(directories) > 2:
+                bridge = (Path(directories[1]) / "libibusfrontend.so").resolve()
+                if str(bridge) not in loaded:
+                    raise RuntimeError(f"Requested IBus frontend not loaded: {bridge}")
+                caps["bridge"] = str(bridge)
     except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
         write("setup", None, dict(status="error", reason=str(error)))
         return True
 
     immediate = configured and caps["surrounding"]
 
-    def trial(operation, expected, keys, *, initial="", navigation=False,
+    if field in PROTECTED:
+        acute, key = ("cas", "f") if args.method == "telex" else ("ca1", "2")
+        for operation in ("private-existing", "private-selection", "private-typing", "private-exit"):
+            available.add(operation)
+            if requested and operation not in requested:
+                continue
+            state = dict(mode="protected", control_context=caps)
+            try:
+                # Verify the active engine on a normal field before crossing
+                # the privacy boundary. Only disposable synthetic data is used.
+                prepare("", kind="input")
+                press(acute + " ")
+                if not sample("cá "):
+                    raise RuntimeError("ordinary composition control failed")
+                if NATIVE:
+                    offset = log.stat().st_size
+                prepare("" if operation == "private-typing" else "má", switch=False)
+                state["runtime"] = server.report["runtime"]
+                try:
+                    context = focused_context(kb, module)
+                except RuntimeError:
+                    context = None
+                state["context"] = context
+                if not NATIVE and context:
+                    state["private_flag"] = bool(int(context["flags"], 16) & PRIVATE)
+                ok = True
+                if operation == "private-selection":
+                    press(["SelectAll"])
+                    settle()
+                    ok = sorted(states()[-1]["selection"]) == [0, 2]
+                if operation == "private-typing":
+                    press(acute + " ")
+                    ok = sample(acute + " ")
+                    composed = any(s["event"] == "compositionstart" for s in states())
+                    state["composition"] = composed
+                    if field == "sensitive" and composed:
+                        ok = sample("cá ")
+                    elif composed:
+                        ok = False
+                elif operation == "private-exit":
+                    press(["ShiftRight", "ShiftRight"])
+                    ok = sample("má")
+                    prepare("mẹ", switch=False, kind="input")
+                    press(["ShiftRight", "ShiftRight"])
+                    ok = sample("mẹ") and ok
+                else:
+                    press(key + " ")
+                    prefix = "" if operation == "private-selection" else "má"
+                    ok = sample(prefix + key + " ") and ok
+                if NATIVE:
+                    state["engine_trace"] = engine_trace(offset)
+                elif operation != "private-exit":
+                    try:
+                        state["context_after"] = focused_context(kb, module)
+                    except RuntimeError:
+                        state["context_after"] = None
+                # Keep field text, DOM events and key sequences out of the report.
+                state["status"] = "pass" if ok else "mismatch"
+            except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
+                state.update(status="error", reason=str(error))
+            write(operation, None, state)
+        for missing in sorted(requested - available):
+            write(missing, None, dict(status="error", reason="unknown protected-field operation"))
+        return failed
+
+    def trial(operation, expected, keys, *, initial="", navigation=False, final_cursor=None,
               checkpoints=(), selected=False, replacement=None, switch_on_replacement=False):
         available.add(operation)
         if requested and operation not in requested:
             return
         state = dict(context=caps, runtime=server.report["runtime"],
                      mode="immediate" if immediate else "preedit",
+                     expected_cursor=len(expected) if final_cursor is None else final_cursor,
                      keys=[key for sequence, *_ in checkpoints for key in sequence] + list(keys))
         if selected:
             state["keys"].insert(0, "SelectAll")
@@ -245,7 +333,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                 prepare(replacement, switch=switch_on_replacement)
                 state["replacement_context"] = focused_context(kb, module)
             press(keys)
-            ok = sample(expected) and ok
+            ok = sample(expected, final_cursor) and ok
             state["active_im"] = active_engine(kb)
             if NATIVE:
                 state["engine_trace"] = engine_trace(offset)
@@ -270,6 +358,16 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         hello, language, vietnam = "chao2", "tie6ng1", "vie6t5"
 
     trial("retone-existing-word", "mà", second, initial="má", navigation=True)
+    trial("retone-existing-after-navigation", "mà", second, initial="má", navigation=True,
+          checkpoints=((["Left"], "má", 1), (["Right"], "má", 2)))
+    trial("retone-before-suffix", "đầu mà cuối", second, initial="đầu má cuối", navigation=True,
+          checkpoints=((["Left"] * 5, "đầu má cuối", 6),), final_cursor=6)
+    if args.method == "telex":
+        trial("modifier-inside-word", "máft", "f", initial="mát", navigation=True,
+              checkpoints=((["Left"], "mát", 2),), final_cursor=3)
+    else:
+        trial("modifier-inside-word", "cán", "1", initial="can", navigation=True,
+              checkpoints=((["Left"], "can", 2),), final_cursor=2)
     trial("retone-unicode-prefix", "giữ 🙂 mà", second, initial="giữ 🙂 má", navigation=True)
     if field == "textarea":
         trial("retone-multiline", "giữ\nmà", second, initial="giữ\nmá", navigation=True)

@@ -51,8 +51,18 @@ def editor(logs, app, module):
             env.pop("QT_IM_MODULE", None)
         else:
             env["QT_IM_MODULE"] = module
+            if (module == "ibus" and not env.get("NATIVE_IBUS") and
+                    env.get("LAB_QT_IBUS_PORTAL") == "1"):
+                env["IBUS_USE_PORTAL"] = "1"
     else:
         env.setdefault("GDK_BACKEND", "wayland")
+        if app == "gtk4" and module == "fcitx" and env.get("LAB_GTK4_MODULE_PATH"):
+            env["GTK_PATH"] = env["LAB_GTK4_MODULE_PATH"]
+        if app == "gtk4" and env.get("LAB_GTK4_LIBRARY_DIR"):
+            lib = Path(env["LAB_GTK4_LIBRARY_DIR"])
+            if not lib.is_absolute() or not (lib / "libgtk-4.so.1").is_file():
+                raise RuntimeError("LAB_GTK4_LIBRARY_DIR must contain libgtk-4.so.1")
+            env["LD_LIBRARY_PATH"] = str(lib)
         if app == "gtk4" and env["GDK_BACKEND"] == "x11":
             env.update(GSK_RENDERER="cairo", GDK_DISABLE="gl")
     if env.get("TRACE_WAYLAND") == "1":
@@ -77,6 +87,41 @@ def editor(logs, app, module):
             with suppress(BrokenPipeError):
                 proc.stdin.close()
             proc.stdout.close()
+
+
+def loaded_library(name):
+    # Distinguish an explicitly selected fix from a distro fallback.
+    for line in Path("/proc/self/maps").read_text().splitlines():
+        if "/" + name in line:
+            return line.split(None, 5)[-1]
+    return None
+
+
+def check_runtime(app, module, runtime):
+    """Fail the experiment if a requested toolkit or display fell back."""
+    x11 = os.environ.get("LAB_DISPLAY") in ("x11", "xwayland")
+    if app.startswith("qt"):
+        platform = "xcb" if x11 else "wayland"
+        plugins = os.environ.get(f"LAB_{app.upper()}_PLUGINS")
+        if module != "wayland":
+            plugin = runtime.get("plugin")
+            if not plugin or (plugins and not Path(plugin).samefile(
+                    Path(plugins.split(os.pathsep)[0]) / "platforminputcontexts" / Path(plugin).name)):
+                raise RuntimeError(f"Unexpected {app} {module} plugin: {plugin}")
+    else:
+        platform = "GdkX11Display" if x11 else "GdkWaylandDisplay"
+        if app == "gtk4":
+            lib = os.environ.get("LAB_GTK4_LIBRARY_DIR")
+            if lib and not Path(runtime["library"]).samefile(Path(lib) / "libgtk-4.so.1"):
+                raise RuntimeError(f"Requested GTK library not loaded from {lib}")
+            plugins = os.environ.get("LAB_GTK4_MODULE_PATH")
+            if module == "fcitx" and plugins:
+                plugin = runtime.get("plugin")
+                if not plugin or not any(Path(plugin).samefile(candidate)
+                                         for candidate in Path(plugins).glob("*/immodules/libim-fcitx5.so")):
+                    raise RuntimeError(f"Requested GTK module not loaded from {plugins}")
+    if runtime["platform"] != platform:
+        raise RuntimeError(f"Expected {platform}, got {runtime['platform']}")
 
 
 class Reporter:
@@ -139,6 +184,11 @@ def gtk(version):
         def replace(self, field, text):
             self.multiline = field == "textarea"
             widget = Gtk.TextView() if self.multiline else Gtk.Entry()
+            if field == "password":
+                widget.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+                widget.set_visibility(False)
+            elif field == "sensitive":
+                widget.set_input_hints(Gtk.InputHints.PRIVATE)
             if self.multiline:
                 buf = widget.get_buffer()
                 buf.set_text(text)
@@ -167,6 +217,8 @@ def gtk(version):
             else:
                 widget.grab_focus()
             self.runtime = dict(widget=type(widget).__name__,
+                                library=loaded_library("libgtk-" + version[0] + ".so"),
+                                plugin=loaded_library("libim-fcitx5.so"),
                                 version=f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}",
                                 platform=type(widget.get_display()).__name__)
 
@@ -219,6 +271,10 @@ def qt(version):
                     reporter.preedit(self, event.preeditString())
 
             widget = Field()
+            if field == "password":
+                widget.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
+            elif field == "sensitive":
+                widget.setInputMethodHints(QtCore.Qt.InputMethodHint.ImhSensitiveData)
             if self.multiline:
                 widget.setPlainText(text)
                 widget.moveCursor(QtGui.QTextCursor.MoveOperation.End)
@@ -232,7 +288,10 @@ def qt(version):
             widget.setFocus()
             if not self.multiline:
                 widget.deselect()
+            module = os.getenv("QT_IM_MODULE")
+            plugin = "fcitx5" if module == "fcitx" else module
             self.runtime = dict(widget=base.__name__, version=QtCore.qVersion(),
+                                plugin=loaded_library(f"lib{plugin}platforminputcontextplugin.so"),
                                 platform=application.platformName())
 
         def read(self):

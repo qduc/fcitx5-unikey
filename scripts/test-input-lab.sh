@@ -25,9 +25,32 @@ for option in "$@"; do
     esac
 done
 composer=${VNI_COMPOSER:-unikey}
-client_env=(XVFB="${XVFB:-Xvfb}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}"
+client_env=(LAB_WEBKIT_ADAPTER="${LAB_WEBKIT_ADAPTER:-0}"
+            LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
+            LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
+            LAB_QT_IBUS_PORTAL="${LAB_QT_IBUS_PORTAL:-0}"
+            XVFB="${XVFB:-Xvfb}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}"
             LAB_QT5_PYTHON="${LAB_QT5_PYTHON:-}" LAB_QT5_PATH="${LAB_QT5_PATH:-}"
             LAB_QT5_PLUGINS="${LAB_QT5_PLUGINS:-}" LAB_QT6_PLUGINS="${LAB_QT6_PLUGINS:-}")
+record_build() {
+    local artifact=$1
+    shift
+    {
+        printf 'host=%s composer=%s command=' "${VNI_HOST:-fcitx}" "$composer"
+        printf '%q ' scripts/test-input-lab.sh "$@"
+        printf '\n'
+        if git rev-parse --verify HEAD 2>/dev/null; then
+            git diff --quiet HEAD -- src core vni ibus unikey scripts || echo "modified checkout"
+        fi
+        sha256sum "$artifact"
+        printf 'LAB_GTK4_MODULE_PATH=%s\n' "${LAB_GTK4_MODULE_PATH:-}"
+        printf 'LAB_GTK4_LIBRARY_DIR=%s\n' "${LAB_GTK4_LIBRARY_DIR:-}"
+        printf 'LAB_QT_IBUS_PORTAL=%s LAB_WEBKIT_ADAPTER=%s\n' \
+            "${LAB_QT_IBUS_PORTAL:-0}" "${LAB_WEBKIT_ADAPTER:-0}"
+        printf 'LAB_QT5_PLUGINS=%s LAB_QT6_PLUGINS=%s LAB_FCITX_IBUS_DIR=%s\n' \
+            "${LAB_QT5_PLUGINS:-}" "${LAB_QT6_PLUGINS:-}" "${LAB_FCITX_IBUS_DIR:-}"
+    } >> "$logs/versions.txt"
+}
 case "$composer" in
     unikey) standalone=False; engine=fcitx5-unikey-vni ;;
     standalone) standalone=True; engine=viet-vni ;;
@@ -44,13 +67,14 @@ if [[ ${VNI_HOST:-fcitx} == ibus && $im == unikey ]]; then
     if [[ $ibus_immediate == True ]]; then
         engine="$engine-immediate"
     fi
-    CCACHE_DISABLE=1 cmake --build "$build" --target ibus-engine-fcitx5-unikey --parallel 6 >"$logs/build.log" 2>&1 || {
+    CCACHE_DISABLE=1 flock "$build/.input-lab-build.lock" cmake --build "$build" --target ibus-engine-fcitx5-unikey --parallel 6 >"$logs/build.log" 2>&1 || {
         cat "$logs/build.log" >&2
         exit 1
     }
     component=$(find "$build/ibus/components" -name fcitx5-unikey.xml -print -quit)
     test -n "$component" || { echo "Configure ENABLE_IBUS=ON and ENABLE_TEST=ON" >&2; exit 2; }
     { kwin_wayland --version; ibus-daemon --version; } >"$logs/versions.txt"
+    record_build "$build/bin/ibus-engine-fcitx5-unikey" "$@"
     env -i "${client_env[@]}" ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" LANG=C.UTF-8 \
         PYTHONPATH="$PWD/scripts/browser" LIBGL_ALWAYS_SOFTWARE=1 VNI_COMPOSER="$composer" \
         VNI_IMMEDIATE_COMMIT="$ibus_immediate" NATIVE_IBUS="$engine" \
@@ -66,7 +90,7 @@ data="$home/.local/share/fcitx5"
 config="$home/.config/fcitx5"
 mkdir -p "$data"/{addon,inputmethod} "$config/conf"
 if [[ $im == unikey ]]; then
-    CCACHE_DISABLE=1 cmake --build "$build" --parallel 6 >"$logs/build.log" 2>&1 || {
+    CCACHE_DISABLE=1 flock "$build/.input-lab-build.lock" cmake --build "$build" --parallel 6 >"$logs/build.log" 2>&1 || {
         cat "$logs/build.log" >&2
         exit 1
     }
@@ -122,6 +146,12 @@ CONF
     printf "Fcitx5 "
     fcitx5 --version
 } > "$logs/versions.txt"
+if [[ $im == unikey ]]; then
+    record_build "$addon_dir/libunikey.so" "$@"
+fi
+if [[ -n ${LAB_FCITX_IBUS_DIR:-} ]]; then
+    addon_dir="$addon_dir:$(realpath -e "$LAB_FCITX_IBUS_DIR")"
+fi
 if [[ ${TRACE_EDITS:-0} == 1 ]]; then
   printf '%s\n' '#!/bin/sh' 'exec /usr/bin/fcitx5 --verbose unikey=5' >"$home/trace-fcitx"
   chmod +x "$home/trace-fcitx"

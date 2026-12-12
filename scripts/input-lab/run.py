@@ -138,7 +138,8 @@ def main():
     parser.add_argument("--display", choices=["wayland", "xwayland", "x11"])
     parser.add_argument("--sandbox", action="store_true")
     parser.add_argument("--app", choices=["electron", "chromium", "firefox", "webkit"], action="append")
-    parser.add_argument("--field", choices=["input", "textarea", "contenteditable"], action="append")
+    parser.add_argument("--field", choices=["input", "textarea", "contenteditable",
+                                            "password", "sensitive"], action="append")
     parser.add_argument("--module", choices=["wayland", "ibus", "fcitx"], action="append")
     parser.add_argument("--gap-ms", type=int, action="append", default=[])
     mode = parser.add_mutually_exclusive_group()
@@ -189,7 +190,12 @@ def main():
     if args.gap_ms and (args.method or args.stress):
         parser.error("--gap-ms is for operation probes")
     if args.method and (args.gtk or args.qt) and "contenteditable" in (args.field or []):
-        parser.error("native fields are input and textarea")
+        parser.error("contenteditable requires a web application")
+    if {"password", "sensitive"}.intersection(args.field or ()):
+        if not args.method:
+            parser.error("protected fields require --vni or --telex")
+        if args.app and "sensitive" in args.field:
+            parser.error("the sensitive hint requires a native widget")
     if any(g <= 0 for g in args.gap_ms):
         parser.error("extra gaps must be positive")
     if args.field and not (args.app or args.method):

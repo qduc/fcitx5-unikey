@@ -287,7 +287,11 @@ and Fcitx D-Bus. X11 and XWayland exercise the two toolkit modules.
 `--operation` selects a named trial, `--repeat` repeats the suite per
 editor, and `--key-delay-ms` changes the delay between press and release
 events from the default 12 ms. A filtered run verifies only its named
-operations.
+operations. Each run records the checkout revision, addon or engine digest,
+invocation and selected library overrides in `versions.txt`. The native
+editor also reports the actual loaded toolkit or input module. The runner
+rejects an unexpected platform or a requested plugin that failed to load.
+When using a plugin search path, put the desired input module first.
 
 ```sh
 scripts/test-input-lab.sh --vni --app electron --app chromium --app firefox --field contenteditable
@@ -309,12 +313,37 @@ Restoration after punctuation must preserve the earlier word. Immediate
 mode also checks that a new field at the same caret offset survives
 Shift+Shift.
 On clients with surrounding text it also checks retoning existing words,
-navigation and switching away while the editor changes. The other clients
+navigation and switching away while the editor changes. These include
+retoning before an existing suffix, and a caret inside a word. At `ca|n`,
+VNI `1` gives `cá|n`. At `má|t`, a Telex `f` stays literal. The other clients
 must compose through preedit. The second command forces ordinary preedit
 by disabling both options. Committed-word checks report `skipped` on
 preedit paths. Tests also cover Backspace in and between words, a non-BMP
 prefix, two lines and mixed-language text. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
+
+### Passwords and sensitive input
+
+Run these separately using disposable text. The ordinary control must
+first produce `cá `. Then the client switches to a protected widget. Cases
+cover a prefilled word, a selection, fresh typing and a return to an
+ordinary field. Password input must stay literal. A sensitive entry can
+also use preedit. Neither should allow changing the prefilled word.
+GTK3 lacks the PRIVATE hint, so that case is marked skipped. Web tests
+support password inputs only.
+
+```sh
+scripts/test-input-lab.sh --vni --gtk 4.0 --qt 6 --field password --field sensitive
+scripts/test-input-lab.sh --telex --app firefox --module wayland --field password
+```
+
+Protected JSON records omit keys, buffer contents and editor event
+histories. A client may disconnect the input context, in which case its
+flags are unknown. A passing behavior check alone cannot prove the host
+received a privacy hint. Diagnostic traces can contain synthetic text.
+Use only the disposable lab. See the separate [GTK fixes](gtk-fixes/README.md)
+and [Qt and IBus fixes](qt-fixes/README.md) for isolated comparisons with
+stock libraries. Keep all library overrides unset for the stock run.
 
 ### Host and composer matrix
 
