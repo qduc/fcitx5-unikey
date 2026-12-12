@@ -31,3 +31,7 @@ add_executable(testkeyhandling testkeyhandling.cpp)
 target_link_libraries(testkeyhandling Fcitx5::Core Fcitx5::Module::TestFrontend)
 add_dependencies(testkeyhandling unikey copy-addon copy-im)
 add_unikey_test(testkeyhandling)
+
+add_executable(testediting testediting.cpp)
+target_link_libraries(testediting PRIVATE unikey-editing)
+add_test(NAME testediting COMMAND testediting)

@@ -12,6 +12,7 @@
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/event.h>
 #include <fcitx/surroundingtext.h>
+#include "edit-plan.h"
 #include "unikeyinputcontext.h"
 #include "vnlexi.h"
 #include <string>
@@ -48,10 +49,7 @@ public:
     void updatePreedit();
 
     bool immediateCommitMode() const;
-    bool isUnsupportedSurroundingApp() const;
-    bool isChromiumBased() const;
-    bool isFirefox() const;
-    void eraseChars(int num_chars);
+    editing::ClientPolicy clientPolicy() const;
     void reset();
 
     void rebuildFromSurroundingText();
@@ -106,12 +104,7 @@ private:
     std::unique_ptr<EventSourceTime> firefoxRefresh_;
     void scheduleFirefoxRefresh();
     void observeCursor();
-    // A backward cursor delta is ambiguous with surrounding-text lag (a stale
-    // snapshot reports an older, smaller cursor). Only treat a backward gap
-    // larger than this many characters as a real caret move; smaller gaps are
-    // absorbed as possible lag. Forward jumps need no tolerance — lag cannot
-    // produce a larger-than-expected cursor.
-    static constexpr int kCursorMoveBackwardTolerance = 1;
+    editing::Snapshot editSnapshot() const;
     void commitStringTracked(const std::string &str);
     void deleteSurroundingTextTracked(int offset, int size);
 
@@ -136,10 +129,6 @@ private:
     bool hasImmediateCommitSession() const;
     void replayImmediateCommitKeyStroke(const ImmediateCommitKeyStroke &stroke);
     bool tryReeditImmediateFromSurrounding(KeySym sym);
-    bool commitFirefoxPartialImmediateDiff(const std::string &oldWord,
-                                           const std::string &newWord);
-    size_t immediateCommitSelectionRewriteSize(
-        const std::string &oldWord) const;
     void setRebuiltImmediateReplayStrokes(
         std::vector<ImmediateCommitKeyStroke> strokes,
         size_t keyStrokeCount);
@@ -166,12 +155,6 @@ private:
     std::string lastImmediateWord_;
     size_t lastImmediateWordCharCount_ = 0;
     bool recordNextCommitAsImmediateWord_ = false;
-
-    // Firefox-specific: Cursor offset from END of word (0 = at end).
-    // Used to track cursor position for arrow key navigation and backspace.
-    // Example: "ăn" with offset 0 → cursor after "n"
-    //          "ăn" with offset 1 → cursor after "ă"
-    size_t firefoxCursorOffsetFromEnd_ = 0;
 
     // ImmediateCommit-owned current word. This lets ImmediateCommit rewrite
     // text from internal keystroke history instead of app-reported surrounding

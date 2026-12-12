@@ -170,7 +170,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
 } // namespace
 
 void UnikeyState::rebuildFromSurroundingText() {
-    if (isUnsupportedSurroundingApp()) {
+    if (clientPolicy().preeditOnly) {
         return;
     }
     if (mayRebuildStateFromSurroundingText_) {
@@ -431,7 +431,7 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
                     << wordUtf8 << "\", last=\"" << lastImmediateWord_
                     << "\"), accepting surrounding";
             } else {
-                if (isFirefox() || isUnsupportedSurroundingApp()) {
+                if (clientPolicy().delayedSurrounding || clientPolicy().preeditOnly) {
                     FCITX_UNIKEY_DEBUG()
                         << "[rebuildStateFromSurrounding] Known unreliable app with mismatching surrounding (got=\""
                         << wordUtf8 << "\", last=\"" << lastImmediateWord_
@@ -570,7 +570,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
     }
 
     // Keep preedit self-contained when the client ignores deletions.
-    if (isUnsupportedSurroundingApp()) {
+    if (clientPolicy().preeditOnly) {
         return;
     }
 
@@ -591,7 +591,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
     // Firefox-specific path: prioritize internal state over surrounding text.
     // Firefox's surrounding text is unreliable on Wayland, so we use our
     // tracked lastImmediateWord_ as the primary rebuild source.
-    if (isFirefox() && !lastImmediateWord_.empty()) {
+    if (clientPolicy().delayedSurrounding && !lastImmediateWord_.empty()) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildPreedit] Firefox mode: rebuilding from internal state first";
         const size_t fallbackLen =
@@ -607,7 +607,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildPreedit] Firefox internal rebuild failed, trying surrounding";
     }
-    if (isFirefox() && lastImmediateWord_.empty() &&
+    if (clientPolicy().delayedSurrounding && lastImmediateWord_.empty() &&
         *engine_->config().immediateCommit) {
         return;
     }

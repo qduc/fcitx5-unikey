@@ -5,6 +5,7 @@
  *
  */
 #include "unikey-state.h"
+#include "composition.h"
 #include "unikey-im.h"
 #include "charset.h"
 #include "inputproc.h"
@@ -42,6 +43,13 @@ namespace fcitx {
 
 namespace {
 
+unsigned int literalForKey(KeySym sym) {
+    return sym == FcitxKey_Shift_L || sym == FcitxKey_Shift_R ||
+                   sym == FcitxKey_None
+               ? 0
+               : static_cast<unsigned int>(sym);
+}
+
 std::string removeLastUtf8Char(const std::string &text, size_t charLen) {
     if (charLen <= 1) {
         return {};
@@ -74,37 +82,6 @@ size_t commonUtf8PrefixChars(const std::string &a, const std::string &b) {
     }
 
     return count;
-}
-
-size_t commonUtf8PrefixByteLength(const std::string &a,
-                                  const std::string &b) {
-    auto ia = a.begin();
-    auto ib = b.begin();
-    const auto ea = a.end();
-    const auto eb = b.end();
-    size_t bytes = 0;
-
-    while (ia != ea && ib != eb) {
-        uint32_t ca = 0;
-        uint32_t cb = 0;
-        auto na = utf8::getNextChar(ia, ea, &ca);
-        auto nb = utf8::getNextChar(ib, eb, &cb);
-        if (ca == utf8::INVALID_CHAR || ca == utf8::NOT_ENOUGH_SPACE ||
-            cb == utf8::INVALID_CHAR || cb == utf8::NOT_ENOUGH_SPACE ||
-            ca != cb) {
-            break;
-        }
-        ia = na;
-        ib = nb;
-        bytes = static_cast<size_t>(std::distance(a.begin(), ia));
-    }
-
-    return bytes;
-}
-
-bool endsWithBytes(const std::string &text, const std::string &suffix) {
-    return text.size() >= suffix.size() &&
-           text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
 template <typename Simulate>
@@ -195,7 +172,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // lastImmediateWord_ history, without relying on the application's
     // surrounding snapshot.
     if (!allowImmediateCommitForThisKey && surroundingTextUnreliable_ &&
-        !isUnsupportedSurroundingApp() &&
+        !clientPolicy().preeditOnly &&
         *this->engine_->config().immediateCommit &&
         (*this->engine_->config().im == UkVni) &&
         !lastImmediateWord_.empty()) {
@@ -233,42 +210,8 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     } // end check last keyevent with shift
 }
 
-bool UnikeyState::isUnsupportedSurroundingApp() const {
-    const auto prog = ic_->program();
-    // These clients can advertise surrounding text but ignore deletions,
-    // appending each rewritten word to the previous one.
-    if (prog == "com.microsoft.VSCode" || prog == "code" ||
-        prog == "org.kde.konsole" || prog == "konsole") {
-        return true;
-    }
-    // Treat various LibreOffice frontends as unsupported for surrounding-text
-    // handling due to inconsistent surrounding snapshots.
-    if (prog == "libreoffice" || prog == "LibreOffice" ||
-        prog == "soffice" || prog == "soffice.bin" ||
-        prog == "libreoffice-writer" || prog == "org.libreoffice.LibreOffice") {
-        return true;
-    }
-
-    return false;
-}
-
-bool UnikeyState::isChromiumBased() const {
-    const auto prog = ic_->program();
-    return prog == "google-chrome" || prog == "Google Chrome" ||
-           prog == "com.google.Chrome" || prog == "chrome" ||
-           prog == "chromium" || prog == "chromium-browser" ||
-           prog == "org.chromium.Chromium" || prog == "brave" ||
-           prog == "brave-browser" || prog == "com.brave.Browser" ||
-           prog == "microsoft-edge" || prog == "Microsoft Edge" ||
-           prog == "com.microsoft.Edge" || prog == "vivaldi" ||
-           prog == "vivaldi-stable" || prog == "opera" ||
-           prog == "com.opera.Opera";
-}
-
-bool UnikeyState::isFirefox() const {
-    const auto prog = ic_->program();
-    return (prog == "firefox" || prog == "org.mozilla.firefox" ||
-            prog == "firefox-bin" || prog == "Firefox");
+editing::ClientPolicy UnikeyState::clientPolicy() const {
+    return editing::policyFor(ic_->program());
 }
 
 bool UnikeyState::immediateCommitMode() const {
@@ -284,29 +227,11 @@ bool UnikeyState::immediateCommitMode() const {
     }
 
     if (!ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) ||
-        isUnsupportedSurroundingApp()) {
+        clientPolicy().preeditOnly) {
         return false;
     }
 
     return true;
-}
-
-void UnikeyState::eraseChars(int num_chars) {
-    int i;
-    int k;
-    unsigned char c;
-    k = num_chars;
-
-    for (i = preeditStr_.length() - 1; i >= 0 && k > 0; i--) {
-        c = preeditStr_.at(i);
-
-        // count down if byte is begin byte of utf-8 char
-        if (c < (unsigned char)'\x80' || c >= (unsigned char)'\xC0') {
-            k--;
-        }
-    }
-
-    preeditStr_.erase(i + 1);
 }
 
 void UnikeyState::reset() {
@@ -335,7 +260,6 @@ void UnikeyState::clearImmediateCommitHistory() {
     lastImmediateWordCharCount_ = 0;
     recordNextCommitAsImmediateWord_ = false;
     lastSurroundingRebuildWasStale_ = false;
-    firefoxCursorOffsetFromEnd_ = 0;
 
     // On focus change, give the new context a fresh chance. The new
     // application (or even a different field in the same app) may
@@ -400,96 +324,7 @@ bool UnikeyState::hasActiveSelection() const {
 
 bool UnikeyState::canRewriteImmediateCommit() const {
     return ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) &&
-           !isUnsupportedSurroundingApp() && !hasActiveSelection();
-}
-
-size_t UnikeyState::immediateCommitSelectionRewriteSize(
-    const std::string &oldWord) const {
-    const size_t oldLen = utf8::lengthValidated(oldWord);
-    if (oldWord.empty() ||
-        !ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) ||
-        isUnsupportedSurroundingApp() || !hasActiveSelection() ||
-        oldLen == utf8::INVALID_LENGTH) {
-        return 0;
-    }
-
-    const auto &st = ic_->surroundingText();
-    if (!st.isValid()) {
-        return 0;
-    }
-
-    const auto &text = st.text();
-    const auto length = utf8::lengthValidated(text);
-    if (length == utf8::INVALID_LENGTH || st.cursor() > length ||
-        st.anchor() > length || st.cursor() >= st.anchor()) {
-        return 0;
-    }
-
-    auto cursor = utf8::nextNChar(text.begin(), st.cursor());
-    const std::string prefix(text.begin(), cursor);
-    if (prefix.size() < oldWord.size() ||
-        prefix.compare(prefix.size() - oldWord.size(), oldWord.size(),
-                       oldWord) != 0) {
-        return 0;
-    }
-
-    // The selected suffix belongs to the application's autocomplete. A commit
-    // string will replace that selection; deleting across it first can be
-    // ignored by URL bars and leaves the typed prefix in place ("ca" + "cá").
-    return oldLen;
-}
-
-bool UnikeyState::commitFirefoxPartialImmediateDiff(
-    const std::string &oldWord, const std::string &newWord) {
-    if (!isFirefox() || oldWord.empty() || newWord.empty() ||
-        !ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) ||
-        hasActiveSelection()) {
-        return false;
-    }
-
-    const size_t commonBytes = commonUtf8PrefixByteLength(oldWord, newWord);
-    const size_t oldLen = utf8::lengthValidated(oldWord);
-    const size_t commonChars = commonUtf8PrefixChars(oldWord, newWord);
-    if (commonBytes == 0 || commonBytes >= oldWord.size() ||
-        oldLen == utf8::INVALID_LENGTH || commonChars >= oldLen) {
-        return false;
-    }
-
-    const auto &st = ic_->surroundingText();
-    if (!st.isValid()) {
-        return false;
-    }
-    const auto &text = st.text();
-    const auto length = utf8::lengthValidated(text);
-    if (length == utf8::INVALID_LENGTH || st.cursor() > length) {
-        return false;
-    }
-
-    auto cursor = utf8::nextNChar(text.begin(), st.cursor());
-    const std::string prefix(text.begin(), cursor);
-    const std::string commonPrefix = oldWord.substr(0, commonBytes);
-    // A delayed report can also contain an intermediate form (e.g. vie
-    // for viêt). Replacing the entire word then risks deleting its neighbor.
-    const bool delayed = !text.empty() &&
-        expectedCursor_ > static_cast<int>(st.cursor());
-    if (!delayed && !endsWithBytes(prefix, oldWord) &&
-        !endsWithBytes(prefix, commonPrefix)) {
-        return false;
-    }
-
-    const size_t deleteChars = oldLen - commonChars;
-    const std::string suffix = newWord.substr(commonBytes);
-    FCITX_UNIKEY_DEBUG()
-        << "[commitImmediateDiff] firefox partial rewrite old=\"" << oldWord
-        << "\" new=\"" << newWord << "\" common=\"" << commonPrefix
-        << "\" deleteChars=" << deleteChars << " suffix=\"" << suffix
-        << "\"";
-    deleteSurroundingTextTracked(-static_cast<int>(deleteChars),
-                                 static_cast<int>(deleteChars));
-    if (!suffix.empty()) {
-        commitStringTracked(suffix);
-    }
-    return true;
+           !clientPolicy().preeditOnly && !hasActiveSelection();
 }
 
 void UnikeyState::replayImmediateCommitKeyStroke(const ImmediateCommitKeyStroke &stroke) {
@@ -608,7 +443,7 @@ bool UnikeyState::deriveImmediateCommitSnapshotForVisibleText(
 // next commit. Request the current caret with an empty commit after a pause.
 // Cancel on the next key or focus change to avoid racing a burst of edits.
 void UnikeyState::scheduleFirefoxRefresh() {
-    if (!isFirefox() || !immediateCommitMode() ||
+    if (!clientPolicy().delayedSurrounding || !immediateCommitMode() ||
         ic_->frontendName() != "wayland" ||
         ic_->capabilityFlags().test(CapabilityFlag::Url)) {
         return;
@@ -664,98 +499,26 @@ void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
 void UnikeyState::commitImmediateDiff(const std::string &oldWord,
                                       const std::string &newWord,
                                       KeySym fallbackSym) {
-    if (oldWord.empty()) {
-        if (!newWord.empty()) {
-            commitStringTracked(newWord);
-        }
+    const auto snapshot = editSnapshot();
+    const auto edit = editing::planEdit(clientPolicy(), snapshot, oldWord, newWord);
+    if (edit.action == editing::Action::Decline) {
+        FCITX_UNIKEY_DEBUG() << "[commitImmediateDiff] declined rewrite sym="
+                             << fallbackSym;
         return;
     }
-
-    if ((isFirefox() || isChromiumBased()) && newWord.size() >= oldWord.size() &&
-        newWord.compare(0, oldWord.size(), oldWord) == 0) {
-        const std::string suffix = newWord.substr(oldWord.size());
-        if (!suffix.empty()) {
-            commitStringTracked(suffix);
+    if (edit.action == editing::Action::DismissCompletion) {
+        expectedCursor_ = static_cast<int>(snapshot.cursor - edit.remove);
+        // First dismiss the completion, then erase the changed suffix.
+        for (size_t i = 0; i <= edit.remove; ++i) {
+            ic_->forwardKey(Key(FcitxKey_BackSpace));
+            ic_->forwardKey(Key(FcitxKey_BackSpace), true);
         }
-        return;
+    } else if (edit.remove) {
+        const auto count = static_cast<int>(edit.remove);
+        deleteSurroundingTextTracked(-count, count);
     }
-
-    if (commitFirefoxPartialImmediateDiff(oldWord, newWord)) {
-        return;
-    }
-
-    if (!canRewriteImmediateCommit()) {
-        if (newWord.size() >= oldWord.size() &&
-            newWord.compare(0, oldWord.size(), oldWord) == 0) {
-            const std::string suffix = newWord.substr(oldWord.size());
-            if (!suffix.empty()) {
-                commitStringTracked(suffix);
-            }
-            return;
-        }
-
-        // Autocomplete-style selection: the existing word prefix is outside the
-        // selected suffix. Appends commit only the suffix (above), so the app
-        // replaces the selected tail without duplicating the prefix. Only
-        // non-append transformations also need to replace already typed text.
-        const size_t selectionRewriteSize =
-            immediateCommitSelectionRewriteSize(oldWord);
-        if (selectionRewriteSize == 0) {
-            if (fallbackSym != FcitxKey_None && fallbackSym != FcitxKey_Shift_L &&
-                fallbackSym != FcitxKey_Shift_R) {
-                FCITX_UNIKEY_DEBUG()
-                    << "[commitImmediateDiff] rewrite unavailable for non-append change; "
-                       "dropping fallback key to avoid raw-key corruption sym="
-                    << fallbackSym;
-            }
-            return;
-        }
-
-        // Chromium ignores deleteSurroundingText while its omnibox has an
-        // inline completion. Only dismiss a verified forward selection at the
-        // end of a URL field, with the typed word right before it (checked
-        // above). Never infer a selection from text after the caret alone.
-        const auto &st = ic_->surroundingText();
-        if (isChromiumBased() &&
-            ic_->capabilityFlags().test(CapabilityFlag::Url) &&
-            st.anchor() == utf8::lengthValidated(st.text())) {
-            const auto common = commonUtf8PrefixChars(oldWord, newWord);
-            const auto remove = selectionRewriteSize - common;
-            expectedCursor_ = static_cast<int>(st.cursor() - remove);
-            // The first Backspace dismisses the suggestion. The rest remove
-            // only the changed suffix of the word, in visible characters.
-            for (size_t i = 0; i < 1 + remove; ++i) {
-                ic_->forwardKey(Key(FcitxKey_BackSpace));
-                ic_->forwardKey(Key(FcitxKey_BackSpace), true);
-            }
-            const auto suffix =
-                newWord.substr(commonUtf8PrefixByteLength(oldWord, newWord));
-            if (!suffix.empty()) {
-                commitStringTracked(suffix);
-            }
-            return;
-        }
-
-        FCITX_UNIKEY_DEBUG()
-            << "[commitImmediateDiff] selection-prefix rewrite old=\""
-            << oldWord << "\" new=\"" << newWord
-            << "\" deleteChars=" << selectionRewriteSize;
-        deleteSurroundingTextTracked(-static_cast<int>(selectionRewriteSize),
-                                     static_cast<int>(selectionRewriteSize));
-        if (!newWord.empty()) {
-            commitStringTracked(newWord);
-        }
-        return;
-    }
-
-    const size_t oldLen = utf8::lengthValidated(oldWord);
-    if (oldLen != utf8::INVALID_LENGTH && oldLen > 0) {
-        deleteSurroundingTextTracked(-static_cast<int>(oldLen),
-                                     static_cast<int>(oldLen));
-    }
-
-    if (!newWord.empty()) {
-        commitStringTracked(newWord);
+    if (!edit.insert.empty()) {
+        commitStringTracked(edit.insert);
     }
 }
 
@@ -785,7 +548,7 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
     if (hasImmediateCommitSession() || !uic_.isAtWordBeginning()) {
         return false;
     }
-    if (isUnsupportedSurroundingApp() ||
+    if (clientPolicy().preeditOnly ||
         *engine_->config().oc != UkConv::XUTF8 ||
         !ic_->capabilityFlags().test(CapabilityFlag::SurroundingText)) {
         return false;
@@ -873,56 +636,30 @@ void UnikeyState::updateImmediateCommitSessionFromPreedit(int forcePassThroughIn
     recordImmediateCommitSnapshot();
 }
 
-void UnikeyState::observeCursor() {
+editing::Snapshot UnikeyState::editSnapshot() const {
     const auto &st = ic_->surroundingText();
-    if (!st.isValid() || hasActiveSelection(st)) {
+    const auto flags = ic_->capabilityFlags();
+    return {
+        st.text(), st.cursor(), st.anchor(), expectedCursor_, st.isValid(),
+        hasActiveSelection(st), flags.test(CapabilityFlag::SurroundingText),
+        flags.test(CapabilityFlag::Url)};
+}
+
+void UnikeyState::observeCursor() {
+    const auto snapshot = editSnapshot();
+    const auto change = editing::classifyCursor(
+        snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
+        hasImmediateCommitSession(), immediateCommitWord_, preeditStr_);
+    if (change == editing::CursorChange::Ignore) {
         return;
     }
-
-    const int actual = static_cast<int>(st.cursor());
-    const bool firefox = isFirefox() && immediateCommitMode();
-    if (st.text().empty() && actual == 0) {
-        // Anchor a new field, but never reset a word on an empty placeholder.
-        if (firefox && expectedCursor_ < 0 && !hasImmediateCommitSession()) {
-            expectedCursor_ = 0;
-        }
-        return;
+    if (change == editing::CursorChange::Moved &&
+        (!keyStrokes_.empty() || !preeditStr_.empty() ||
+         !lastImmediateWord_.empty() || hasImmediateCommitSession())) {
+        clearImmediateCommitHistory();
+        reset();
     }
-
-    if (expectedCursor_ >= 0) {
-        const int delta = actual - expectedCursor_;
-        // A click one character back can look like lag. If the reported
-        // document already contains the complete active word at its expected
-        // position, the caret has actually moved into that word.
-        bool insideWord = false;
-        if (delta == -1 && !immediateCommitWord_.empty() &&
-            utf8::lengthValidated(st.text()) >= static_cast<size_t>(expectedCursor_)) {
-            const auto end = utf8::nextNChar(st.text().begin(), expectedCursor_);
-            insideWord = endsWithBytes(std::string(st.text().begin(), end),
-                                       immediateCommitWord_);
-        }
-        // Firefox may report the previous insertion or the intermediate
-        // deletion of a rewrite. Re-anchoring to that older cursor would make
-        // the next update look like a forward mouse move and lose the word.
-        if (firefox && !insideWord && delta < 0 &&
-            (-delta <= kCursorMoveBackwardTolerance ||
-             utf8::lengthValidated(st.text()) < static_cast<size_t>(expectedCursor_))) {
-            return;
-        }
-
-        const auto length = utf8::lengthValidated(preeditStr_);
-        const bool includesPreedit = length != utf8::INVALID_LENGTH &&
-            delta > 0 && static_cast<size_t>(delta) <= length;
-        if (insideWord || (delta > 0 && !includesPreedit) ||
-            delta < -kCursorMoveBackwardTolerance) {
-            if (!keyStrokes_.empty() || !preeditStr_.empty() ||
-                !lastImmediateWord_.empty() || hasImmediateCommitSession()) {
-                clearImmediateCommitHistory();
-                reset();
-            }
-        }
-    }
-    expectedCursor_ = actual;
+    expectedCursor_ = static_cast<int>(snapshot.cursor);
 }
 
 /**
@@ -1091,29 +828,8 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                 if (j == skipIdx) continue;
                 auto s = keyStrokes_[j];
                 uic_.filter(s);
-                if (uic_.backspaces() > 0) {
-                    int k = uic_.backspaces();
-                    int i;
-                    for (i = (int)result.length() - 1; i >= 0 && k > 0; i--) {
-                        unsigned char c = (unsigned char)result[i];
-                        if (c < 0x80 || c >= 0xC0) k--;
-                    }
-                    result.erase(i + 1);
-                }
-                if (uic_.bufChars() > 0) {
-                    if (*this->engine_->config().oc == UkConv::XUTF8) {
-                        result.append(reinterpret_cast<const char *>(uic_.buf()),
-                                      uic_.bufChars());
-                    } else {
-                        unsigned char buf[CONVERT_BUF_SIZE + 1];
-                        int bufSize = CONVERT_BUF_SIZE;
-                        latinToUtf(buf, uic_.buf(), uic_.bufChars(), &bufSize);
-                        result.append((const char *)buf, CONVERT_BUF_SIZE - bufSize);
-                    }
-                } else if (s != FcitxKey_Shift_L && s != FcitxKey_Shift_R &&
-                           s != FcitxKey_None) {
-                    result.append(utf8::UCS4ToUTF8(s));
-                }
+                applyComposition(result, uic_, *engine_->config().oc == UkConv::XUTF8,
+                                 literalForKey(s));
             }
             return result;
         };
@@ -1322,7 +1038,6 @@ void UnikeyState::handleIgnoredKey() {
     lastImmediateWord_.clear();
     lastImmediateWordCharCount_ = 0;
     lastSurroundingRebuildWasStale_ = false;
-    firefoxCursorOffsetFromEnd_ = 0;
 
     commit();
     expectedCursor_ = -1;
@@ -1332,7 +1047,7 @@ void UnikeyState::commit() {
     // For Firefox, always record commits to maintain internal state for forward typing.
     // For other apps, only record when explicitly requested.
     bool shouldRecord = recordNextCommitAsImmediateWord_;
-    if (isFirefox() && immediateCommitMode()) {
+    if (clientPolicy().delayedSurrounding && immediateCommitMode()) {
         shouldRecord = true;
     }
 
@@ -1370,11 +1085,9 @@ void UnikeyState::commit() {
         if (ok && !candidate.empty()) {
             lastImmediateWord_ = candidate;
             lastImmediateWordCharCount_ = static_cast<size_t>(charLen);
-            firefoxCursorOffsetFromEnd_ = 0;  // Reset cursor to word end after commit
         } else {
             lastImmediateWord_.clear();
             lastImmediateWordCharCount_ = 0;
-            firefoxCursorOffsetFromEnd_ = 0;
         }
     }
 
@@ -1385,32 +1098,8 @@ void UnikeyState::commit() {
 }
 
 void UnikeyState::syncState(KeySym sym) {
-    // process result of ukengine
-    if (uic_.backspaces() > 0) {
-        if (static_cast<int>(preeditStr_.length()) <= uic_.backspaces()) {
-            preeditStr_.clear();
-        } else {
-            eraseChars(uic_.backspaces());
-        }
-    }
-
-    if (uic_.bufChars() > 0) {
-        if (*this->engine_->config().oc == UkConv::XUTF8) {
-            preeditStr_.append(reinterpret_cast<const char *>(uic_.buf()),
-                               uic_.bufChars());
-        } else {
-            unsigned char buf[CONVERT_BUF_SIZE + 1];
-            int bufSize = CONVERT_BUF_SIZE;
-
-            latinToUtf(buf, uic_.buf(), uic_.bufChars(), &bufSize);
-            preeditStr_.append((const char *)buf, CONVERT_BUF_SIZE - bufSize);
-        }
-    } else if (sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R &&
-               sym != FcitxKey_None) // if ukengine not process
-    {
-        preeditStr_.append(utf8::UCS4ToUTF8(sym));
-    }
-    // end process result of ukengine
+    applyComposition(preeditStr_, uic_, *engine_->config().oc == UkConv::XUTF8,
+                     literalForKey(sym));
 }
 
 void UnikeyState::updatePreedit() {
