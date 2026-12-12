@@ -683,8 +683,23 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
             return true;
         }
     }
-    const auto result = editor_.handle(
-        event, {clientPolicy(), snapshot, immediate, immediate && verifyRewrites()});
+    const auto policy = clientPolicy();
+    const bool bareClientCommit = !immediate && policy.preeditNewWords && !panelForSelection_ &&
+                                  ic_->capabilityFlags().test(CapabilityFlag::Preedit) &&
+                                  !editor_.composing();
+    const auto result = editor_.handle(event, {policy, snapshot, immediate, verify});
+    const bool boundaryPreedit =
+        bareClientCommit && event.type == viet::EventType::Text && result.consumed &&
+        result.edits.size() == 1 && result.edits.front().action == viet::Action::Commit &&
+        result.edits.front().remove == 0 && result.edits.front().insert.size() == 1 &&
+        static_cast<unsigned char>(result.edits.front().insert.front()) == event.key;
+    if (boundaryPreedit) {
+        // A bare boundary commit can cause Firefox GTK to reset the next preedit.
+        Text preedit(result.edits.front().insert, TextFormatFlag::DontCommit);
+        preedit.setCursor(1);
+        ic_->inputPanel().setClientPreedit(std::move(preedit));
+        ic_->updatePreedit();
+    }
     auto previous = std::move(previousSource_);
     previousSource_.clear();
     for (const auto &edit : result.edits) {
@@ -731,7 +746,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
             }
             feedback_.sent(snapshot, before, edit);
             if (!immediate && event.type == viet::EventType::Text && immediateCommitMode() &&
-                !clientPolicy().preeditNewWords && !edit.insert.empty()) {
+                !policy.preeditNewWords && !edit.insert.empty()) {
                 replacementCommit_ = edit.insert;
             }
             execute(edit, snapshot.cursor);
@@ -741,7 +756,18 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (!editor_.composing()) {
             rawAsciiRebuiltFromSurrounding_ = false;
         }
-        updatePreedit();
+        if (boundaryPreedit && ic_->frontendName() == "dbus") {
+            // The D-Bus frontend reads the current panel when delivering its
+            // queued updates. Keep the boundary visible through this key event.
+            boundaryPreeditClear_ = engine_->instance()->eventLoop().addDeferEvent(
+                [this](EventSource *) {
+                    const auto event = std::move(boundaryPreeditClear_);
+                    updatePreedit();
+                    return true;
+                });
+        } else {
+            updatePreedit();
+        }
     }
     return result.consumed;
 }
@@ -1023,6 +1049,7 @@ void UnikeyState::commit() {
 }
 
 void UnikeyState::updatePreedit() {
+    boundaryPreeditClear_.reset();
     auto &inputPanel = ic_->inputPanel();
 
     inputPanel.reset();

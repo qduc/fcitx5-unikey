@@ -82,8 +82,11 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st, auto dec
 } // namespace
 
 void UnikeyState::rebuildFromSurroundingText() {
-    // Priming the invisible UniKey buffer is specific to UniKey.
-    if (standalone_ || selectionPending_ || !surroundingCurrent_ || clientPolicy().preeditOnly) {
+    const auto policy = clientPolicy();
+    // GTK Firefox can still be reporting an earlier preedit. A new word
+    // must not start with its hidden strokes.
+    if (standalone_ || selectionPending_ || !surroundingCurrent_ ||
+        policy.preeditOnly || policy.preeditNewWords) {
         return;
     }
     if (mayRebuildStateFromSurroundingText_) {

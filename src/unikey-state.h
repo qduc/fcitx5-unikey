@@ -114,6 +114,7 @@ private:
     bool provisionalCursor_ = false; // A new field may initially report the old offset.
     bool wordConfirmed_ = false; // The client reported this spelling after our last edit.
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
+    std::unique_ptr<EventSource> boundaryPreeditClear_;
     struct WordContext {
         size_t start;
         std::string prefix;

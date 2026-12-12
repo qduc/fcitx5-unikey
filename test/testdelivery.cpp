@@ -76,6 +76,7 @@ public:
 
     void report() { report(document_, caret_); }
     std::function<void()> nextRefresh;
+    std::string preeditAtCommit;
 
     void expect(std::string_view document, size_t caret) const {
         FCITX_ASSERT(document_ == document && caret_ == caret)
@@ -108,6 +109,7 @@ private:
             std::exchange(nextRefresh, {})();
             return;
         }
+        preeditAtCommit = inputPanel().clientPreedit().toString();
         document_.insert(byteOffset(caret_), text);
         caret_ += utf8::length(text);
     }
@@ -979,6 +981,12 @@ void gtkFirefox(TestEditor &editor) {
     FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
     editor.press({"Shift_R", "Shift_R", "space"});
     editor.expect("ca1 ", 4);
+    editor.press("space");
+    FCITX_ASSERT(editor.preeditAtCommit == " ");
+    editor.press({"c", "a", "1"});
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
+    editor.press("space");
+    editor.expect("ca1  cá ", 8);
     editor.reset();
     editor.setDocument("má", 2);
     editor.report();
@@ -998,7 +1006,18 @@ void gtkFirefox(TestEditor &editor) {
     editor.expect("má2 ", 4);
 }
 
-enum class Mode { Immediate, Preedit, VSCodeRetone, VSCodeImmediate };
+void gtkFirefoxStalePreedit(TestEditor &editor) {
+    editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
+                              CapabilityFlag::Preedit);
+    editor.setDocument("cá! ", 4);
+    editor.report("c", 1);
+    editor.press({"c", "a", "s"});
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
+    editor.press("space");
+    editor.expect("cá! cá ", 7);
+}
+
+enum class Mode { Immediate, Preedit, PlainPreedit, VSCodeRetone, VSCodeImmediate };
 
 struct Scenario {
     std::string_view name;
@@ -1018,6 +1037,8 @@ constexpr std::array scenarios{
     Scenario{"gtk4-dbus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "dbus"},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
+    Scenario{"firefox-stale-preedit", gtkFirefoxStalePreedit, "Telex", "org.mozilla.firefox",
+             Mode::PlainPreedit, "dbus"},
     Scenario{"delayed-report", delayedReport},
     Scenario{"chrome-delayed", ozoneDelayedReport, "VNI", "google-chrome"},
     Scenario{"electron-delayed", ozoneDelayedReport, "VNI", "Electron"},
@@ -1111,7 +1132,8 @@ void configure(Instance &instance, const Scenario &scenario) {
     config.setValueByPath("OutputCharset", "Unicode");
     config.setValueByPath("ImmediateCommit",
                           mode == Mode::Immediate || mode == Mode::VSCodeImmediate ? "True" : "False");
-    config.setValueByPath("ModifySurroundingText", mode == Mode::Immediate ? "False" : "True");
+    config.setValueByPath("ModifySurroundingText",
+                          mode == Mode::Immediate || mode == Mode::PlainPreedit ? "False" : "True");
     if (mode == Mode::VSCodeRetone || mode == Mode::VSCodeImmediate) {
         config.setValueByPath("VSCodeSurroundingEditing", "True");
     }
@@ -1122,7 +1144,7 @@ void configure(Instance &instance, const Scenario &scenario) {
         config.setValueByPath("PreeditApplications/1", "gtk3-im:editor");
         config.setValueByPath("PreeditApplications/2", "com.microsoft.VSCode");
     }
-    config.setValueByPath("SpellCheck", "False");
+    config.setValueByPath("SpellCheck", mode == Mode::PlainPreedit ? "True" : "False");
     config.setValueByPath("Macro", "False");
     config.setValueByPath("AutoNonVnRestore", "False");
     setTestConfig(unikey, config);
