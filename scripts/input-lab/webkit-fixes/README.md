@@ -37,14 +37,47 @@ LAB_WEBKIT_ADAPTER=1 VNI_HOST=ibus scripts/test-input-lab.sh --vni --ibus-immedi
   --field input --operation retone-existing-after-navigation --operation retone-before-suffix
 ```
 
-The adapter is confined to the lab. A same-tick replacement of a focused
-editable can still preserve an old composition or surrounding snapshot in
-WebKit. Set `LAB_WEBKIT_ADAPTER=trace` to record input context focus, reset,
-preedit and surrounding notifications in the WebKit client log with no typed
-text. The preedit replacement case reproduces the missed focus independently
-of deletion.
+## Editable focus changes
+
+A page can move focus between two editable elements during one JavaScript
+task. WebKitGTK 2.54.3 coalesces the blur and compares input method states
+using the purpose and hints. Two fields with the same purpose and hints can
+therefore share the old preedit and editing history. The public input method
+context receives surrounding data for the second field but lacks an editable
+identity and can miss all of the reset and focus notifications. A snapshot
+change also occurs during ordinary typing or caret movement in a single field.
+[Web process focus state](https://github.com/WebKit/WebKit/blob/webkitgtk-2.54.3/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp#L333-L360)
+[UI process focus filter](https://github.com/WebKit/WebKit/blob/webkitgtk-2.54.3/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp#L91-L105)
+
+Set `LAB_WEBKIT_ADAPTER=trace` to record input context focus, reset, preedit
+and surrounding notifications in the WebKit client log with no typed text.
+The preedit replacement case reproduces the problem independently of deletion.
 
 ```sh
 LAB_WEBKIT_ADAPTER=trace scripts/test-input-lab.sh --vni --preedit --app webkit \
   --module fcitx --field input --operation preedit-after-field-replacement
+```
+
+[The proposed WebKit patch](webkitgtk-2.54.3-editable-focus.patch) gives each
+editable focus session an internal identifier, retains it during same-task
+refocus of the same editable, and resets the old context when the identifier
+changes. It clears the old preedit without committing its text into the new
+editable. It also schedules a fresh editor state and filters surrounding
+updates by focus identifier. A delete still depends on the toolkit's delivery
+and on the currency of the editor state within the focused editable.
+
+The patch applies to the `webkitgtk-2.54.3` tag and the upstream IPC generator
+accepts the two changed serialization schemas. A patched WebKit runtime has
+yet to be built and exercised. To test a private build, use its library,
+typelib and matching WebKit subprocesses and run the focused API fixture.
+It requires no Fcitx or IBus daemon. Stock WebKitGTK 2.54.3 passes the
+same-element check and fails the distinct-element check with a fresh snapshot
+arriving before any lifecycle event.
+
+```sh
+git -C "$WEBKIT_SOURCE" apply --check "$PWD/scripts/input-lab/webkit-fixes/webkitgtk-2.54.3-editable-focus.patch"
+git -C "$WEBKIT_SOURCE" apply "$PWD/scripts/input-lab/webkit-fixes/webkitgtk-2.54.3-editable-focus.patch"
+
+PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
+  dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py --editable-focus
 ```

@@ -1,0 +1,208 @@
+diff --git a/Source/WebKit/Shared/EditorState.h b/Source/WebKit/Shared/EditorState.h
+index 02f0eb7..b19b987 100644
+--- a/Source/WebKit/Shared/EditorState.h
++++ b/Source/WebKit/Shared/EditorState.h
+@@ -41,6 +41,10 @@
+ #include <wtf/Vector.h>
+ #include <wtf/text/WTFString.h>
+ 
++#if PLATFORM(GTK) || PLATFORM(WPE)
++#include <wtf/UUID.h>
++#endif
++
+ #if USE(DICTATION_ALTERNATIVES)
+ #include <WebCore/DictationContext.h>
+ #endif
+@@ -132,6 +136,7 @@ struct EditorState {
+         String stringForCandidateRequest;
+ #endif
+ #if PLATFORM(GTK) || PLATFORM(WPE)
++        std::optional<WTF::UUID> inputMethodFocusSession;
+         String surroundingContext;
+         uint64_t surroundingContextCursorPosition { 0 };
+         uint64_t surroundingContextSelectionPosition { 0 };
+diff --git a/Source/WebKit/Shared/EditorState.serialization.in b/Source/WebKit/Shared/EditorState.serialization.in
+index 31ae00a..fe6c97a 100644
+--- a/Source/WebKit/Shared/EditorState.serialization.in
++++ b/Source/WebKit/Shared/EditorState.serialization.in
+@@ -106,6 +106,7 @@ using WebCore::ScrollOffset = WebCore::IntPoint;
+     String stringForCandidateRequest;
+ #endif
+ #if PLATFORM(GTK) || PLATFORM(WPE)
++    std::optional<WTF::UUID> inputMethodFocusSession;
+     String surroundingContext;
+     uint64_t surroundingContextCursorPosition;
+     uint64_t surroundingContextSelectionPosition;
+diff --git a/Source/WebKit/Shared/glib/InputMethodState.h b/Source/WebKit/Shared/glib/InputMethodState.h
+index c992c70..abc46a4 100644
+--- a/Source/WebKit/Shared/glib/InputMethodState.h
++++ b/Source/WebKit/Shared/glib/InputMethodState.h
+@@ -28,6 +28,7 @@
+ #include <WebCore/AutocapitalizeTypes.h>
+ #include <WebCore/InputMode.h>
+ #include <wtf/OptionSet.h>
++#include <wtf/UUID.h>
+ 
+ namespace IPC {
+ class Decoder;
+@@ -70,6 +71,7 @@ struct InputMethodState {
+ 
+     Purpose purpose { Purpose::FreeForm };
+     OptionSet<Hint> hints;
++    WTF::UUID focusSession;
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/Shared/glib/InputMethodState.serialization.in b/Source/WebKit/Shared/glib/InputMethodState.serialization.in
+index f4dcf70..f1a989b 100644
+--- a/Source/WebKit/Shared/glib/InputMethodState.serialization.in
++++ b/Source/WebKit/Shared/glib/InputMethodState.serialization.in
+@@ -47,4 +47,5 @@ header: "InputMethodState.h"
+ struct WebKit::InputMethodState {
+     WebKit::InputMethodState::Purpose purpose;
+     OptionSet<WebKit::InputMethodState::Hint> hints;
++    WTF::UUID focusSession;
+ };
+diff --git a/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp b/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp
+index 52c8ae0..99452d6 100644
+--- a/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp
++++ b/Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp
+@@ -90,8 +90,22 @@ void InputMethodFilter::setContext(WebKitInputMethodContext* context)
+ 
+ void InputMethodFilter::setState(std::optional<InputMethodState>&& state)
+ {
+-    bool focusChanged = state.has_value() != m_state.has_value();
+-    if (focusChanged && !state)
++    bool replacingEditable = m_state && state && m_state->focusSession != state->focusSession;
++    bool focusChanged = replacingEditable || state.has_value() != m_state.has_value();
++    if (replacingEditable) {
++        bool wasFocused = isViewFocused();
++        // The old editable has already lost DOM focus. Do not confirm its composition
++        // in the new editable or send reset callbacks while the filter is enabled.
++        m_state = std::nullopt;
++        m_preedit = { };
++        m_compositionResult = { };
++        m_cursorRect = { };
++        m_surrounding = { };
++        if (wasFocused) {
++            webkit_input_method_context_reset(m_context.get());
++            webkit_input_method_context_notify_focus_out(m_context.get());
++        }
++    } else if (focusChanged && !state)
+         notifyFocusedOut();
+ 
+     m_state = WTF::move(state);
+@@ -236,9 +250,9 @@ void InputMethodFilter::notifyCursorRect(const IntRect& cursorRect)
+     webkit_input_method_context_notify_cursor_area(m_context.get(), translatedRect.x(), translatedRect.y(), translatedRect.width(), translatedRect.height());
+ }
+ 
+-void InputMethodFilter::notifySurrounding(const String& text, uint64_t cursorPosition, uint64_t selectionPosition)
++void InputMethodFilter::notifySurrounding(const std::optional<WTF::UUID>& focusSession, const String& text, uint64_t cursorPosition, uint64_t selectionPosition)
+ {
+-    if (!isEnabled() || !m_context)
++    if (!m_state || !focusSession || *focusSession != m_state->focusSession || !m_context)
+         return;
+ 
+     if (m_surrounding.text == text && m_surrounding.cursorPosition == cursorPosition && m_surrounding.selectionPosition == selectionPosition)
+@@ -342,7 +356,7 @@ void InputMethodFilter::committed(const char* compositionString)
+ 
+ void InputMethodFilter::deleteSurrounding(int offset, unsigned characterCount)
+ {
+-    if (!isEnabled())
++    if (!isEnabled() || m_surrounding.text.isNull())
+         return;
+ 
+     auto* webView = webkitInputMethodContextGetWebView(m_context.get());
+diff --git a/Source/WebKit/UIProcess/API/glib/InputMethodFilter.h b/Source/WebKit/UIProcess/API/glib/InputMethodFilter.h
+index a2e0a3f..0416f15 100644
+--- a/Source/WebKit/UIProcess/API/glib/InputMethodFilter.h
++++ b/Source/WebKit/UIProcess/API/glib/InputMethodFilter.h
+@@ -75,7 +75,7 @@ public:
+     void notifyFocusedOut();
+     void notifyMouseButtonPress();
+     void notifyCursorRect(const WebCore::IntRect&);
+-    void notifySurrounding(const String&, uint64_t, uint64_t);
++    void notifySurrounding(const std::optional<WTF::UUID>& focusSession, const String&, uint64_t, uint64_t);
+ 
+     void cancelComposition();
+ 
+diff --git a/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp b/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
+index 7646e92..d2a3fde 100644
+--- a/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
++++ b/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
+@@ -2918,7 +2918,8 @@ void webkitWebViewBaseUpdateTextInputState(WebKitWebViewBase* webkitWebViewBase)
+     const auto& editorState = webkitWebViewBase->priv->pageProxy->editorState();
+     if (editorState.hasPostLayoutAndVisualData()) {
+         webkitWebViewBase->priv->inputMethodFilter.notifyCursorRect(editorState.visualData->caretRectAtStart);
+-        webkitWebViewBase->priv->inputMethodFilter.notifySurrounding(editorState.postLayoutData->surroundingContext, editorState.postLayoutData->surroundingContextCursorPosition,
++        webkitWebViewBase->priv->inputMethodFilter.notifySurrounding(editorState.postLayoutData->inputMethodFocusSession,
++            editorState.postLayoutData->surroundingContext, editorState.postLayoutData->surroundingContextCursorPosition,
+             editorState.postLayoutData->surroundingContextSelectionPosition);
+     }
+ }
+diff --git a/Source/WebKit/UIProcess/API/wpe/WPEWebView.cpp b/Source/WebKit/UIProcess/API/wpe/WPEWebView.cpp
+index 5021abb..40b6f0c 100644
+--- a/Source/WebKit/UIProcess/API/wpe/WPEWebView.cpp
++++ b/Source/WebKit/UIProcess/API/wpe/WPEWebView.cpp
+@@ -121,7 +121,8 @@ void View::selectionDidChange()
+     const auto& editorState = m_pageProxy->editorState();
+     if (editorState.hasPostLayoutAndVisualData()) {
+         m_inputMethodFilter.notifyCursorRect(editorState.visualData->caretRectAtStart);
+-        m_inputMethodFilter.notifySurrounding(editorState.postLayoutData->surroundingContext, editorState.postLayoutData->surroundingContextCursorPosition,
++        m_inputMethodFilter.notifySurrounding(editorState.postLayoutData->inputMethodFocusSession,
++            editorState.postLayoutData->surroundingContext, editorState.postLayoutData->surroundingContextCursorPosition,
+             editorState.postLayoutData->surroundingContextSelectionPosition);
+     }
+ }
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.h b/Source/WebKit/WebProcess/WebPage/WebPage.h
+index cc441df..184152b 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.h
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.h
+@@ -3265,6 +3265,7 @@ private:
+ 
+ #if PLATFORM(GTK) || PLATFORM(WPE)
+     std::optional<InputMethodState> m_inputMethodState;
++    WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_inputMethodElement;
+     WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_focusedElementBeforePageBlur;
+ #endif
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp b/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
+index 745436b..8d37cdc 100644
+--- a/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
++++ b/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
+@@ -275,6 +275,10 @@ void WebPage::getPlatformEditorState(LocalFrame& frame, EditorState& result) con
+ #endif
+ 
+     if (selection.isContentEditable()) {
++        RefPtr document = frame.document();
++        if (!m_inputMethodState || !m_inputMethodElement || !document || document->focusedElement() != m_inputMethodElement.get())
++            return;
++        postLayoutData.inputMethodFocusSession = m_inputMethodState->focusSession;
+         auto selectionStart = selection.visibleStart();
+         auto editableRange = makeSimpleRange(startOfEditableContent(selectionStart), endOfEditableContent(selectionStart));
+         auto compositionRange = frame.editor().compositionRange();
+@@ -349,14 +353,21 @@ void WebPage::sendInputMethodState(Element* element, InhibitOnScreenKeyboard inh
+ {
+     auto state = inputMethodStateForElement(element);
+ 
+-    if (state && inhibitOnScreenKeyboard == InhibitOnScreenKeyboard::Yes)
+-        state->hints.add(InputMethodState::Hint::InhibitOnScreenKeyboard);
++    bool hasNewFocusSession = state && (!m_inputMethodState || m_inputMethodElement.get() != element);
++    if (state) {
++        state->focusSession = hasNewFocusSession ? WTF::UUID::createVersion4Weak() : m_inputMethodState->focusSession;
++        if (inhibitOnScreenKeyboard == InhibitOnScreenKeyboard::Yes)
++            state->hints.add(InputMethodState::Hint::InhibitOnScreenKeyboard);
++    }
+ 
+     if (m_inputMethodState == state)
+         return;
+-
++    m_inputMethodElement = state ? element : nullptr;
+     m_inputMethodState = state;
+     send(Messages::WebPageProxy::SetInputMethodState(state));
++    // The UI filter drops cached surrounding text when the editable changes.
++    if (hasNewFocusSession)
++        scheduleFullEditorStateUpdate();
+ }
+ 
+ void WebPage::resetInputMethodStateAfterBlur(Element& element)

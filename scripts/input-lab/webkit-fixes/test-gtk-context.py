@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise GTK deletion using snapshots and edits from a real WebKit view."""
+"""Exercise GTK input context signals in a real WebKit view."""
 
+import argparse
 import html
 import os
 import shutil
@@ -11,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def client():
+def client(check_editable_focus):
     import gi
 
     gi.require_version("Gdk", "3.0")
@@ -52,6 +53,43 @@ def client():
         return (text, len(text.encode("utf-8")), cursor, cursor if anchor is None else anchor)
 
     try:
+        if check_editable_focus:
+            events = []
+            context.log = events.append
+            view.load_html("""<!doctype html><meta charset=utf-8>
+                <input id=first value=first>
+                <input id=second value=second>
+                <script>
+                const first = document.getElementById('first');
+                first.focus();
+                first.setSelectionRange(0, 0);
+                </script>""", None)
+            wait_for(lambda: context.surrounding == snapshot("first", 0), "first editable snapshot")
+            events.clear()
+            view.evaluate_javascript("""
+                const field = document.getElementById('first');
+                field.blur();
+                field.focus();
+                field.setSelectionRange(2, 2);
+                """, -1, None, None, None, None)
+            wait_for(lambda: context.surrounding == snapshot("first", 2), "refocused editable snapshot")
+            focus_events = {"focus-in", "focus-out", "reset"}
+            assert not focus_events.intersection(events), tuple(events)
+            print("PASS same-task refocus keeps the input context")
+
+            events.clear()
+            view.evaluate_javascript("""
+                const second = document.getElementById('second');
+                second.focus();
+                second.setSelectionRange(0, 0);
+                """, -1, None, None, None, None)
+            wait_for(lambda: context.surrounding == snapshot("second", 0), "second editable snapshot")
+            lifecycle = [e for e in events if e in focus_events]
+            assert lifecycle == ["reset", "focus-out", "focus-in"], tuple(events)
+            assert events.index("focus-in") < events.index("notify-surrounding selection=False"), tuple(events)
+            print("PASS editable replacement resets focus before sending a new snapshot")
+            return
+
         for name, text, caret, before, offset, count, after, after_caret in (
             ("BMP deletion", "xế", 2, 4, -1, 1, "x", 1),
             ("negative offset across emoji", "x😀y", 4, 6, -3, 1, "😀y", 0),
@@ -85,7 +123,7 @@ def client():
         window.destroy()
 
 
-def main():
+def main(check_editable_focus):
     from gi.repository import Gio
 
     from apps import stop, wait_for
@@ -95,6 +133,9 @@ def main():
     xvfb = shutil.which(os.environ.get("XVFB") or "Xvfb")
     if not xvfb:
         raise RuntimeError("Install Xvfb or set XVFB to its absolute path")
+    args = [sys.executable, "-B", __file__, "--client"]
+    if check_editable_focus:
+        args.append("--editable-focus")
 
     with TemporaryDirectory(prefix="webkit-gtk-context-") as directory:
         os.environ.update(HOME=directory, XDG_RUNTIME_DIR=directory, XDG_CONFIG_HOME=directory,
@@ -103,7 +144,7 @@ def main():
             keyboard = XKeyboard(display)
             try:
                 child = subprocess.Popen(
-                    [sys.executable, "-B", __file__, "--client"],
+                    args,
                     env={**os.environ, "GTK_IM_MODULE": "gtk-im-context-simple",
                          "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory"},
                 )
@@ -117,7 +158,12 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--client"]:
-        client()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--editable-focus", action="store_true",
+                        help="check editable focus transitions with the proposed WebKit patch")
+    parser.add_argument("--client", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.client:
+        client(args.editable_focus)
     else:
-        sys.exit(main())
+        sys.exit(main(args.editable_focus))
