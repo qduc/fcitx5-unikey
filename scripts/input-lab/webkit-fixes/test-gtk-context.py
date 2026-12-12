@@ -12,7 +12,82 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def client(check_editable_focus):
+def check_app_preedit(view, wait_for):
+    from x11 import XKeyboard
+
+    from owner_context import attach_preedit, detach_preedit
+
+    def evaluate(script):
+        evaluated = []
+        view.evaluate_javascript(script, -1, None, None, None,
+                                 lambda widget, result, *_args: evaluated.append(
+                                     widget.evaluate_javascript_finish(result)))
+        wait_for(lambda: evaluated, "application script completed")
+        return evaluated[0]
+
+    context = attach_preedit(view)
+    events = []
+    context.log = events.append
+    view.load_html("""<!doctype html><meta charset=utf-8>
+        <input id=first value=first>
+        <input id=second value=second>
+        <script>
+        const first = document.getElementById('first');
+        globalThis.oldDraftReceived = false;
+        globalThis.oldDraftEnded = false;
+        first.addEventListener('compositionupdate', event => {
+            if (event.data === 'u6')
+                globalThis.oldDraftReceived = true;
+        });
+        first.addEventListener('compositionend', () => {
+            globalThis.oldDraftEnded = true;
+        });
+        first.focus();
+        first.setSelectionRange(5, 5);
+        </script>""", None)
+    wait_for(lambda: not view.is_loading() and "focus-in" in events, "first editable focused")
+
+    keyboard = XKeyboard(os.environ["DISPLAY"])
+    try:
+        def start_unicode():
+            # XTest uses the Xorg offset of eight for evdev keycodes.
+            for code, down in ((29, True), (42, True), (22, True), (22, False),
+                               (42, False), (29, False)):
+                assert keyboard.fake_key(keyboard.display, code + 8, down, 0)
+            keyboard.sync(keyboard.display, 0)
+
+        start_unicode()
+        keyboard.press(7)  # 6, the first hex digit of the abandoned composition.
+        wait_for(lambda: context.gtk.get_preedit_string()[0] == "u6", "old active preedit")
+        wait_for(lambda: evaluate("oldDraftReceived").to_boolean(), "old draft in WebKit")
+        print("PASS real active composition in the first field")
+
+        detach_preedit(view)
+        wait_for(lambda: evaluate("oldDraftEnded").to_boolean(), "WebKit ended the old draft")
+        evaluate("""
+            const second = document.getElementById('second');
+            second.focus();
+            second.setSelectionRange(6, 6);
+            """)
+        context = attach_preedit(view)
+        commits = []
+        context.gtk.connect("commit", lambda _gtk, text: commits.append(text))
+        start_unicode()
+        for key in (18, 10, 28):  # E, 9, Return.
+            keyboard.press(key)
+        wait_for(lambda: commits == ["é"], "new GTK commit")
+        # Read both fields for the test assertions only. The adapter never
+        # receives these values or uses them to choose the focus transition.
+        wait_for(lambda: evaluate("document.getElementById('second').value").to_string() == "secondé",
+                 "new WebKit commit")
+        print("PASS the new field gets a distinct composition")
+        assert evaluate("document.getElementById('first').value").to_string() == "first"
+        print("PASS the old field keeps its committed text")
+    finally:
+        keyboard.close()
+
+
+def client(check_editable_focus, app_preedit):
     import gi
 
     gi.require_version("Gdk", "3.0")
@@ -34,7 +109,7 @@ def client(check_editable_focus):
         raise AssertionError(description)
 
     view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
-    context = install(view)
+    context = None if app_preedit else install(view)
     window = Gtk.Window()
     window.add(view)
     window.show_all()
@@ -53,6 +128,10 @@ def client(check_editable_focus):
         return (text, len(text.encode("utf-8")), cursor, cursor if anchor is None else anchor)
 
     try:
+        if app_preedit:
+            check_app_preedit(view, wait_for)
+            return
+
         if check_editable_focus:
             events = []
             context.log = events.append
@@ -123,7 +202,7 @@ def client(check_editable_focus):
         window.destroy()
 
 
-def main(check_editable_focus):
+def main(check_editable_focus, app_preedit):
     from gi.repository import Gio
 
     from apps import stop, wait_for
@@ -136,6 +215,8 @@ def main(check_editable_focus):
     args = [sys.executable, "-B", __file__, "--client"]
     if check_editable_focus:
         args.append("--editable-focus")
+    if app_preedit:
+        args.append("--app-preedit")
 
     with TemporaryDirectory(prefix="webkit-gtk-context-") as directory:
         os.environ.update(HOME=directory, XDG_RUNTIME_DIR=directory, XDG_CONFIG_HOME=directory,
@@ -159,11 +240,14 @@ def main(check_editable_focus):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--editable-focus", action="store_true",
-                        help="check editable focus transitions with the proposed WebKit patch")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--editable-focus", action="store_true",
+                      help="check editable focus transitions with the proposed WebKit patch")
+    mode.add_argument("--app-preedit", action="store_true",
+                      help="check preedit in an app that controls its editable focus transitions")
     parser.add_argument("--client", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.client:
-        client(args.editable_focus)
+        client(args.editable_focus, args.app_preedit)
     else:
-        sys.exit(main(args.editable_focus))
+        sys.exit(main(args.editable_focus, args.app_preedit))

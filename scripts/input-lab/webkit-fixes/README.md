@@ -81,3 +81,29 @@ git -C "$WEBKIT_SOURCE" apply "$PWD/scripts/input-lab/webkit-fixes/webkitgtk-2.5
 PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
   dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py --editable-focus
 ```
+
+## App-managed preedit
+
+An application that owns editable focus changes can use
+[the preedit context helper](owner_context.py) with the public WebKitGTK API.
+Attach it once the view is realized. Before moving to a different editable,
+observe composition events in the editor and call `detach_preedit(view)`
+while the old editable still has focus. If there is an active draft, wait
+for WebKit's `compositionend` event in that editable before changing focus.
+Detaching requests an asynchronous cancellation, and waiting for the event
+keeps it from reaching the next editable. Wait for the application's focus
+action to complete, then call `attach_preedit(view)`. Detach before
+unrealizing the view. The helper disables surrounding-text retrieval and
+deletion because the public API does not identify the editable that produced
+a snapshot.
+
+The helper requires the application to coordinate the transition before focus
+changes. The stock lab WebView and its browser fixture keep their existing
+lifecycle. The isolated verification sends actual X11 keys through
+GtkIMContextSimple. It checks an active composition in the first field, a
+distinct new commit in the second, and the original text in the first.
+
+```sh
+PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
+  dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py --app-preedit
+```
