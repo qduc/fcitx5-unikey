@@ -95,6 +95,7 @@ void printCases() {
     std::cout << " 38: Immediate re-edit preserves rebuilt Vietnamese chars\n";
     std::cout << " 39: Immediate BackSpace preserves prefix when deleting tone-composed char\n";
     std::cout << " 40: Rebuilt word survives BackSpace and retone until context reset\n";
+    std::cout << " 41: Focus loss discards unconfirmed immediate word\n";
 }
 
 void announceCase(int id) {
@@ -1350,6 +1351,29 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             env.setSurrounding("ca", 2);
             env.expect("cá");
             env.type("1");
+        }
+
+        if (shouldRunCase(selCopy, 41)) {
+            announceCase(41);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "False");
+            cfg.setValueByPath("InputMethod", "VNI");
+            configureUnikey(unikey, cfg);
+
+            env.resetIC();
+            env.expect("c");
+            env.type("c");
+            env.setSurrounding("c", 1);
+            env.expect("ca");
+            env.type("a");
+            // Leave before the client confirms "ca". Reuse the context
+            // for a different field with the same predicted caret.
+            env.ic->focusOut();
+            env.ic->focusIn();
+            env.setSurrounding("má", 2);
+            env.expect("mà");
+            env.type("2");
         }
 
         instance->deactivate();
