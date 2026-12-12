@@ -1,49 +1,71 @@
-# Known Issues / Watch List
+# Known compatibility limits
 
-Short, actionable notes about not-yet-fixed edge cases. If you hit one of these,
-point Claude at this file and the specific anchor (e.g. "see KNOWN_ISSUES.md
-#stale-surrounding-different-length") to skip re-investigation.
+Use standard preedit when the application cannot safely edit committed
+text. In Fcitx5 leave `ImmediateCommit` and `ModifySurroundingText` off,
+or use [PreeditApplications](README.md#application-compatibility) to opt
+out in a specific program. Native IBus has [separate preedit engines](ibus/README.md).
+An application can change behavior between input modules, window systems
+and even fields. The [acceptance criteria](docs/compatibility.md) distinguish
+these configurations.
 
----
+## Missing or stale field information
 
-## #stale-surrounding-different-length — Stale surrounding text at a *different* length re-converts/corrupts a word (immediate-commit mode)
+- [Qt 5 and 6](scripts/input-lab/qt-fixes/README.md) can share a context
+  across widgets without reporting the new caret. On the stock direct
+  Fcitx path, changing the tone in a replacement text area can leave a
+  literal key. Qt through the Fcitx IBus bridge also has incompatible
+  surrounding-text messages and offset conventions. Use preedit on the
+  affected combinations.
+- [GTK 3 and 4 with fcitx5-gtk 5.1.8](scripts/input-lab/gtk-fixes/README.md#re-editing-an-unchanged-word-after-a-gtk-reset)
+  can suppress the identical report needed after a reset. An existing
+  `má` can become `má2` instead of `mà`. With preedit, type the replacement
+  word again.
+- [WebKitGTK 2.54.3](scripts/input-lab/webkit-fixes/README.md) omits a
+  deletion callback. It can also miss a switch between identically
+  configured editables in a single JavaScript task. Even a preedit can
+  cross fields in that case. Finish or cancel composition before switching.
+  App owners can [coordinate the transition](scripts/input-lab/webkit-fixes/README.md#app-managed-preedit).
+- [SDL 3.4.22 on KWin 6.8.4](scripts/input-lab/wayland-fixes/README.md)
+  omits surrounding text. The desktop passes on a valid-looking empty
+  document. With Immediate Commit, tone keys can remain literal. Use the
+  [targeted preedit setting](scripts/input-lab/sdl/README.md#delivery-modes).
+- An application that ignores deletion can append a duplicate before its
+  next report reveals the problem. Correct the first word manually and
+  select preedit for that program. The addon cannot undo an unconfirmed
+  edit safely.
 
-**Status:** Mitigated for known unreliable browser/app surrounding-text providers.
-A related *same-length* variant is also fixed (see below).
+## Protected fields
 
-**Mode:** Immediate Commit ON (also relevant to Modify Surrounding Text).
+GTK 3 has no private-field hint for the lab to test. GTK 4.24.2 on
+Wayland, fcitx5-gtk 5.1.8 and the tested stock Qt IBus plugins can omit
+privacy hints. Without a hint, a sensitive field can look like ordinary
+text to the input method. A successful password check or preedit fallback
+cannot prove that the module kept field contents private. For a field
+that must bypass input processing, use a path verified to withhold its
+contents. See the [protected-field checks](scripts/input-lab/README.md#passwords-and-sensitive-input).
 
-**Symptom to watch for:** while typing/editing a word, the just-committed word
-gets re-converted or mangled — e.g. a repeated tone key re-applies the tone
-(`cá` instead of undoing to `ca1`), or stray/missing characters appear — because
-the application returned a *stale* surrounding-text snapshot.
+[Chrome 157 and Electron 43 on KWin](scripts/input-lab/electron-fixes/README.md#lost-keys-during-rapid-password-entry-on-kwin)
+can lose a key at very short intervals when the client restarts text input.
+The loss also occurs with the addon unloaded. For automation, wait for
+focus to settle and pace the input. The addon cannot reconstruct a
+missing password character. If Electron drops a previously reported
+password hint, the addon keeps input literal until a new hint arrives.
+Branded Electron apps can have different program names and behavior.
 
-**Root cause:** in immediate-commit mode the engine is reset after every
-keystroke and the word is rebuilt by replaying the app's *surrounding text* back
-through the Unikey engine. If that snapshot is stale, the replay re-runs Vietnamese
-conversion on the wrong text. The IME keeps an authoritative internal copy in
-`lastImmediateWord_` / `lastImmediateWordCharCount_`, and any real cursor move /
-navigation clears it (`UnikeyState::handleIgnoredKey`), so when `lastImmediateWord_`
-is still populated, a surrounding word that disagrees with it is almost certainly
-stale rather than a genuinely different word.
+## Stale surrounding different length
 
-**Where:** `src/unikey-surrounding-text.cpp`, `UnikeyState::rebuildStateFromSurrounding()`,
-the `if (deleteSurrounding && !lastImmediateWord_.empty())` /
-`if (wordUtf8 != lastImmediateWord_)` block. Fallback is
-`rebuildStateFromLastImmediateWord()`, invoked from `rebuildPreedit()` when
-`lastSurroundingRebuildWasStale_` is set.
+A delayed report can describe a shorter spelling, a previous tone, a
+moved caret or another field. The [editor](core/editor.cpp) keeps the
+strokes for the active word. The [Fcitx integration](src/unikey-surrounding-text.cpp)
+rejects truncated and same-length conflicting spellings during a rebuild.
+A longer word ending in the known spelling can provide additional context.
+Other differences require the client policy and caret evidence.
+See [surrounding-text cases 27, 42, 44 and 45](test/testsurroundingtext.cpp)
+and [delayed delivery tests](test/testdelivery.cpp).
 
-**Handled:**
-- *Truncated* snapshots (surrounding is a prefix/suffix of `lastImmediateWord_`).
-- *Longer* snapshots that end with `lastImmediateWord_` (more context — trusted; see test case 6).
-- *Same character length but different content* (e.g. `ca` vs `cá`) → treated as
-  stale, falls back to the internal word. Regression test: `test/testsurroundingtext.cpp`
-  **case 27** ("Double-tap undo survives stale surrounding").
-- Divergent snapshots from known unreliable providers (`Firefox`, Chromium-based
-  browsers, LibreOffice) that are not the explicit "longer context ending with
-  last word" case → treated as stale, falls back to the internal word.
-
-**Remaining gap:** for applications not in the known-unreliable list, a divergent
-snapshot still falls through to "accept surrounding" to avoid breaking legitimate
-cursor moves or external text changes. Add a regression test before broadening
-that policy.
+On asynchronous paths a pending edit waits for its source. A conflicting
+document cancels it. With insufficient evidence a modifier may remain
+literal or restoration may leave the text unchanged. In Firefox on Wayland,
+the address-bar checks cover Ctrl+L. Other ways to focus an unlabelled
+URL field may not activate autocomplete. See the
+[editing decisions](docs/adr/0003-composition-and-client-editing.md).

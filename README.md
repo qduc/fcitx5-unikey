@@ -28,20 +28,27 @@ By committing characters immediately to the application while still maintaining 
 Our goal is **reliable Vietnamese typing on Linux**. We support immediate
 commits and editing previously committed words where the application can
 safely apply those edits. Standard preedit is a supported way to type
-Vietnamese when those capabilities are missing or unreliable. We describe
-support by tested configuration and document external limitations in the
-[compatibility guide](docs/compatibility.md).
+Vietnamese when those capabilities are missing or unreliable. See the
+[compatibility guide](docs/compatibility.md) and
+[known limitations](KNOWN_ISSUES.md) before enabling direct editing.
 
-Fcitx5 chooses how to deliver text for each input context. Immediate Commit
-requires Unicode and surrounding-text support. Clients without that support,
-sensitive fields, terminals, VS Code and LibreOffice use preedit by default.
-Password fields receive the original keys. Changing the password or sensitive
-hint clears pending input and invalidates cached text, even without a focus change.
-Writer has a [separate opt-in path](scripts/browser/README.md) with the
-KF6 backend and Fcitx D-Bus module.
-A client that visibly appends a replacement without deleting its source
-also falls back to preedit until the context resets. The first duplicate
-may need manual correction.
+Fcitx5 defaults to preedit. Both `ImmediateCommit` and
+`ModifySurroundingText` are off. Immediate Commit requires Unicode and
+surrounding-text support. Even when enabled, the addon uses preedit in
+contexts marked as terminals, Konsole and recognized VS Code and
+LibreOffice clients. [Writer](scripts/browser/README.md#writer-with-the-direct-fcitx-module)
+and [VS Code](scripts/input-lab/electron-fixes/README.md) have separate
+experimental options.
+
+When the client identifies a password field, the addon passes through
+the original keys. A sensitive field uses preedit. A change in these
+hints clears pending input and cached text even without a focus change.
+Some input modules omit the hints. Preedit alone cannot restore them.
+
+If a client reports the original word followed by the replacement at
+the expected cursor, the addon can detect the ignored deletion and
+switch to preedit until the context resets. The first duplicate may
+need manual correction.
 
 To prevent the first bad rewrite in a particular app, add its exact Fcitx
 program name to the end of `~/.config/fcitx5/conf/unikey.conf`. For example,

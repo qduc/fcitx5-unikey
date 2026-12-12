@@ -48,8 +48,11 @@ worked on SDL3 X11 and XWayland. On SDL3 native Wayland, the SDL client
 announced text input without sending any surrounding snapshot. KWin
 reported an empty snapshot to Fcitx with cursor and anchor at zero.
 Fcitx marked it valid and kept advertising surrounding-text capability.
-The first VNI word, `ca1 `, then produced consecutive commits of `c`,
-`ca`, `cá` and Space, resulting in `ccacá `. SDL 3.4.22 also leaves
+Before source verification, typing `ca1 ` produced commits of `c`,
+`ca`, `cá` and Space, resulting in `ccacá `. With [source verification](../../../docs/adr/0003-composition-and-client-editing.md)
+the addon waits for confirmation and eventually sends the literal `1`.
+The stock Wayland control still fails with `ca1 ` instead of `cá `
+(3 of 10 UniKey VNI cases passed). SDL 3.4.22 also leaves
 the native Wayland deletion callback empty. [SDL Wayland event source](https://github.com/libsdl-org/SDL/blob/release-3.4.22/src/video/wayland/SDL_waylandevents.c#L3107-L3120)
 
 On an affected engine build, the immediate control exits nonzero.

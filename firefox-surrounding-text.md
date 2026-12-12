@@ -1,4 +1,10 @@
-**Summary:**
+# Historical Firefox surrounding-text traces
+
+These observations describe earlier builds. For current behavior, see
+[delayed feedback](docs/adr/0003-composition-and-client-editing.md#delayed-feedback)
+and the [Firefox application checks](scripts/browser/README.md).
+
+**Summary**
 There is a critical state synchronization issue in Firefox's Wayland text input implementation. When an IME commits text and immediately queries `get_surrounding_text` for the next keystroke, Firefox often returns either **empty strings** or **stale data** (state from before the last commit).
 
 This prevents "edit-in-place" IMEs (like Vietnamese Unikey) from functioning, as they cannot read back the previous character to modify it (e.g., adding a tone mark).

@@ -104,6 +104,11 @@ The input lab uses the historically named `LAB_FCITX_IBUS_DIR` to prepend a
 private add-on directory. Drop `LAB_KWIN_BINARY` to compare with installed KWin.
 Drop `LAB_WAYLANDIM_DIR` to compare with the installed Fcitx frontend on SDL.
 
+The original four-way comparison below predates source verification in
+the addon. With verification enabled the [stock control](../sdl/README.md#delivery-modes)
+passed 3 of 10. The first tone key remained literal because SDL never
+acknowledged the source word. Use preedit on this path.
+
 | KWin | Fcitx WaylandIM | SDL3 VNI |
 | --- | --- | --- |
 | Stock | Stock | 1/10 |
