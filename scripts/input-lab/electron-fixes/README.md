@@ -1,0 +1,104 @@
+# VS Code and Electron on Linux
+
+The Fedora 45 test used VS Code 1.150.0, Electron 43.8.13, Chromium
+150.0.7871.250, KWin 6.8.4, Fcitx 5.1.25, and GTK 3.24.52. VS Code launched
+with a new temporary profile, extensions disabled, and a fresh synthetic file
+for each saved-file test. The normal UniKey policy keeps VS Code in preedit.
+The optional diagnostics below exercise surrounding edits without changing that
+policy or any live settings.
+
+| Route | Observed result |
+| --- | --- |
+| Stock VS Code, Ozone text-input-v3 | Ordinary preedit works. Navigation and existing-text retone preserve the original tone and insert the literal modifier. |
+| Diagnostic addon, text-input-v3, immediate commit | Fresh VNI `ca1 ` produced `cacá ` with EditContext enabled and `ccacá ` with it disabled. EditContext enabled allowed retone of a prepared sentence and a sentence with an emoji before the caret. |
+| Diagnostic addon, text-input-v3, preedit with surrounding edits | Fresh composition stays in preedit. With the default EditContext setting, all 12 saved-file cases passed for each of UniKey VNI, standalone VNI, and Telex. This includes navigation, existing-text retone, and selection replacement. |
+| Ozone X11 with GTK 3 Fcitx or GTK 3 IBus | With both EditContext settings, preedit works and retone after caret movement inserts the literal modifier. XWayland with EditContext enabled gives the same result. |
+| Native Wayland with `GTK_IM_MODULE=fcitx` | With default Ozone IME selection, this build still uses text-input-v3. With `--disable-wayland-ime`, neither GTK module produced a focused Fcitx context in this compositor. |
+| Ozone text-input-v1 | This private KWin advertises v2 and v3. Chromium logged that v1 was unavailable. |
+
+The direct Fcitx GTK module loaded in the X11 Code process. Fcitx identified it
+as `program:code frontend:dbus cap:6000000032`. The GTK IBus module loaded and
+registered `program:gtk3-im:code frontend:ibus cap:12`. Both omitted the
+surrounding-text capability. At the matching Chromium revision, the GTK
+backend leaves `SetSurroundingText` empty and wires commit and preedit signals
+only. Supporting surrounding text through GTK requires Chromium to publish
+the editor selection and handle GTK retrieve/delete requests.
+[Chromium GTK input method implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/150.0.7871.250/ui/gtk/input_method_context_impl_gtk.cc)
+
+Native Wayland v3 reports `program:com.microsoft.VSCode frontend:wayland cap:72`
+and sends surrounding text. In the preedit-with-surrounding trial, the seeded
+sentence and emoji cases advertised the exact seed and caret, then processed
+`delete_surrounding_text(3, 0)` and saved the expected edit. The navigation
+trial also saved `cà ` and processed the deletion, though the editor advertised
+`cáac` at byte offsets 1 and 3 while navigating through the recently
+composed word. The extra suffix existed in the surrounding-text report and
+was absent from the saved document. With EditContext disabled, the
+surrounding-edit retone failed in the VS Code editor. VS Code documents
+EditContext as enabled by default since 1.101.
+[VS Code EditContext release notes](https://code.visualstudio.com/updates/v1_101#_edit-context)
+
+A separate stock Electron 43.8.13 binary at the same Chromium revision
+reproduced immediate-commit duplication in the input lab. Its HTML input and
+textarea recorded `cacá ` for `ca1 `, while the seeded Unicode retone passed.
+The DOM recorded an insertion of `ca` followed by an insertion of `cá` with
+no intervening deletion. The protocol and editor reports are needed together
+to distinguish missing deletions from wrong edits in a specific application.
+
+## Reproduce with a private VS Code editor
+
+The runner needs a built UniKey addon, VS Code, and the same KWin and Fcitx
+dependencies as `scripts/test-apps.sh`. It checks the loaded addon and the
+Wayland frontend. Each case opens a fresh VS Code process and synthetic file,
+compares the saved file bytes with the expected edit, and logs Wayland
+composition, caret snapshots, and deletion events for inspection. The stock
+suite expects the documented preedit behavior, including literal modifiers
+when editing already committed text. The hybrid suite sets
+`VSCodeSurroundingEditing=True`, `ModifySurroundingText=True`, and
+`ImmediateCommit=False` in the temporary profile. It expects preedit during
+ordinary composition and surrounding deletion during retone.
+
+```sh
+/usr/bin/python3 -B scripts/browser/vscode-surrounding.py stock --build-dir build
+for composer in unikey-vni standalone-vni telex; do
+    /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid         --build-dir build --composer "$composer"
+done
+```
+
+### Historical diagnostic
+
+To reproduce the original experiment and the failure in immediate mode,
+build a separate copy under the repository's ignored `build/` directory.
+These commands pin the engine revision used in the initial tests and remove
+only the VS Code guard in the copy.
+
+```sh
+experiment=$(mktemp -d "$PWD/build/vscode-experiment.XXXXXXXX")
+mkdir "$experiment/source"
+git archive c7ec845400e3b70813832e5f13baef1fb91a6655 | tar -x -C "$experiment/source"
+python3 - "$experiment/source/core/client-policy.cpp" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+before = 'if (prog == "com.microsoft.VSCode" || prog == "code" ||\n        prog =='
+if source.count(before) != 1:
+    raise SystemExit("Expected VS Code policy was absent")
+path.write_text(source.replace(before, "if (prog =="))
+PY
+cmake -S "$experiment/source" -B "$experiment/build" \
+  -DENABLE_TEST=OFF -DENABLE_QT=OFF -DENABLE_IBUS=OFF
+cmake --build "$experiment/build" --parallel
+/usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid \
+  --build-dir "$experiment/build"
+```
+
+Use `--composer standalone-vni` or `--composer telex` to repeat the diagnostic
+with the other composers. Omitting `--edit-context` leaves the profile setting
+at its default. Use `--edit-context on` or `--edit-context off` to compare the
+explicit values. The `preedit` mode uses both editing switches set to false.
+The `immediate` mode uses both switches set to true and exposes the observed
+duplication in the diagnostic addon.
+
+Use the diagnostic addon in the private test. The normal hybrid suite uses
+the opt-in limited to the verified VS Code program and Wayland frontend.
