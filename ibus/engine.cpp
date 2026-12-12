@@ -187,6 +187,7 @@ public:
         if (!appliedImmediate) {
             for (const auto &edit : result.edits) {
                 if (edit.action == viet::Action::Commit && !edit.remove) {
+                    trace("delivery=preedit-commit");
                     ibus_engine_commit_text(engine, ibus_text_new_from_string(edit.insert.c_str()));
                 }
             }
@@ -194,6 +195,7 @@ public:
         if (result.refreshPreedit && (visible_ || !editor_.preedit().empty())) {
             const auto &text = editor_.preedit();
             visible_ = !text.empty();
+            trace(visible_ ? "delivery=preedit-show" : "delivery=preedit-clear");
             ibus_engine_update_preedit_text_with_mode(
                 engine, ibus_text_new_from_string(text.c_str()),
                 static_cast<guint>(g_utf8_strlen(text.c_str(), -1)), visible_,
@@ -208,6 +210,7 @@ public:
     }
 
     void reset(IBusEngine *engine) {
+        trace("lifecycle=reset");
         lastShift_ = 0;
         cancelFeedbackTimeout();
         deferred_.clear();
@@ -222,16 +225,12 @@ public:
             trace("coordinates=utf16");
         }
         focused_ = true;
-        if (immediateRequested_) {
-            trace("focus=in");
-        }
+        trace("focus=in");
         requestSurrounding(engine);
     }
 
     void focusOut(IBusEngine *engine) {
-        if (immediateRequested_) {
-            trace("focus=out");
-        }
+        trace("focus=out");
         focused_ = false;
         preeditForFocus_ = false;
         selectionGesture_ = false;
