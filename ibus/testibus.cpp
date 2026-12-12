@@ -507,6 +507,37 @@ void testPassthroughBackspace(IBusBus *bus) {
     client.focusOut();
 }
 
+void testRetoneAfterResetAndNavigation(IBusBus *bus) {
+    for (const bool confirmedReturn : {true, false}) {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, "fcitx5-unikey-vni-immediate");
+        client.field("má", 2, 2);
+        client.key('2');
+        client.expectField("mà", 2);
+
+        client.reset();
+        client.field("má", 2, 2);
+        client.key(IBUS_KEY_Left, 0, false);
+        client.move(1, 1);
+        if (confirmedReturn) {
+            client.key(IBUS_KEY_Right, 0, false);
+            client.move(2, 2);
+            client.key('2');
+            client.expectField("mà", 2);
+            check(client.deletions() == 2, "A reported Right move confirms the caret after a reset");
+        } else {
+            client.key(IBUS_KEY_Left, 0, false);
+            client.field("má", 0, 0, false);
+            client.report("má", 2, 2);
+            client.key('2');
+            client.expectField("má", 0, "2");
+            check(client.deletions() == 1, "An old report cannot confirm a move in the opposite direction");
+        }
+        client.focusOut();
+    }
+}
+
 void testDeferredInputAtSelection(IBusBus *bus) {
     Client client(bus, true);
     client.focusIn();
@@ -682,6 +713,7 @@ int main() {
     testTelexImmediate(bus);
     testCoordinateOffsets(bus);
     testPassthroughBackspace(bus);
+    testRetoneAfterResetAndNavigation(bus);
     testDeferredInputAtSelection(bus);
     testCaretReturnsToPendingPosition(bus);
     testDeferredRestoreAtMovedCaret(bus);

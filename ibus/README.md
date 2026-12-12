@@ -37,9 +37,12 @@ including existing text, and restore the typed spelling during an active
 composition. The Telex engine needs an existing Vietnamese letter to retone
 a word outside active composition and skips this re-edit in URL and email
 fields. The engine needs client-reported text for the current focus
-before enabling immediate commits. A word that starts in preedit finishes
-in preedit. Missing, invalid or inconsistent feedback can switch the field
-to preedit for the current focus. Private fields avoid surrounding edits.
+before enabling immediate commits. It waits for an updated caret report
+after navigation. A plain Left or Right step can return to an earlier edit
+position when the client confirms the same text and the expected caret.
+A word that starts in preedit finishes in preedit. Missing, invalid or
+inconsistent feedback can switch the field to preedit for the current
+focus. Private fields avoid surrounding edits.
 Fields that report the terminal input purpose use preedit.
 Hidden, password and PIN fields receive the original keys.
 With IBus 1.5.27 or later, the engine uses the client ID to interpret Qt IBus

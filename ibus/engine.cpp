@@ -33,6 +33,7 @@ bool isImmediateEngine(std::string_view name) {
 }
 
 enum class Offsets { Unidentified, Characters, Utf16 };
+enum class HorizontalMove { None, Left, Right };
 
 std::optional<guint> fromUtf16(const char *text, guint position) {
     guint characters = 0;
@@ -108,8 +109,12 @@ public:
           composer_(makeComposer()), editor_(*composer_) {}
     ~Session() { cancelFeedbackTimeout(); }
 
-    bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0) {
+    bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0,
+                  HorizontalMove move = HorizontalMove::None) {
         const bool canDefer = event.type == viet::EventType::Text || event.type == viet::EventType::Restore;
+        if (!canDefer) {
+            horizontalMove_ = HorizontalMove::None;
+        }
         if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
             !editor_.composing() && canObserve(engine)) {
             // Some clients only sample the current widget on request after
@@ -146,7 +151,7 @@ public:
             }
             drainDeferred(engine);
         }
-        return apply(engine, event, state);
+        return apply(engine, event, state, move);
     }
 
     void drainDeferred(IBusEngine *engine) {
@@ -160,7 +165,8 @@ public:
         }
     }
 
-    bool apply(IBusEngine *engine, viet::Event event, guint state) {
+    bool apply(IBusEngine *engine, viet::Event event, guint state,
+               HorizontalMove move = HorizontalMove::None) {
         if (event.type == viet::EventType::Text) {
             if (auto *unikey = dynamic_cast<fcitx::UnikeyComposer *>(composer_.get())) {
                 unikey->setCapsState(state & IBUS_SHIFT_MASK, state & IBUS_LOCK_MASK);
@@ -210,6 +216,7 @@ public:
             // Passthrough may move the caret or edit the field. Wait for the
             // application to report a different state before using it again.
             beforePassthrough_ = std::exchange(observed_, std::nullopt);
+            horizontalMove_ = move;
         }
         return result.consumed;
     }
@@ -307,6 +314,8 @@ public:
             return false;
         }
         SurroundingText incoming{bytes, cursor, anchor};
+        const bool repeatsPrevious = previous_ == incoming && observed_ != incoming &&
+                                     !confirmsHorizontalMove(incoming);
         if (pending_) {
             if (pending_->ignoredDeletion == incoming) {
                 usePreedit("fallback=client-ignored-deletion");
@@ -336,16 +345,17 @@ public:
             // returned to that position. Neither confirms the current caret.
             if (observed_ && observed_ != incoming) {
                 beforePassthrough_ = std::exchange(observed_, std::nullopt);
+                horizontalMove_ = HorizontalMove::None;
                 editor_.clearHistory();
                 lastShift_ = 0;
             }
             return false;
         } else if (beforePassthrough_ &&
-                   (beforePassthrough_ == incoming || previous_ == incoming)) {
+                   (beforePassthrough_ == incoming || repeatsPrevious)) {
             // Native Backspace can legitimately undo the last insertion.
             // This also looks like stale feedback, so wait for different text.
             return false;
-        } else if (previous_ == incoming ||
+        } else if (repeatsPrevious ||
                    (observed_ && editor_.history().active() && observed_->text != incoming.text)) {
             // An unsolicited replacement at the same position could be an
             // earlier report. Either way, the active history is invalid.
@@ -356,6 +366,7 @@ public:
             lastShift_ = 0;
         }
         beforePassthrough_.reset();
+        horizontalMove_ = HorizontalMove::None;
         observed_ = std::move(incoming);
         waitingForInitial_ = false;
         trace("surrounding=observed");
@@ -414,10 +425,31 @@ public:
                                      (state & IBUS_SHIFT_MASK) != 0}, state);
         }
         selectionGesture_ = immediateRequested_ && selectionGesture(keyval, state);
-        return dispatch(engine, {viet::EventType::Flush});
+        auto move = HorizontalMove::None;
+        if (!(state & (IBUS_MODIFIER_MASK & ~(IBUS_LOCK_MASK | IBUS_MOD2_MASK)))) {
+            if (keyval == IBUS_KEY_Left || keyval == IBUS_KEY_KP_Left) {
+                move = HorizontalMove::Left;
+            } else if (keyval == IBUS_KEY_Right || keyval == IBUS_KEY_KP_Right) {
+                move = HorizontalMove::Right;
+            }
+        }
+        return dispatch(engine, {viet::EventType::Flush}, state, move);
     }
 
 private:
+    bool confirmsHorizontalMove(const SurroundingText &incoming) const {
+        // A plain arrow can return to a prior source snapshot. The client
+        // still has to report the same text and the expected caret movement.
+        if (horizontalMove_ == HorizontalMove::None || !beforePassthrough_ ||
+            beforePassthrough_->selected() || incoming.selected() ||
+            beforePassthrough_->text != incoming.text) {
+            return false;
+        }
+        return horizontalMove_ == HorizontalMove::Left
+            ? incoming.cursor + 1 == beforePassthrough_->cursor
+            : incoming.cursor == beforePassthrough_->cursor + 1;
+    }
+
     bool normalizePositions(const char *text, guint &cursor, guint &anchor) const {
         if (offsets_ == Offsets::Characters) {
             return true;
@@ -454,6 +486,7 @@ private:
     }
 
     void clearSurrounding(bool rejectLateFeedback = false) {
+        horizontalMove_ = HorizontalMove::None;
         if (rejectLateFeedback) {
             // An IM reset does not cancel surrounding reports already in
             // flight. Keep these values only to reject them after the reset.
@@ -592,6 +625,7 @@ private:
     std::optional<SurroundingText> observed_;
     std::optional<SurroundingText> previous_;
     std::optional<SurroundingText> beforePassthrough_;
+    HorizontalMove horizontalMove_ = HorizontalMove::None;
     std::optional<ExpectedChange> pending_;
     std::optional<ExpectedChange> retiredChange_;
     struct DeferredInput {
