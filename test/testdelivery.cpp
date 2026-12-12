@@ -1,0 +1,273 @@
+/*
+ * SPDX-FileCopyrightText: 2026
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "testconfig.h"
+#include "testdir.h"
+#include <fcitx-utils/eventdispatcher.h>
+#include <fcitx-utils/key.h>
+#include <fcitx-utils/log.h>
+#include <fcitx-utils/macros.h>
+#include <fcitx-utils/testing.h>
+#include <fcitx-utils/utf8.h>
+#include <fcitx/addonmanager.h>
+#include <fcitx/inputcontext.h>
+#include <fcitx/inputmethodgroup.h>
+#include <fcitx/inputmethodmanager.h>
+#include <fcitx/instance.h>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+
+using namespace fcitx;
+
+namespace {
+
+// Apply edits at the client's actual caret. Reports may show an earlier
+// document and caret, or they may be withheld entirely.
+class WaylandEditor final : public InputContext {
+public:
+    explicit WaylandEditor(Instance &instance)
+        : InputContext(instance.inputContextManager(), "org.mozilla.firefox") {
+        created();
+        setCapabilityFlags(CapabilityFlag::SurroundingText);
+        focusIn();
+        press("Control+space");
+        FCITX_ASSERT(instance.inputMethod(this) == "unikey");
+    }
+
+    ~WaylandEditor() override { destroy(); }
+
+    const char *frontend() const override { return "wayland"; }
+
+    void press(const std::string &name) {
+        const Key key(name);
+        KeyEvent event(this, key, false);
+        if (!keyEvent(event)) {
+            applyKey(key);
+        }
+    }
+
+    void press(std::initializer_list<const char *> keys) {
+        for (const auto *key : keys) {
+            press(key);
+        }
+    }
+
+    void setDocument(std::string document, size_t caret) {
+        FCITX_ASSERT(caret <= utf8::length(document));
+        document_ = std::move(document);
+        caret_ = caret;
+    }
+
+    void report(const std::string &document, size_t caret) {
+        surroundingText().setText(document, caret, caret);
+        updateSurroundingText();
+    }
+
+    void report() { report(document_, caret_); }
+
+    void expect(std::string_view document, size_t caret) const {
+        FCITX_ASSERT(document_ == document && caret_ == caret)
+            << "Expected [" << document << "] at " << caret
+            << ", got [" << document_ << "] at " << caret_;
+    }
+
+private:
+    void applyKey(const Key &key) {
+        auto sym = key.sym();
+        if (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9) {
+            sym = static_cast<KeySym>(FcitxKey_0 + sym - FcitxKey_KP_0);
+        }
+        if (sym == FcitxKey_Left && caret_ > 0) {
+            --caret_;
+        } else if (sym == FcitxKey_BackSpace && caret_ > 0) {
+            deleteSurroundingTextImpl(-1, 1);
+        } else if (!key.states() && sym >= FcitxKey_space &&
+                   sym <= FcitxKey_asciitilde) {
+            commitStringImpl(std::string(1, static_cast<char>(sym)));
+        }
+    }
+
+    size_t byteOffset(size_t position) const {
+        return utf8::ncharByteLength(document_.begin(), position);
+    }
+
+    void commitStringImpl(const std::string &text) override {
+        document_.insert(byteOffset(caret_), text);
+        caret_ += utf8::length(text);
+    }
+
+    void deleteSurroundingTextImpl(int offset, unsigned int count) override {
+        const auto start = static_cast<std::ptrdiff_t>(caret_) + offset;
+        FCITX_ASSERT(start >= 0 &&
+                     static_cast<size_t>(start) + count <= utf8::length(document_));
+        const auto first = byteOffset(start);
+        const auto last = byteOffset(start + count);
+        document_.erase(first, last - first);
+        caret_ = start;
+    }
+
+    void forwardKeyImpl(const ForwardKeyEvent &event) override {
+        if (!event.isRelease()) {
+            applyKey(event.key());
+        }
+    }
+
+    void updatePreeditImpl() override {}
+
+    std::string document_;
+    size_t caret_ = 0;
+};
+
+void delayedReport(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n", "space", "c", "a", "2"});
+    editor.expect("ca", 2);
+    editor.report("c", 1);
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cán cà", 6);
+}
+
+void reorderedReport(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("1");
+    editor.expect("cá", 2);
+    editor.report("c", 1);
+    editor.press("2");
+    editor.expect("cá", 2);
+    editor.report("ca", 2);
+    editor.expect("cà", 2);
+}
+
+void surplusBackspace(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "BackSpace", "BackSpace", "BackSpace"});
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("", 0);
+}
+
+void boundaryBackspace(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "space", "BackSpace", "2"});
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cà", 2);
+}
+
+void keypad(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "KP_2"});
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cà", 2);
+}
+
+void fieldReset(WaylandEditor &editor) {
+    editor.setDocument("cá", 2);
+    editor.report();
+    editor.reset();
+    editor.setDocument("ex", 2);
+    editor.press("2");
+    editor.expect("ex2", 3);
+}
+
+void navigation(WaylandEditor &editor) {
+    editor.setDocument("abc má", 6);
+    editor.report();
+    editor.press("Left");
+    editor.expect("abc má", 5);
+    editor.press("f");
+    editor.expect("abc mfá", 6);
+}
+
+void caretMove(WaylandEditor &editor) {
+    editor.setDocument("!", 0);
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.expect("ca!", 2);
+    editor.setDocument("ca!", 3);
+    editor.report();
+    // Tab forces the pending deadline path without waiting for the timer.
+    editor.press("Tab");
+    editor.expect("ca!", 3);
+}
+
+struct Scenario {
+    std::string_view name;
+    void (*run)(WaylandEditor &);
+    const char *inputMethod = "VNI";
+};
+
+constexpr std::array scenarios{
+    Scenario{"delayed-report", delayedReport},
+    Scenario{"reordered-report", reorderedReport},
+    Scenario{"surplus-backspace", surplusBackspace},
+    Scenario{"boundary-backspace", boundaryBackspace},
+    Scenario{"keypad", keypad},
+    Scenario{"field-reset", fieldReset},
+    Scenario{"navigation", navigation, "Telex"},
+    Scenario{"caret-move", caretMove},
+};
+
+void configure(Instance &instance, const char *inputMethod) {
+    auto *unikey = instance.addonManager().addon("unikey", true);
+    FCITX_ASSERT(unikey);
+
+    auto group = instance.inputMethodManager().currentGroup();
+    group.inputMethodList().clear();
+    group.inputMethodList().push_back(InputMethodGroupItem("keyboard-us"));
+    group.inputMethodList().push_back(InputMethodGroupItem("unikey"));
+    group.setDefaultInputMethod("");
+    instance.inputMethodManager().setGroup(group);
+
+    RawConfig config;
+    config.setValueByPath("InputMethod", inputMethod);
+    config.setValueByPath("OutputCharset", "Unicode");
+    config.setValueByPath("ImmediateCommit", "True");
+    config.setValueByPath("ModifySurroundingText", "False");
+    config.setValueByPath("SpellCheck", "False");
+    config.setValueByPath("Macro", "False");
+    config.setValueByPath("AutoNonVnRestore", "False");
+    setTestConfig(unikey, config);
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    FCITX_ASSERT(argc == 2);
+    const auto scenario =
+        std::find_if(scenarios.begin(), scenarios.end(),
+                     [&](const auto &item) { return item.name == argv[1]; });
+    FCITX_ASSERT(scenario != scenarios.end()) << "Unknown scenario " << argv[1];
+
+    setupTestingEnvironmentPath(TESTING_BINARY_DIR, {"bin"},
+                                {TESTING_BINARY_DIR "/test"});
+    char arg0[] = "testdelivery";
+    char arg1[] = "--disable=all";
+    char arg2[] = "--enable=testim,unikey";
+    char *fcitxArgv[] = {arg0, arg1, arg2};
+    Instance instance(FCITX_ARRAY_SIZE(fcitxArgv), fcitxArgv);
+    instance.addonManager().registerDefaultLoader(nullptr);
+
+    EventDispatcher dispatcher;
+    dispatcher.attach(&instance.eventLoop());
+    dispatcher.schedule([&] {
+        configure(instance, scenario->inputMethod);
+        WaylandEditor editor(instance);
+        scenario->run(editor);
+        dispatcher.detach();
+        instance.exit();
+    });
+    return instance.exec();
+}

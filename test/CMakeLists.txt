@@ -27,6 +27,14 @@ target_link_libraries(testfirefox Fcitx5::Core Fcitx5::Module::TestFrontend)
 add_dependencies(testfirefox unikey copy-addon copy-im)
 add_unikey_test(testfirefox)
 
+add_executable(testdelivery testdelivery.cpp)
+target_link_libraries(testdelivery Fcitx5::Core)
+add_dependencies(testdelivery unikey copy-addon copy-im)
+foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
+                          boundary-backspace keypad field-reset navigation caret-move)
+    add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
+endforeach()
+
 add_executable(testkeyhandling testkeyhandling.cpp)
 target_link_libraries(testkeyhandling Fcitx5::Core Fcitx5::Module::TestFrontend)
 add_dependencies(testkeyhandling unikey copy-addon copy-im)
