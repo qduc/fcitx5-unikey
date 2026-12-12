@@ -68,6 +68,10 @@ FCITX_CONFIGURATION(
         _("Allow to modify surrounding text (experimental)"), false};
     Option<bool> immediateCommit{this, "ImmediateCommit",
                                  _("Immediate Commit Mode"), false};
+    Option<bool> libreOfficeDirectEditing{
+        this, "LibreOfficeDirectEditing",
+        _("Allow immediate editing in LibreOffice with the Fcitx D-Bus module (experimental)"),
+        false};
     Option<EmbeddedPreeditStyle> preeditStyle{this, "PreeditStyle",
                                               _("Style of the preedit text"),
                                               EmbeddedPreeditStyle::Underline};

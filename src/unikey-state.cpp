@@ -100,7 +100,9 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
 }
 
 viet::ClientPolicy UnikeyState::clientPolicy() const {
-    auto policy = viet::policyFor(ic_->program());
+    const auto &config = engine_->config();
+    auto policy = viet::policyFor(ic_->program(), ic_->frontendName() == "dbus",
+                                  *config.libreOfficeDirectEditing && *config.immediateCommit);
     if (feedback_.preeditOnly() ||
         ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
         policy.preeditOnly = true;
