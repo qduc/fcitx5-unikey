@@ -13,10 +13,13 @@ private development headers.
   gains focus and the service has requested updates. It checks the widget's
   hidden-text and sensitive-data hints before sending text. A second patch
   serializes the `IBusText` attribute list as the variant that the Fcitx IBus
-  bridge expects.
-- The optional Fcitx IBus bridge patch translates Qt's UTF-16 offsets into
-  code-point offsets for the engine and translates deletion ranges back to
-  UTF-16 for Qt. It identifies the offset convention using the IBus client ID.
+  bridge expects. The privacy patch publishes those widget hints through the
+  IBus `ContentType` property and keeps protected keystrokes local to Qt.
+- The optional Fcitx IBus bridge patches translate Qt's UTF-16 offsets into
+  code-point offsets for the engine and translate deletion ranges back to
+  UTF-16 for Qt. The bridge identifies the offset convention using the IBus client ID.
+  The privacy patch maps IBus private and hidden hints to Fcitx capabilities
+  and clears cached surrounding text when entering a protected field.
 
 ## Build in the workspace
 
@@ -67,6 +70,7 @@ tar -xzf "$qt_work/qtbase-6.12.1.tar.gz" -C "$qt_work" "$ibus_src"
 patch -d "$qt_work/fcitx5-qt-5.1.17" -p1 < "$qt_fix/fcitx5-qt-5.1.17-focus-surrounding.patch"
 patch -d "$qt_work/qtbase-6.12.1" -p1 < "$qt_fix/qtbase-6.12.1-ibus-surrounding.patch"
 patch -d "$qt_work/qtbase-6.12.1" -p1 < "$qt_fix/qtbase-6.12.1-ibus-text-variant.patch"
+patch -d "$qt_work/qtbase-6.12.1" -p1 < "$qt_fix/qtbase-6.12.1-ibus-privacy.patch"
 ```
 
 Build and stage the plugins in isolated Qt plugin directories. This Fcitx
@@ -125,7 +129,7 @@ widgets.
 
 ## Exercise Qt through the Fcitx IBus portal
 
-Use the Qt IBus plugin with both patches applied. In the private portal trace,
+Use the Qt IBus plugin with all three patches applied. In the private portal trace,
 the plugin subscribed to `RequireSurroundingText` before `SetCapabilities`
 and sent `má` after the widget gained focus. Fcitx 5.1.25 checks for the
 `(sa{sv}sv)` signature with a variant-wrapped attribute list. When Qt sent
@@ -147,6 +151,8 @@ SUMS
 tar -xzf "$qt_work/fcitx5-5.1.25.tar.gz" -C "$qt_work"
 patch -d "$qt_work/fcitx5-5.1.25" -p1 \
   < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-qt-utf16-offsets.patch"
+patch -d "$qt_work/fcitx5-5.1.25" -p1 \
+  < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-private-content.patch"
 cmake -S "$qt_fix/fcitx-ibus-bridge" -B "$qt_work/fcitx-ibus-bridge" -G Ninja \
   -DFCITX_SOURCE_DIR="$qt_work/fcitx5-5.1.25"
 cmake --build "$qt_work/fcitx-ibus-bridge"
@@ -163,8 +169,14 @@ VNI_HOST=fcitx LAB_QT_IBUS_PORTAL=1 \
 ```
 
 Set `LAB_FCITX_IBUS_DIR` to an empty value to compare with the stock bridge.
-With both Qt patches and the stock Fcitx bridge, the two emoji-prefix
-retone cases were the only failures. With the rebuilt bridge, both widgets
+With the Qt surrounding-text and variant patches and the stock Fcitx bridge,
+the two emoji-prefix retone cases failed. With the rebuilt bridge, both widgets
 passed all 39 immediate cases and GTK4 kept passing its emoji-prefix trials.
 An input probe requesting deletion of one emoji sent offset `-2` and length
 `2` to Qt and removed the whole emoji.
+
+Add `--field sensitive --field password` to either Qt IBus command to check
+private typing and recovery on return to a public field. With the privacy
+patches, QLineEdit and QPlainTextEdit kept protected typing local and resumed
+Vietnamese composition in the public field through both hosts. The rebuilt
+Fcitx bridge also recognized the private hint from the stock GTK4 IBus module.

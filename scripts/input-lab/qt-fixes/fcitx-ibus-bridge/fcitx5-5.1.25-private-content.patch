@@ -1,0 +1,47 @@
+--- a/src/frontend/ibusfrontend/ibusfrontend.cpp
++++ b/src/frontend/ibusfrontend/ibusfrontend.cpp
+@@ -635,7 +635,8 @@
+     static dbus::Variant getEngine() { return dbus::Variant(0); }
+     void setSurroundingText(const dbus::Variant &text, uint32_t cursor,
+                             uint32_t anchor) {
+-        if (text.signature() != "(sa{sv}sv)") {
++        if (capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive) ||
++            text.signature() != "(sa{sv}sv)") {
+             return;
+         }
+         const auto &value = std::get<2>(text.dataAs<IBusText>());
+@@ -724,7 +725,8 @@
+             CapabilityFlag::Uppercase,
+             CapabilityFlag::UppercaseWords,
+             CapabilityFlag::UppwercaseSentences,
+-            CapabilityFlag::NoOnScreenKeyboard};
++            CapabilityFlag::NoOnScreenKeyboard,
++            CapabilityFlag::Sensitive};
+ 
+         enum {
+             GTK_INPUT_PURPOSE_FREE_FORM,
+@@ -777,7 +779,9 @@
+             GTK_INPUT_HINT_INHIBIT_OSK = 1 << 7,
+             GTK_INPUT_HINT_VERTICAL_WRITING = 1 << 8,
+             GTK_INPUT_HINT_EMOJI = 1 << 9,
+-            GTK_INPUT_HINT_NO_EMOJI = 1 << 10
++            GTK_INPUT_HINT_NO_EMOJI = 1 << 10,
++            IBUS_INPUT_HINT_PRIVATE = 1 << 11,
++            IBUS_INPUT_HINT_HIDDEN_TEXT = 1 << 12
+         };
+ 
+ #define CHECK_HINTS(_HINTS, _CAPABILITY)                                       \
+@@ -800,6 +804,13 @@
+                     fcitx::CapabilityFlag::UppwercaseSentences)
+         CHECK_HINTS(GTK_INPUT_HINT_INHIBIT_OSK,
+                     fcitx::CapabilityFlag::NoOnScreenKeyboard)
++        CHECK_HINTS(IBUS_INPUT_HINT_PRIVATE, fcitx::CapabilityFlag::Sensitive)
++        CHECK_HINTS(IBUS_INPUT_HINT_HIDDEN_TEXT, fcitx::CapabilityFlag::Password)
++        if (flag.testAny(CapabilityFlag::PasswordOrSensitive) &&
++            surroundingText().isValid()) {
++            surroundingText().invalidate();
++            updateSurroundingTextWrapper();
++        }
+         setCapabilityFlagsWrapper(flag);
+     }
+     FCITX_OBJECT_VTABLE_WRITABLE_PROPERTY(
