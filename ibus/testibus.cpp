@@ -214,6 +214,14 @@ void testImmediate(IBusBus *bus, const char *engine) {
     client.expectField("雪 cá a61 ca1 xin chào tiếng việt.!đ", 33);
     client.focusOut();
 
+    Client interior(bus, true);
+    interior.focusIn();
+    interior.select(bus, engine);
+    interior.field("test can", 7, 7);
+    interior.key('1');
+    interior.expectField("test cán", 7);
+    interior.focusOut();
+
     Client second(bus, true);
     second.focusIn();
     second.select(bus, engine);

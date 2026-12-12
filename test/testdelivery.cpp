@@ -200,6 +200,15 @@ void navigation(WaylandEditor &editor) {
     editor.expect("abc mfá", 6);
 }
 
+void vniInsideWord(WaylandEditor &editor) {
+    editor.setDocument("test can", 8);
+    editor.report();
+    editor.press("Left");
+    editor.report();
+    editor.press("1");
+    editor.expect("test cán", 7);
+}
+
 void caretMove(WaylandEditor &editor) {
     editor.setDocument("!", 0);
     editor.report();
@@ -221,6 +230,7 @@ struct Scenario {
 constexpr std::array scenarios{
     Scenario{"delayed-report", delayedReport},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
+    Scenario{"vni-inside-word", vniInsideWord},
     Scenario{"reordered-report", reorderedReport},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},

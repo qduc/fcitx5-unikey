@@ -450,9 +450,9 @@ private:
         const auto *begin = observed_->text.c_str();
         const auto *caret = begin + viet::utf8::byteOffset(observed_->text, observed_->cursor);
         const auto inWord = [](gunichar ch) { return g_unichar_isalnum(ch) || g_unichar_ismark(ch); };
-        if (inWord(g_utf8_get_char(caret))) {
-            // An edit plan replaces a suffix before the cursor. It cannot
-            // recompose a word that extends to the right of the cursor.
+        if (telex_ && inWord(g_utf8_get_char(caret))) {
+            // Inside a word a Telex letter should remain literal. VNI
+            // digits can edit the left prefix and leave the suffix alone.
             return;
         }
         auto *start = caret;

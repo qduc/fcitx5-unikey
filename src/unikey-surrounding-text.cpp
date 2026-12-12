@@ -280,9 +280,9 @@ size_t UnikeyState::rebuildStateFromSurrounding(RebuildMode mode) {
     }
 
     if (!deleteSurrounding) {
-        // A suffix edit cannot safely recompose the rest of a word on
-        // the right. Telex letters can also start ordinary ASCII words.
-        if (end != text.end()) {
+        // Telex tone letters inside a word are ambiguous. VNI digits can
+        // edit the left prefix without disturbing the letters on the right.
+        if (mode == RebuildMode::TelexEdit && end != text.end()) {
             uint32_t next = 0;
             utf8::getNextChar(end, text.end(), &next);
             if (strokeDecoder()(next)) {
