@@ -1,0 +1,309 @@
+--- a/src/wayland/textinput_v3.cpp
++++ b/src/wayland/textinput_v3.cpp
+@@ -124,6 +124,7 @@
+     pending.contentHints = TextInputContentHints(TextInputContentHint::None);
+     pending.contentPurpose = TextInputContentPurpose::Normal;
+     pending.enabled = false;
++    pending.hasSurroundingText = false;
+     pending.surroundingText = QString();
+     pending.surroundingTextCursorPosition = 0;
+     pending.surroundingTextSelectionAnchor = 0;
+@@ -397,6 +398,7 @@
+     }
+     // input methods trust these byte offsets blindly, never store values outside the text
+     const int32_t size = int32_t(text.toUtf8().size());
++    state->pending.hasSurroundingText = true;
+     state->pending.surroundingText = text;
+     state->pending.surroundingTextCursorPosition = std::clamp(cursor, 0, size);
+     state->pending.surroundingTextSelectionAnchor = std::clamp(anchor, 0, size);
+@@ -481,8 +483,10 @@
+         }
+     }
+ 
+-    if (state->surroundingText != state->pending.surroundingText || state->surroundingTextCursorPosition != state->pending.surroundingTextCursorPosition
++    if (state->hasSurroundingText != state->pending.hasSurroundingText || state->surroundingText != state->pending.surroundingText
++        || state->surroundingTextCursorPosition != state->pending.surroundingTextCursorPosition
+         || state->surroundingTextSelectionAnchor != state->pending.surroundingTextSelectionAnchor) {
++        state->hasSurroundingText = state->pending.hasSurroundingText;
+         state->surroundingText = state->pending.surroundingText;
+         state->surroundingTextCursorPosition = state->pending.surroundingTextCursorPosition;
+         state->surroundingTextSelectionAnchor = state->pending.surroundingTextSelectionAnchor;
+@@ -546,6 +550,12 @@
+     return {};
+ }
+ 
++bool TextInputV3Interface::hasSurroundingText() const
++{
++    const auto state = d->stateForFocusedSurface();
++    return state && state->hasSurroundingText;
++}
++
+ qint32 TextInputV3Interface::surroundingTextCursorPosition() const
+ {
+     if (auto state = d->stateForFocusedSurface()) {
+--- a/src/wayland/textinput_v3.h
++++ b/src/wayland/textinput_v3.h
+@@ -102,6 +102,11 @@
+      */
+     QString surroundingText() const;
+     /**
++     * Returns whether the focused text input supplied surrounding text,
++     * including an explicitly empty string.
++     */
++    bool hasSurroundingText() const;
++    /**
+      * @returns The byte offset of current cursor position within the {@link surroundingText}
+      * @see surroundingText
+      * @see surroundingTextChanged
+--- a/src/wayland/textinput_v3_p.h
++++ b/src/wayland/textinput_v3_p.h
+@@ -33,6 +33,7 @@
+         TextInputContentHints contentHints = TextInputContentHint::None;
+         TextInputContentPurpose contentPurpose = TextInputContentPurpose::Normal;
+         bool enabled = false;
++        bool hasSurroundingText = false;
+         QString surroundingText;
+         qint32 surroundingTextCursorPosition = 0;
+         qint32 surroundingTextSelectionAnchor = 0;
+@@ -46,6 +47,7 @@
+     TextInputContentHints contentHints = TextInputContentHint::None;
+     TextInputContentPurpose contentPurpose = TextInputContentPurpose::Normal;
+ 
++    bool hasSurroundingText = false;
+     QString surroundingText;
+     qint32 surroundingTextCursorPosition = 0;
+     qint32 surroundingTextSelectionAnchor = 0;
+--- a/src/inputmethod.cpp
++++ b/src/inputmethod.cpp
+@@ -267,6 +267,7 @@
+ 
+     if (active) {
+         if (!wasActive) {
++            m_hasSentSurroundingText = false;
+             waylandServer()->inputMethod()->sendActivate();
+         }
+         adoptInputMethodContext();
+@@ -371,16 +372,18 @@
+     }
+     if (t2 && t2->isEnabled()) {
+         inputContext->sendSurroundingText(t2->surroundingText(), t2->surroundingTextCursorPosition(), t2->surroundingTextSelectionAnchor());
+-        return;
+-    }
+-    if (t3 && t3->isEnabled()) {
++    } else if (t3 && t3->isEnabled() && t3->hasSurroundingText()) {
+         inputContext->sendSurroundingText(t3->surroundingText(), t3->surroundingTextCursorPosition(), t3->surroundingTextSelectionAnchor());
+-        return;
+-    }
+-    if (m_internalContext->isEnabled()) {
++    } else if ((!t3 || !t3->isEnabled()) && m_internalContext->isEnabled()) {
+         inputContext->sendSurroundingText(m_internalContext->surroundingText(), m_internalContext->cursorPosition(), m_internalContext->anchorPosition());
++    } else {
++        if (m_hasSentSurroundingText) {
++            inputContext->sendReset();
++            m_hasSentSurroundingText = false;
++        }
+         return;
+     }
++    m_hasSentSurroundingText = true;
+ }
+ 
+ void InputMethod::contentTypeChanged()
+@@ -775,21 +778,18 @@
+     TextInputV2Interface *t2 = waylandServer()->seat()->textInputV2();
+     TextInputV3Interface *t3 = waylandServer()->seat()->textInputV3();
+ 
++    surroundingTextChanged();
+     if (t2 && t2->isEnabled()) {
+-        inputContext->sendSurroundingText(t2->surroundingText(), t2->surroundingTextCursorPosition(), t2->surroundingTextSelectionAnchor());
+         inputContext->sendPreferredLanguage(t2->preferredLanguage());
+         inputContext->sendContentType(t2->contentHints(), t2->contentPurpose());
+     } else if (t3 && t3->isEnabled()) {
+-        inputContext->sendSurroundingText(t3->surroundingText(), t3->surroundingTextCursorPosition(), t3->surroundingTextSelectionAnchor());
+         inputContext->sendContentType(t3->contentHints(), t3->contentPurpose());
+     } else if (m_internalContext->isEnabled()) {
+-        inputContext->sendSurroundingText(m_internalContext->surroundingText(), m_internalContext->cursorPosition(), m_internalContext->anchorPosition());
+         inputContext->sendContentType(TextInputContentHint::Latin, TextInputContentPurpose::Normal);
+     } else {
+         // When we have neither text-input-v2 nor text-input-v3 we can only send
+         // fake key events, not more complex text. So ask the input method to
+         // only send basic characters without any pre-editing.
+-        inputContext->sendSurroundingText(QString(), 0, 0);
+         inputContext->sendContentType(TextInputContentHint::Latin, TextInputContentPurpose::Normal);
+     }
+ 
+--- a/src/inputmethod.h
++++ b/src/inputmethod.h
+@@ -298,6 +298,7 @@
+ 
+     VirtualKeyboardVisibility m_virtualKeyboardVisibility = VirtualKeyboardVisibility::NonMouseInput;
+     quint32 m_serial = 0;
++    bool m_hasSentSurroundingText = false;
+     QPointer<InputPanelV1Window> m_panel;
+     QPointer<Window> m_trackedWindow;
+     QPointer<InputMethodGrabV1> m_keyboardGrab;
+--- a/autotests/wayland/server/test_textinputv3_interface.cpp
++++ b/autotests/wayland/server/test_textinputv3_interface.cpp
+@@ -107,6 +107,7 @@
+     void init();
+     void cleanup();
+     void testEnableDisable();
++    void testSurroundingTextPresence();
+     void testSurroundingTextOffsetsClamped();
+     void testEvents();
+     void testContentPurpose_data();
+@@ -356,6 +357,59 @@
+     QCOMPARE(surfaceLeaveSpy.count(), 1);
+ }
+ 
++void TestTextInputV3Interface::testSurroundingTextPresence()
++{
++    QSignalSpy serverSurfaceCreatedSpy(m_serverCompositor, &CompositorInterface::surfaceCreated);
++    std::unique_ptr<KWayland::Client::Surface> clientSurface(m_clientCompositor->createSurface(this));
++    QVERIFY(serverSurfaceCreatedSpy.wait());
++    auto *serverSurface = serverSurfaceCreatedSpy.first().first().value<SurfaceInterface *>();
++    QVERIFY(serverSurface);
++    m_seat->setFocusedTextInputSurface(serverSurface);
++
++    auto *textInput = m_seat->textInputV3();
++    QSignalSpy committedSpy(textInput, &TextInputV3Interface::stateCommitted);
++    QSignalSpy surroundingChangedSpy(textInput, &TextInputV3Interface::surroundingTextChanged);
++
++    m_clientTextInputV3->enable();
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(!textInput->hasSurroundingText());
++    QCOMPARE(surroundingChangedSpy.count(), 0);
++
++    m_clientTextInputV3->set_surrounding_text(QStringLiteral(""), 0, 0);
++    QVERIFY(!textInput->hasSurroundingText());
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(textInput->hasSurroundingText());
++    QVERIFY(textInput->surroundingText().isEmpty());
++    QCOMPARE(surroundingChangedSpy.count(), 1);
++
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(textInput->hasSurroundingText());
++    QCOMPARE(surroundingChangedSpy.count(), 1);
++
++    m_clientTextInputV3->enable();
++    QVERIFY(textInput->hasSurroundingText());
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(!textInput->hasSurroundingText());
++    QCOMPARE(surroundingChangedSpy.count(), 2);
++
++    m_clientTextInputV3->set_surrounding_text(QStringLiteral("abc"), 3, 3);
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(textInput->hasSurroundingText());
++    QCOMPARE(textInput->surroundingText(), QStringLiteral("abc"));
++    QCOMPARE(surroundingChangedSpy.count(), 3);
++
++    m_clientTextInputV3->disable();
++    m_clientTextInputV3->commit();
++    QVERIFY(committedSpy.wait());
++    QVERIFY(!textInput->hasSurroundingText());
++    m_totalCommits += committedSpy.count();
++}
++
+ void TestTextInputV3Interface::testSurroundingTextOffsetsClamped()
+ {
+     // create a surface
+--- a/autotests/integration/inputmethod_test.cpp
++++ b/autotests/integration/inputmethod_test.cpp
+@@ -46,6 +46,7 @@
+ #include <KWayland/Client/textinput.h>
+ #include <linux/input-event-codes.h>
+ #include <memory>
++#include <optional>
+ #include <sys/mman.h>
+ #include <wayland-client.h>
+ 
+@@ -62,6 +63,7 @@
+ 
+     void testOpenClose();
+     void testEnableDisableV3();
++    void testSurroundingTextPresenceV3();
+     void testEnableActive();
+     void testShowPanelWithoutInputContext();
+     void testHidePanel();
+@@ -243,6 +245,77 @@
+     QVERIFY(!kwinApp()->inputMethod()->isActive());
+ }
+ 
++void InputMethodTest::testSurroundingTextPresenceV3()
++{
++    struct V1State : QObject {
++        using QObject::QObject;
++        std::optional<QString> surroundingText;
++        int surroundingReports = 0;
++        int resets = 0;
++    };
++    static constexpr zwp_input_method_context_v1_listener listener = {
++        .surrounding_text = [](void *data, struct zwp_input_method_context_v1 *, const char *text, uint32_t, uint32_t) {
++            auto *state = static_cast<V1State *>(data);
++            state->surroundingText = QString::fromUtf8(text);
++            ++state->surroundingReports;
++        },
++        .reset = [](void *data, struct zwp_input_method_context_v1 *) {
++            auto *state = static_cast<V1State *>(data);
++            state->surroundingText.reset();
++            ++state->resets;
++        },
++        .content_type = [](void *, struct zwp_input_method_context_v1 *, uint32_t, uint32_t) {},
++        .invoke_action = [](void *, struct zwp_input_method_context_v1 *, uint32_t, uint32_t) {},
++        .commit_state = [](void *, struct zwp_input_method_context_v1 *, uint32_t) {},
++        .preferred_language = [](void *, struct zwp_input_method_context_v1 *, const char *) {},
++    };
++
++    auto *inputMethod = Test::inputMethod();
++    auto *state = new V1State(inputMethod);
++    connect(inputMethod, &Test::MockInputMethod::activate, state, [inputMethod, state] {
++        QCOMPARE(zwp_input_method_context_v1_add_listener(inputMethod->context(), &listener, state), 0);
++    });
++
++    std::unique_ptr<KWayland::Client::Surface> surface(Test::createSurface());
++    std::unique_ptr<Test::XdgToplevel> shellSurface(Test::createXdgToplevelSurface(surface.get()));
++    Window *window = Test::renderAndWaitForShown(surface.get(), QSize(400, 300), Qt::red);
++    QVERIFY(window);
++    QVERIFY(window->isActive());
++
++    auto textInput = std::make_unique<Test::TextInputV3>();
++    textInput->init(Test::waylandTextInputManagerV3()->get_text_input(Test::kwinSeat()->object()));
++    textInput->enable();
++    textInput->commit();
++    QVERIFY(Test::waylandSync());
++    auto *context = inputMethod->context();
++    QVERIFY(context);
++    QCOMPARE(state->surroundingReports, 0);
++    QVERIFY(!state->surroundingText.has_value());
++
++    textInput->set_surrounding_text(QStringLiteral(""), 0, 0);
++    textInput->commit();
++    QVERIFY(Test::waylandSync());
++    QVERIFY(state->surroundingReports > 0);
++    QVERIFY(state->surroundingText.has_value());
++    QVERIFY(state->surroundingText->isEmpty());
++
++    const int previousResets = state->resets;
++    const int previousReports = state->surroundingReports;
++    textInput->enable();
++    textInput->commit();
++    QVERIFY(Test::waylandSync());
++    QCOMPARE(inputMethod->context(), context);
++    QCOMPARE(state->resets, previousResets + 1);
++    QCOMPARE(state->surroundingReports, previousReports);
++    QVERIFY(!state->surroundingText.has_value());
++
++    textInput->set_surrounding_text(QStringLiteral("abc"), 3, 3);
++    textInput->commit();
++    QVERIFY(Test::waylandSync());
++    QVERIFY(state->surroundingText.has_value());
++    QCOMPARE(*state->surroundingText, QStringLiteral("abc"));
++}
++
+ void InputMethodTest::testEnableActive()
+ {
+     // This test verifies that enabling text-input twice won't change the active input method status.

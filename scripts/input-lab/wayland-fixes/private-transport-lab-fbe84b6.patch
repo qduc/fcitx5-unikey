@@ -1,0 +1,74 @@
+--- a/scripts/browser/apps.py
++++ b/scripts/browser/apps.py
+@@ -406,11 +406,12 @@
+     trace = Path.home() / "trace-fcitx"
+     native = os.environ.get("NATIVE_IBUS")
+     start_fcitx = start_input_method and not native
++    executable = os.environ.get("LAB_KWIN_BINARY") or "kwin_wayland"
+     kwin = launch(
+         logs,
+         "kwin",
+         [
+-            "kwin_wayland",
++            executable,
+             "--virtual",
+             "--no-lockscreen",
+             "--no-global-shortcuts",
+@@ -432,6 +433,7 @@
+             return "org.kde.KWin " in names and (not start_fcitx or "org.fcitx.Fcitx5 " in names)
+ 
+         wait_for(services_ready, "private desktop services")
++        (logs / "kwin-executable.txt").write_text(os.readlink(f"/proc/{kwin.pid}/exe") + "\n")
+         if native:
+             import gi
+             gi.require_version("IBus", "1.0")
+--- a/scripts/input-lab/sdl/test.sh
++++ b/scripts/input-lab/sdl/test.sh
+@@ -107,9 +107,13 @@
+     fi
+     echo "$composer"
+     result=0
++    addon_dirs="$build/bin"
++    if [[ -n ${LAB_WAYLANDIM_DIR:-} ]]; then
++        addon_dirs="$addon_dirs:$(realpath "$LAB_WAYLANDIM_DIR")"
++    fi
+     env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home/runtime" \
+         PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" XVFB="${XVFB:-Xvfb}" \
+-        FCITX_ADDON_DIRS="$build/bin:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
++        LAB_KWIN_BINARY="${LAB_KWIN_BINARY:-}" FCITX_ADDON_DIRS="$addon_dirs:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
+         LIBGL_ALWAYS_SOFTWARE=1 APP_COMPOSER="$composer" \
+         dbus-run-session -- /usr/bin/python3 -Bu scripts/input-lab/sdl/run.py \
+         "$report" "$logs/sdl-client" "$@" >"$report/results.txt" 2>"$report/session.log" || result=$?
+--- a/scripts/input-lab/xim.py
++++ b/scripts/input-lab/xim.py
+@@ -21,5 +21,10 @@
+ def verify_addon(kb):
+     pid = kb.owner("org.fcitx.Fcitx5")
+     module = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
+-    if str(module) not in Path(f"/proc/{pid}/maps").read_text():
++    maps = Path(f"/proc/{pid}/maps").read_text()
++    for line in maps.splitlines():
++        if "libwaylandim.so" in line:
++            print("WaylandIM module:", line.split()[-1], flush=True)
++            break
++    if str(module) not in maps:
+         raise RuntimeError("Private Fcitx did not load the build-tree UniKey addon")
+--- a/scripts/test-input-lab.sh
++++ b/scripts/test-input-lab.sh
+@@ -38,6 +38,7 @@
+             LAB_WEBKIT_LIBRARY_DIR="${LAB_WEBKIT_LIBRARY_DIR:-}"
+             LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
+             LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
++            LAB_KWIN_BINARY="${LAB_KWIN_BINARY:-}"
+             LAB_QT_IBUS_PORTAL="${LAB_QT_IBUS_PORTAL:-0}"
+             XVFB="${XVFB:-Xvfb}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}"
+             LAB_QT5_PYTHON="${LAB_QT5_PYTHON:-}" LAB_QT5_PATH="${LAB_QT5_PATH:-}"
+@@ -156,7 +157,7 @@
+ 0=Default
+ CONF
+ {
+-    kwin_wayland --version
++    "${LAB_KWIN_BINARY:-kwin_wayland}" --version
+     printf "FIREFOX_DISABLE_WAYLAND_VSYNC=%s\n" "${FIREFOX_DISABLE_WAYLAND_VSYNC:-0}"
+     printf "Fcitx5 "
+     fcitx5 --version

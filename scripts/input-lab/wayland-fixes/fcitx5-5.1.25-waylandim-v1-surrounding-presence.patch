@@ -1,0 +1,56 @@
+--- a/src/frontend/waylandim/waylandimserver.cpp
++++ b/src/frontend/waylandim/waylandimserver.cpp
+@@ -58,7 +58,7 @@
+ 
+ constexpr CapabilityFlags baseFlags{
+     CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit,
+-    CapabilityFlag::SurroundingText, CapabilityFlag::ClientUnfocusCommit};
++    CapabilityFlag::ClientUnfocusCommit};
+ 
+ inline unsigned int waylandFormat(TextFormatFlags flags) {
+     if (flags & TextFormatFlag::HighLight) {
+@@ -170,6 +170,8 @@
+ 
+ void WaylandIMInputContextV1::activate(wayland::ZwpInputMethodContextV1 *ic) {
+     ic_.reset(ic);
++    surroundingText().invalidate();
++    setCapabilityFlagsWrapper(baseFlags);
+     ic_->surroundingText().connect(
+         [this](const char *text, uint32_t cursor, uint32_t anchor) {
+             surroundingTextCallback(text, cursor, anchor);
+@@ -228,6 +230,8 @@
+         timeEvent_->setEnabled(false);
+         focusOutWrapper();
+         surroundingText().invalidate();
++        setCapabilityFlagsWrapper(
++            capabilityFlags().unset(CapabilityFlag::SurroundingText));
+         updateSurroundingTextWrapper();
+     } else {
+         // This should not happen, but just in case.
+@@ -285,14 +289,26 @@
+         }
+         surroundingText().setText(text, cursorByChar, anchorByChar);
+     } while (false);
++    auto flags = capabilityFlags().unset(CapabilityFlag::SurroundingText);
++    if (surroundingText().isValid()) {
++        flags |= CapabilityFlag::SurroundingText;
++    }
++    setCapabilityFlagsWrapper(flags);
+     updateSurroundingTextWrapper();
+ }
+ void WaylandIMInputContextV1::resetCallback() {
++    surroundingText().invalidate();
++    setCapabilityFlagsWrapper(
++        capabilityFlags().unset(CapabilityFlag::SurroundingText));
++    updateSurroundingTextWrapper();
+     delegatedInputContext()->reset();
+ }
+ void WaylandIMInputContextV1::contentTypeCallback(uint32_t hint,
+                                                   uint32_t purpose) {
+     CapabilityFlags flags = baseFlags;
++    if (surroundingText().isValid()) {
++        flags |= CapabilityFlag::SurroundingText;
++    }
+     // ZWP_TEXT_INPUT_V1_CONTENT_HINT_PASSWORD == SENSTIVE | HIDDEN_TEXT
+     // no need to check individually.
+     if (hint & ZWP_TEXT_INPUT_V1_CONTENT_HINT_AUTO_COMPLETION) {
