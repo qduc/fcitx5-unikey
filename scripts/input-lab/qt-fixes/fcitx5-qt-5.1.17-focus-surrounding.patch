@@ -1,0 +1,11 @@
+--- a/qt5/platforminputcontext/qfcitxplatforminputcontext.cpp
++++ b/qt5/platforminputcontext/qfcitxplatforminputcontext.cpp
+@@ -569,5 +569,7 @@
+                                return;
+                            }
+-                           update(Qt::ImHints | Qt::ImEnabled);
++                           update(Qt::ImHints | Qt::ImEnabled |
++                                  Qt::ImSurroundingText | Qt::ImCursorPosition |
++                                  Qt::ImAnchorPosition);
+                            updateCursorRect();
+                        });

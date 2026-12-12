@@ -1,0 +1,85 @@
+--- a/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.cpp
++++ b/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.cpp
+@@ -204,4 +204,7 @@
+ void QIBusPlatformInputContext::update(Qt::InputMethodQueries q)
+ {
++    if (!d->busConnected || !inputMethodAccepted())
++        return;
++
+     QObject *input = qApp->focusObject();
+
+@@ -211,7 +214,12 @@
+                 || q.testFlag(Qt::ImAnchorPosition))) {
+
+-        QInputMethodQueryEvent query(Qt::ImSurroundingText | Qt::ImCursorPosition | Qt::ImAnchorPosition);
++        QInputMethodQueryEvent query(Qt::ImHints | Qt::ImSurroundingText
++                                     | Qt::ImCursorPosition | Qt::ImAnchorPosition);
+
+         QCoreApplication::sendEvent(input, &query);
++
++        const Qt::InputMethodHints hints = Qt::InputMethodHints(query.value(Qt::ImHints).toUInt());
++        if (hints & (Qt::ImhHiddenText | Qt::ImhSensitiveData))
++            return;
+
+         QString surroundingText = query.value(Qt::ImSurroundingText).toString();
+@@ -279,8 +287,10 @@
+
+     qCDebug(lcQpaInputMethods) << "setFocusObject" << object;
+-    if (object)
++    if (object) {
+         d->context->FocusIn();
+-    else
++        update(Qt::ImSurroundingText);
++    } else {
+         d->context->FocusOut();
++    }
+ }
+
+@@ -603,5 +613,5 @@
+     }
+
+-    if (d->context) {
++    if (d->busConnected) {
+         connect(d->context.get(), SIGNAL(CommitText(QDBusVariant)), SLOT(commitText(QDBusVariant)));
+         connect(d->context.get(), SIGNAL(UpdatePreeditText(QDBusVariant,uint,bool)), this, SLOT(updatePreeditText(QDBusVariant,uint,bool)));
+@@ -612,4 +622,17 @@
+         connect(d->context.get(), SIGNAL(HidePreeditText()), this, SLOT(hidePreeditText()));
+         connect(d->context.get(), SIGNAL(ShowPreeditText()), this, SLOT(showPreeditText()));
++
++        enum Capabilities {
++            IBUS_CAP_PREEDIT_TEXT       = 1 << 0,
++            IBUS_CAP_AUXILIARY_TEXT     = 1 << 1,
++            IBUS_CAP_LOOKUP_TABLE       = 1 << 2,
++            IBUS_CAP_FOCUS              = 1 << 3,
++            IBUS_CAP_PROPERTY           = 1 << 4,
++            IBUS_CAP_SURROUNDING_TEXT   = 1 << 5
++        };
++        // The service can request surrounding text immediately after SetCapabilities.
++        d->context->SetCapabilities(IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS | IBUS_CAP_SURROUNDING_TEXT);
++
++        d->context->setClientCommitPreedit(QIBusPropTypeClientCommitPreedit(true));
+     }
+ }
+@@ -652,4 +675,5 @@
+     createConnection();
+     busConnected = false;
++    needsSurroundingText = false;
+     createBusProxy();
+ }
+@@ -700,16 +724,4 @@
+         return;
+     }
+-
+-    enum Capabilities {
+-        IBUS_CAP_PREEDIT_TEXT       = 1 << 0,
+-        IBUS_CAP_AUXILIARY_TEXT     = 1 << 1,
+-        IBUS_CAP_LOOKUP_TABLE       = 1 << 2,
+-        IBUS_CAP_FOCUS              = 1 << 3,
+-        IBUS_CAP_PROPERTY           = 1 << 4,
+-        IBUS_CAP_SURROUNDING_TEXT   = 1 << 5
+-    };
+-    context->SetCapabilities(IBUS_CAP_PREEDIT_TEXT|IBUS_CAP_FOCUS|IBUS_CAP_SURROUNDING_TEXT);
+-
+-    context->setClientCommitPreedit(QIBusPropTypeClientCommitPreedit(true));
+
+     qCDebug(lcQpaInputMethods) << ">>>> bus connected!";
