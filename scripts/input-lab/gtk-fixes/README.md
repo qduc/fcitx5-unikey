@@ -60,3 +60,42 @@ Wayland hint while keeping the ordinary purpose. Fcitx then reports
 and sensitive content hints. The patched client passed all eight
 protected-field cases. The report records the loaded GTK library path
 under `runtime.library` in `results.jsonl`.
+
+## Exercise Fcitx's GTK4 input module
+
+Fcitx5 GTK 5.1.8 also omits the private hint from its D-Bus capability
+mapping. Its companion patch sets `Sensitive` on a private entry and clears
+that capability when the hints change. Use the GTK4 development files and
+build dependencies for the Fcitx5 GTK4 module. This build uses the existing
+GTK4 runtime.
+
+```sh
+curl -fL https://codeload.github.com/fcitx/fcitx5-gtk/tar.gz/refs/tags/5.1.8 \
+  -o "$gtk_work/fcitx5-gtk-5.1.8.tar.gz"
+(cd "$gtk_work" && sha256sum -c <<'SUMS'
+377f91d3c681184fbb3f7164fd44706c33f531d12e8c7fd87a5cc6cd3dc40080  fcitx5-gtk-5.1.8.tar.gz
+SUMS
+)
+tar -xzf "$gtk_work/fcitx5-gtk-5.1.8.tar.gz" -C "$gtk_work"
+patch -d "$gtk_work/fcitx5-gtk-5.1.8" -p1 --fuzz=0 \
+  < "$gtk_fix/fcitx5-gtk-5.1.8-private-hint.patch"
+cmake -S "$gtk_work/fcitx5-gtk-5.1.8" -B "$gtk_work/fcitx-gtk-build" -G Ninja \
+  -DENABLE_GIR=OFF -DENABLE_GTK2_IM_MODULE=OFF -DENABLE_GTK3_IM_MODULE=OFF \
+  -DENABLE_GTK4_IM_MODULE=ON -DBUILD_ONLY_PLUGIN=ON
+cmake --build "$gtk_work/fcitx-gtk-build" --target im-fcitx5-gtk4
+gtk_module_path="$gtk_work/fcitx-gtk-module"
+mkdir -p "$gtk_module_path/4.0.0/immodules"
+ln -sfn "$gtk_work/fcitx-gtk-build/gtk4/libim-fcitx5.so" \
+  "$gtk_module_path/4.0.0/immodules/libim-fcitx5.so"
+
+LAB_GTK4_MODULE_PATH="$gtk_module_path" \
+  scripts/test-input-lab.sh --vni --gtk 4.0 --field sensitive \
+  --field password --module fcitx
+```
+
+The protected-field cases passed with the rebuilt module under Wayland and
+isolated X11. The patched D-Bus module added capability bit `1 << 36` before
+the private entry received keys. The report records the loaded GTK input
+module under `runtime.plugin`. The Fcitx controller did not consistently
+identify a unique focused context for the protected fields with this
+module, so those reports may show a null context.

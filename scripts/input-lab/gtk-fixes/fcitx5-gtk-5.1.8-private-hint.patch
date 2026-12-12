@@ -1,0 +1,16 @@
+--- a/gtk4/fcitximcontext.cpp
++++ b/gtk4/fcitximcontext.cpp
+@@ -1406,5 +1406,6 @@
+     g_object_get(gobject, "input-hints", &hints, NULL);
+
+-    fcitxcontext->capability_from_toolkit &= ~hints_related_capability;
++    fcitxcontext->capability_from_toolkit &=
++        ~(hints_related_capability | fcitx::FcitxCapabilityFlag_Sensitive);
+
+ #define CHECK_HINTS(_HINTS, _CAPABILITY)                                       \
+@@ -1427,4 +1428,5 @@
+     CHECK_HINTS(GTK_INPUT_HINT_INHIBIT_OSK,
+                 fcitx::FcitxCapabilityFlag_NoOnScreenKeyboard)
++    CHECK_HINTS(GTK_INPUT_HINT_PRIVATE, fcitx::FcitxCapabilityFlag_Sensitive)
+
+     _fcitx_im_context_set_capability(fcitxcontext, FALSE);
