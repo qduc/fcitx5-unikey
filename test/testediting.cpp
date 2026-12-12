@@ -253,6 +253,14 @@ int main() {
            "shared leading byte is not a shared character");
     expect(planEdit(firefox, field, "má", "mán"), Action::Commit, 0, "n",
            "append preserves prefix");
+    const auto directFcitx = policyFor("unknown", ClientRoute::DirectFcitx);
+    const Snapshot afterSelection{"ấ c", 3, 3, 3, true, false, true, false};
+    expect(planEdit(directFcitx, afterSelection, "c", "ca"), Action::Commit, 0, "a",
+           "direct Fcitx inserts the appended vowel without a deletion");
+    expect(planEdit(directFcitx, field, "má", "mán"), Action::Commit, 0, "n",
+           "direct Fcitx preserves an existing multibyte prefix");
+    expect(planEdit(directFcitx, field, "má", "mà"), Action::Commit, 1, "à",
+           "direct Fcitx can still replace the changed suffix during a tone change");
     field.surrounding = false;
     expect(planEdit(generic, field, "má", "mà"), Action::Decline, 0, "",
            "no deletion without capability");

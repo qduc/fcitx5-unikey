@@ -154,6 +154,28 @@ void ozoneDelayedReport(TestEditor &editor) {
     delayedReport(editor);
 }
 
+void delayedDirectAppend(TestEditor &editor) {
+    editor.setDocument("ấ ", 2);
+    editor.report();
+    // The first append can be in flight while we handle the second.
+    // The final report agrees with the caret predicted from both appends.
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press({"s", "space"});
+    editor.expect("ấ cá ", 5);
+
+    // A tone key can arrive while the report still shows the shorter
+    // spelling. Delay the rewrite until the complete source is reported.
+    editor.report();
+    editor.press({"c", "a"});
+    editor.expect("ấ cá ca", 7);
+    editor.report("ấ cá c", 6);
+    editor.press({"s", "space"});
+    editor.expect("ấ cá ca", 7);
+    editor.report();
+    editor.expect("ấ cá cá ", 8);
+}
+
 void delayedShift(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "Shift_L", "Shift+exclam"});
@@ -1040,6 +1062,9 @@ constexpr std::array scenarios{
     Scenario{"firefox-stale-preedit", gtkFirefoxStalePreedit, "Telex", "org.mozilla.firefox",
              Mode::PlainPreedit, "dbus"},
     Scenario{"delayed-report", delayedReport},
+    Scenario{"delayed-direct-append", delayedDirectAppend, "Telex", "editor", Mode::Immediate, "dbus"},
+    Scenario{"direct-confirmed-caret-move", confirmedCaretMove, "VNI", "editor", Mode::Immediate, "dbus"},
+    Scenario{"direct-changed-before-confirmation", changedBeforeConfirmation, "VNI", "editor", Mode::Immediate, "dbus"},
     Scenario{"chrome-delayed", ozoneDelayedReport, "VNI", "google-chrome"},
     Scenario{"electron-delayed", ozoneDelayedReport, "VNI", "Electron"},
     Scenario{"delayed-shift", delayedShift},

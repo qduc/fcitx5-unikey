@@ -32,6 +32,7 @@ target_link_libraries(testdelivery Fcitx5::Core)
 add_dependencies(testdelivery unikey copy-addon copy-im)
 foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-backspace
                           chrome-delayed electron-delayed
+                          delayed-direct-append direct-confirmed-caret-move direct-changed-before-confirmation
                           gtk4-ibus-selection gtk4-dbus-selection compose-replacement telex-replacement
                           boundary-backspace keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word

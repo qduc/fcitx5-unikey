@@ -173,7 +173,9 @@ bool UnikeyState::forcePreedit() const {
 viet::ClientPolicy UnikeyState::clientPolicy() const {
     const auto &config = engine_->config();
     auto route = viet::ClientRoute::Other;
-    if (ic_->frontendName() == "dbus") {
+    const auto flags = ic_->capabilityFlags();
+    if (ic_->frontendName() == "dbus" && !flags.test(CapabilityFlag::Url) &&
+        flags.test(CapabilityFlag::SurroundingText)) {
         route = viet::ClientRoute::DirectFcitx;
     } else if (ic_->frontendName() == "wayland" &&
                !ic_->capabilityFlags().test(CapabilityFlag::Url)) {
@@ -335,9 +337,7 @@ bool UnikeyState::canRewriteImmediateCommit() const {
 }
 
 bool UnikeyState::verifyRewrites() const {
-    return clientPolicy().delayedSurrounding && immediateCommitMode() &&
-           ic_->frontendName() == "wayland" &&
-           !ic_->capabilityFlags().test(CapabilityFlag::Url);
+    return clientPolicy().verifyRewrites && immediateCommitMode();
 }
 
 // Locate the part the client has reported between the two unchanged

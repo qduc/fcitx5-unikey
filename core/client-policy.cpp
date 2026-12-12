@@ -68,10 +68,11 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
            prog == "com.opera.Opera") {
         // Ozone can coalesce reports across multiple keystrokes.
         return {.appendSuffix = true, .delayedSurrounding = waylandText,
+                .verifyRewrites = waylandText,
                 .dismissUrlCompletion = true};
     }
     if (waylandText && (prog == "Electron" || prog == "electron")) {
-        return {.appendSuffix = true, .delayedSurrounding = true};
+        return {.appendSuffix = true, .delayedSurrounding = true, .verifyRewrites = true};
     }
     // GTK Firefox can reset its input context on each commit, losing
     // the strokes needed to change a tone or restore the typed keys.
@@ -81,9 +82,13 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
     const bool firefox = prog == "firefox" || prog == "org.mozilla.firefox";
     if (firefox || prog == "firefox-bin" || prog == "Firefox") {
         return {.appendSuffix = true, .delayedSurrounding = true,
+                .verifyRewrites = waylandText,
                 .refreshAfterPause = true, .preeditNewWords = directFcitx && firefox};
     }
-    return {};
+    // A direct client can process the next key before reporting the
+    // preceding commit. Append without a deletion whenever possible.
+    return {.appendSuffix = directFcitx, .delayedSurrounding = directFcitx,
+            .verifyRewrites = directFcitx};
 }
 
 } // namespace viet
