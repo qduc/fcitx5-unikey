@@ -321,10 +321,25 @@ bool UnikeyState::immediateCommitMode() const {
                          *engine_->config().oc == UkConv::XUTF8}.immediate();
 }
 
-void UnikeyState::reset(bool preserveSelection) {
+void UnikeyState::reset(std::optional<EventType> cause) {
     earlyInput_.reset();
     replacementCommit_.clear();
-    if (!preserveSelection) {
+    // Moving from a page field to the address bar can disable and re-enable
+    // text input immediately after Ctrl+L. Allow that one local handoff.
+    const bool handoffPending = firefoxLocationHandoffUntil_ &&
+                                now(CLOCK_MONOTONIC) <= firefoxLocationHandoffUntil_;
+    if (handoffPending && cause == EventType::InputContextFocusOut &&
+        firefoxLocation_ == FirefoxLocation::Shortcut) {
+        firefoxLocation_ = FirefoxLocation::FocusHandoff;
+    } else if (handoffPending && cause == EventType::InputContextReset &&
+               firefoxLocation_ == FirefoxLocation::FocusHandoff) {
+        firefoxLocation_ = FirefoxLocation::Shortcut;
+        firefoxLocationHandoffUntil_ = 0;
+    } else {
+        firefoxLocation_ = FirefoxLocation::None;
+        firefoxLocationHandoffUntil_ = 0;
+    }
+    if (cause != EventType::InputContextReset) {
         selectionPending_ = false;
     }
     previousSource_.clear();
@@ -348,6 +363,9 @@ void UnikeyState::clearImmediateCommitHistory() {
     wordContext_.reset();
     pending_.reset();
     editor_.clearHistory();
+    if (firefoxLocation_ == FirefoxLocation::Word) {
+        firefoxLocation_ = FirefoxLocation::None;
+    }
     lastSurroundingRebuildWasStale_ = false;
 
     // On focus change, give the new context a fresh chance. The new
@@ -528,7 +546,10 @@ bool UnikeyState::WordContext::matchesEarlierPrefix(const viet::Snapshot &st, in
 void UnikeyState::rememberWordContext(const viet::Snapshot &st, const viet::Edit &edit) {
     wordContext_.reset();
     const auto &word = editor_.history().word();
-    if (word.empty() || edit.action != viet::Action::Commit || !st.valid || st.selected ||
+    // Firefox can change the completion after the caret on every commit.
+    // The typed source and caret are still checked before a rewrite.
+    if (firefoxLocation_ == FirefoxLocation::Word || word.empty() ||
+        edit.action != viet::Action::Commit || !st.valid || st.selected ||
         st.expectedCursor < 0 || st.cursor != static_cast<size_t>(st.expectedCursor) ||
         edit.remove > st.cursor) {
         return;
@@ -833,6 +854,9 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                                   ic_->capabilityFlags().test(CapabilityFlag::Preedit) &&
                                   !editor_.composing();
     const auto result = editor_.handle(event, {policy, snapshot, immediate, verify});
+    if (firefoxLocation_ == FirefoxLocation::Word && !editor_.history().active()) {
+        firefoxLocation_ = FirefoxLocation::None;
+    }
     const bool boundaryPreedit =
         bareClientCommit && event.type == viet::EventType::Text && result.consumed &&
         result.edits.size() == 1 && result.edits.front().action == viet::Action::Commit &&
@@ -1048,6 +1072,23 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
     auto state = keyEvent.rawKey().states();
     const auto policy = clientPolicy();
     const auto flags = ic_->capabilityFlags();
+    // Firefox Wayland can advertise the normal text purpose in its address bar.
+    // Keep the Ctrl+L hint through Ctrl+A, then consume it on the next key.
+    const auto &raw = keyEvent.rawKey();
+    const bool afterLocationShortcut = firefoxLocation_ == FirefoxLocation::Shortcut;
+    if (allowImmediateCommitForThisKey && raw.check(FcitxKey_l, KeyState::Ctrl) &&
+        ic_->frontendName() == "wayland" && !flags.test(CapabilityFlag::Url) &&
+        (ic_->program() == "firefox" || ic_->program() == "org.mozilla.firefox")) {
+        constexpr uint64_t handoffUsec = 100000;
+        firefoxLocation_ = FirefoxLocation::Shortcut;
+        firefoxLocationHandoffUntil_ = now(CLOCK_MONOTONIC) + handoffUsec;
+    } else if ((afterLocationShortcut || firefoxLocation_ == FirefoxLocation::FocusHandoff) &&
+               sym != FcitxKey_Control_L && sym != FcitxKey_Control_R) {
+        firefoxLocationHandoffUntil_ = 0;
+        if (!afterLocationShortcut || !raw.check(FcitxKey_a, KeyState::Ctrl)) {
+            firefoxLocation_ = FirefoxLocation::None;
+        }
+    }
     const bool preeditNewWords = allowImmediateCommitForThisKey && policy.preeditNewWords &&
                                  flags.test(CapabilityFlag::Preedit) &&
                                  !flags.test(CapabilityFlag::Url);
@@ -1145,7 +1186,13 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         // A collapsed snapshot can hide a selection. Keep a new word in
         // preedit until it can replace the selection in one commit. A
         // standalone tone key must still replace the selection literally.
-        const bool replacement = selectionPending_ || hasActiveSelection();
+        const bool activeSelection = hasActiveSelection();
+        const bool startsLocationWord = afterLocationShortcut &&
+                                        allowImmediateCommitForThisKey && !activeSelection;
+        if (startsLocationWord) {
+            firefoxLocation_ = FirefoxLocation::Word;
+        }
+        const bool replacement = activeSelection || (selectionPending_ && !startsLocationWord);
         if (replacement && !editor_.history().active() && !flags.test(CapabilityFlag::Url) &&
             flags.test(CapabilityFlag::Preedit) && !isWordBreakSym(sym) &&
             (!isModifier(*engine_->config().im, sym) || UnikeyComposer::isTelexToneInitial(sym))) {

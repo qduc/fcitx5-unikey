@@ -57,7 +57,7 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           overlapping-tones shortened-word-delayed-boundary guard-shortened-word-delayed-boundary
                           shortened-word-repeated-report delayed-folded-boundary previous-spelling-caret delayed-raw-restore unconfirmed-literal
                           replaced-while-waiting replaced-after-literal
-                          firefox-dbus firefox-ibus firefox-stale-preedit electron-password)
+                          firefox-wayland-location firefox-dbus firefox-ibus firefox-stale-preedit electron-password)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
 endforeach()
 set_tests_properties(testdelivery-reordered-report testdelivery-delayed-burst PROPERTIES TIMEOUT 5)

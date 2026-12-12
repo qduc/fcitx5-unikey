@@ -173,6 +173,18 @@ def test(browser, url, kb):
                 press(30)
             time.sleep(0.4)
 
+        def visit_fixture(query=""):
+            switch("keyboard-us")
+            press(38, True)  # Ctrl+L
+            target = url.replace("127.0.0.1", "candy.localhost") + query
+            sp.run(["wl-copy", target], check=True)
+            press(47, True)  # Ctrl+V
+            n = len(events)
+            press(28)
+            if not wait_for(lambda: any(e[0] == "focus" for e in events[n:]), 6):
+                raise RuntimeError("Could not focus the local history fixture")
+            time.sleep(0.55)
+
         time.sleep(0.65)
         switch("keyboard-us")
         press(45)
@@ -258,15 +270,7 @@ def test(browser, url, kb):
         check("selected field", events[-1][1:3] + events[-1][5:], ["má", 0, 2])
         press(3)
         check("selection replacement", events[-1][1:3], ["2", 1])
-        switch("keyboard-us")
-        press(38, True)  # Ctrl+L
-        sp.run(["wl-copy", url.replace("127.0.0.1", "candy.localhost")], check=True)
-        press(47, True)  # Ctrl+V
-        n = len(events)
-        press(28)
-        if not wait_for(lambda: any(e[0] == "focus" for e in events[n:]), 6):
-            raise RuntimeError("Local history seed failed")
-        time.sleep(0.55)
+        visit_fixture()
         address()
         control = copy()
         prefix = 2 if control else 1
@@ -307,6 +311,13 @@ def test(browser, url, kb):
             press(code)
         press(30, True)
         check("address xa1", copy(), "xá")
+        if browser == "firefox" and control:
+            # Starting inside a page can reset the input context during Ctrl+L.
+            press(1)
+            visit_fixture("?focus=1")
+            switch("unikey")
+            address(prefix)
+            check("autocomplete after Ctrl+L from page input", copy(), control)
     finally:
         (logs / (browser + ".json")).write_text(
             json.dumps(events, ensure_ascii=False, indent=2)

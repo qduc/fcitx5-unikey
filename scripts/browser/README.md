@@ -20,9 +20,19 @@ separate, prefilled má using 2. The address-bar test seeds history by visiting
 candy.localhost on the fixture port. Ctrl+C samples the selected suffix
 after ca (or c when ca has no completion with the regular keyboard).
 It compares against keyboard-us in the same profile. Each address trial starts
-with Ctrl+L and Ctrl+A so Firefox has the same selection in both modes. The
-driver checks ca1, ca12, can1 and xa1 by copying the resulting address without
+with Ctrl+L and Ctrl+A so Firefox has the same selection in both modes.
+Firefox repeats the completion comparison starting inside the page input,
+where moving to the address bar can reset the input context. The driver
+checks ca1, ca12, can1 and xa1 by copying the resulting address without
 submitting a search.
+
+Firefox 162 on native Wayland reported ordinary text purpose for both
+the address bar and a page field. The addon recognizes Ctrl+L for the
+first word, including a following Ctrl+A. This keeps browser completion
+visible while typing and avoids interpreting the selected suffix as a
+page selection. Mouse focus and other location shortcuts have no such
+signal in this test. A normal Ctrl+A in a page still starts a replacement
+in preedit.
 
 See build/browser-test.*/results.txt for assertions, session.log for driver
 errors, kwin.log for Fcitx traces, and chrome.json or firefox.json for page

@@ -1103,6 +1103,36 @@ void gtk4Selection(TestEditor &editor) {
     FCITX_ASSERT(panel.clientPreedit().toString() == "x");
 }
 
+void firefoxWaylandLocation(TestEditor &editor) {
+    editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
+                              CapabilityFlag::Preedit);
+    editor.press("Control+l");
+    editor.focusOut();
+    editor.focusIn();
+    editor.reset();
+    editor.report("previous address", 0);
+    editor.press("Control+a");
+    editor.press("c");
+    editor.expect("c", 1);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().empty());
+
+    // The address bar reports its changing completion after the collapsed caret.
+    editor.report("c first suggestion", 1);
+    editor.press("a");
+    editor.report("ca another suggestion", 2);
+    editor.press("n");
+    editor.report();
+    editor.press("1");
+    editor.expect("cán", 3);
+
+    editor.reset();
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"Control+l", "Escape", "Control+a", "a", "6", "1"});
+    editor.expect("má", 2);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "ấ");
+}
+
 void gtkFirefox(TestEditor &editor) {
     const auto caps = CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Preedit;
     editor.setCapabilityFlags(caps);
@@ -1175,6 +1205,7 @@ constexpr std::array scenarios{
     Scenario{"telex-replacement", telexReplacement, "Telex"},
     Scenario{"gtk4-ibus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "ibus"},
     Scenario{"gtk4-dbus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "dbus"},
+    Scenario{"firefox-wayland-location", firefoxWaylandLocation},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"firefox-stale-preedit", gtkFirefoxStalePreedit, "Telex", "org.mozilla.firefox",

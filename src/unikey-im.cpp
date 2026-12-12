@@ -237,7 +237,7 @@ void UnikeyEngine::reset(const InputMethodEntry & /*entry*/,
     }
     // GTK resets the IM as part of selecting text. Preserve only the hint
     // to avoid re-editing, never the contents or the old composition.
-    state->reset(event.type() == EventType::InputContextReset);
+    state->reset(event.type());
     if (event.type() == EventType::InputContextReset ||
         event.type() == EventType::InputContextSwitchInputMethod) {
         // The widget can change without a focus event, including while

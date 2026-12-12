@@ -15,6 +15,7 @@
 #include <fcitx/surroundingtext.h>
 #include "composition.h"
 #include "vni.h"
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,7 +47,7 @@ public:
     bool immediateCommitMode() const;
     bool forcePreedit() const;
     viet::ClientPolicy clientPolicy() const;
-    void reset(bool preserveSelection = false);
+    void reset(std::optional<EventType> cause = std::nullopt);
 
     void rebuildFromSurroundingText();
     enum class RebuildMode { Preedit, MarkedPreedit, VniEdit, TelexEdit };
@@ -96,6 +97,9 @@ private:
     KeySym lastShiftPressed_ = FcitxKey_None;
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
+    enum class FirefoxLocation { None, Shortcut, FocusHandoff, Word };
+    FirefoxLocation firefoxLocation_ = FirefoxLocation::None;
+    uint64_t firefoxLocationHandoffUntil_ = 0;
     bool panelForSelection_ = false;
     // Last replacement committed from preedit, awaiting a fresh caret.
     std::string replacementCommit_;
