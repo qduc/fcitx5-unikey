@@ -363,7 +363,9 @@ std::optional<std::string_view> UnikeyState::WordContext::reportedWord(
 
 bool UnikeyState::WordContext::matchesEarlierPrefix(const viet::Snapshot &st, int cursor,
                                                    std::string_view source) const {
-    if (source.empty() || cursor < 0 || static_cast<size_t>(cursor) >= start) {
+    // The source can end at the new word's start when a shortening edit
+    // folds the following delimiter and word into the same commit.
+    if (source.empty() || cursor < 0 || static_cast<size_t>(cursor) > start) {
         return false;
     }
     const auto length = utf8::length(source);
@@ -655,7 +657,14 @@ void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
 bool UnikeyState::dispatch(viet::Event event, bool immediate) {
     const auto snapshot = editSnapshot();
     const auto before = editor_.history().word();
-    if (before.empty()) {
+    const bool verify = immediate && verifyRewrites();
+    auto prior = snapshot;
+    prior.expectedCursor = previousCursor_;
+    const bool reportsPreviousSource = verify && viet::confirmsWord(prior, previousSource_);
+    const bool reuseBoundary = wordContext_ && before.empty() && reportsPreviousSource &&
+                               snapshot.expectedCursor == previousCursor_ &&
+                               wordContext_->start == snapshot.cursor;
+    if (before.empty() && !reuseBoundary) {
         wordContext_.reset();
     }
     if (event.type == viet::EventType::Restore) {
@@ -703,8 +712,21 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                 // we append a consonant and start the next tone change.
                 previousSource_ = std::move(previous);
             }
-            if (immediate && verifyRewrites() &&
-                (before.empty() || viet::confirmsWord(snapshot, before))) {
+            if (reportsPreviousSource && !before.empty() && !editor_.history().active() &&
+                !edit.remove && wordContext_ && previousCursor_ > snapshot.expectedCursor &&
+                wordContext_->start + utf8::length(before) == static_cast<size_t>(snapshot.expectedCursor) &&
+                wordContext_->reportedWord(snapshot.text, wordContext_->start) == previous) {
+                // A report before a shortening rewrite can have the same
+                // caret as the rewritten word plus a delimiter. Carry the
+                // known prefix through that delimiter to anchor the next word.
+                wordContext_->prefix += before + edit.insert;
+                wordContext_->start = utf8::length(wordContext_->prefix);
+                previousSource_ = std::move(previous);
+            } else if (reuseBoundary && editor_.history().active()) {
+                // Until the first letter is acknowledged, the last report
+                // can still refer to the spelling before the delimiter.
+                previousSource_ = std::move(previous);
+            } else if (verify && (before.empty() || viet::confirmsWord(snapshot, before))) {
                 rememberWordContext(snapshot, edit);
             }
             feedback_.sent(snapshot, before, edit);

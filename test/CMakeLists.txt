@@ -51,7 +51,8 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           guard-move-prefix-backspace delayed-burst delayed-shape-then-tone
                           vscode-retone vscode-default vscode-immediate vscode-other-id
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code
-                          overlapping-tones previous-spelling-caret delayed-raw-restore unconfirmed-literal
+                          overlapping-tones shortened-word-delayed-boundary guard-shortened-word-delayed-boundary
+                          shortened-word-repeated-report delayed-folded-boundary previous-spelling-caret delayed-raw-restore unconfirmed-literal
                           replaced-while-waiting replaced-after-literal
                           firefox-dbus firefox-ibus electron-password)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})

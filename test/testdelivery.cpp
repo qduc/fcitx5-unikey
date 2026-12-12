@@ -533,6 +533,63 @@ void overlappingTones(TestEditor &editor) {
     editor.expect("đã ấ â", 6);
 }
 
+enum class BoundaryReport { Fresh, Replaced, Delayed };
+
+void shortenedWordBeforeDelayedBoundary(TestEditor &editor, BoundaryReport report) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("s");
+    editor.press("f");
+    editor.report("ca", 2);
+    editor.expect("cáf", 3);
+    editor.report();
+    editor.expect("cà", 2);
+
+    // The stale three-character report shares the caret position of
+    // the corrected two-character word plus a space.
+    editor.press({"space", "a"});
+    editor.expect("cà a", 4);
+    if (report == BoundaryReport::Replaced) {
+        // A new field at the same offset must not inherit the typed a.
+        editor.setDocument("mẹ a", 4);
+    }
+    if (report != BoundaryReport::Delayed) {
+        editor.report();
+    }
+    editor.press("a");
+    if (report == BoundaryReport::Delayed) {
+        editor.report("cáf", 3);
+    }
+    editor.report();
+    editor.press("s");
+    editor.report();
+    if (report == BoundaryReport::Replaced) {
+        editor.expect("mẹ aá", 5);
+    } else {
+        editor.expect("cà ấ", 4);
+    }
+}
+
+void delayedFoldedBoundary(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press({"s", "f"});
+    editor.report("ca", 2);
+    editor.expect("cáf", 3);
+    editor.press({"space", "a", "a"});
+    editor.report();
+    editor.expect("cà â", 4);
+
+    // The acknowledged caret for cáf coincides with the start of â
+    // after the folded rewrite. It can still be a report of the source.
+    editor.press("s");
+    editor.report("cáf", 3);
+    editor.report();
+    editor.expect("cà ấ", 4);
+}
+
 void previousSpellingWithLaggingCaret(TestEditor &editor) {
     editor.setDocument("cà  cuối", 3);
     editor.report();
@@ -997,6 +1054,16 @@ constexpr std::array scenarios{
     Scenario{"delayed-shape-then-tone", delayedShapeThenTone, "Telex"},
     Scenario{"reordered-report", reorderedReport},
     Scenario{"overlapping-tones", overlappingTones, "Telex"},
+    Scenario{"shortened-word-delayed-boundary", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Fresh);
+    }, "Telex"},
+    Scenario{"guard-shortened-word-delayed-boundary", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Replaced);
+    }, "Telex"},
+    Scenario{"shortened-word-repeated-report", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Delayed);
+    }, "Telex"},
+    Scenario{"delayed-folded-boundary", delayedFoldedBoundary, "Telex"},
     Scenario{"previous-spelling-caret", previousSpellingWithLaggingCaret, "Telex"},
     Scenario{"delayed-raw-restore", delayedRawRestore},
     Scenario{"unconfirmed-literal", unconfirmedLiteral},
