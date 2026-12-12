@@ -25,6 +25,7 @@
 #include <fcitx-utils/testing.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputcontext.h>
+#include <fcitx/inputpanel.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <fcitx/instance.h>
@@ -537,9 +538,11 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             env.type("a");
 
             env.type(FcitxKey_Shift_R);
-            env.type(FcitxKey_Shift_R);
-
             env.expect("aa");
+            env.type(FcitxKey_Shift_R);
+            FCITX_ASSERT(ic->inputPanel().preedit().empty());
+            FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+
             env.expect(" ");
             env.type("space");
         }

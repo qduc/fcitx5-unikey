@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace fcitx::editing {
+namespace viet {
 
 struct ClientPolicy {
     bool preeditOnly = false;
@@ -26,8 +26,8 @@ ClientPolicy policyFor(std::string_view program);
 // The text is borrowed only for the duration of each call.
 struct Snapshot {
     std::string_view text;
-    size_t cursor;
-    size_t anchor;
+    std::size_t cursor;
+    std::size_t anchor;
     int expectedCursor;
     bool valid;
     bool selected;
@@ -45,11 +45,11 @@ enum class Action { Commit, DismissCompletion, Decline };
 
 struct Edit {
     Action action;
-    size_t remove;
+    std::size_t remove;
     std::string insert;
 };
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &snapshot,
               const std::string &before, const std::string &after);
 
-} // namespace fcitx::editing
+} // namespace viet

@@ -5,146 +5,21 @@
  *
  */
 #include "unikey-state.h"
-#include "composition.h"
 #include "unikey-im.h"
-#include "charset.h"
-#include "inputproc.h"
-#include "keycons.h"
-#include "unikey-config.h"
-#include "unikeyinputcontext.h"
-#include "usrkeymap.h"
 #include "unikey-utils.h"
-#include "unikey-constants.h"
 #include "unikey-log.h"
-#include "vnconv.h"
-#include "vnlexi.h"
-#include <cassert>
-#include <algorithm>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
 #include <fcitx-utils/capabilityflags.h>
-#include <fcitx-utils/charutils.h>
-#include <fcitx-utils/i18n.h>
 #include <fcitx-utils/key.h>
-#include <fcitx-utils/keysym.h>
-#include <fcitx-utils/log.h>
-#include <fcitx-utils/macros.h>
-#include <fcitx-utils/misc.h>
 #include <fcitx-utils/textformatflags.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/text.h>
 
-#include <iostream>
-#include <limits>
 namespace fcitx {
 
-namespace {
-
-unsigned int literalForKey(KeySym sym) {
-    return sym == FcitxKey_Shift_L || sym == FcitxKey_Shift_R ||
-                   sym == FcitxKey_None
-               ? 0
-               : static_cast<unsigned int>(sym);
-}
-
-std::string removeLastUtf8Char(const std::string &text, size_t charLen) {
-    if (charLen <= 1) {
-        return {};
-    }
-
-    auto byteLen = utf8::ncharByteLength(text.begin(), charLen - 1);
-    return text.substr(0, byteLen);
-}
-
-size_t commonUtf8PrefixChars(const std::string &a, const std::string &b) {
-    auto ia = a.begin();
-    auto ib = b.begin();
-    const auto ea = a.end();
-    const auto eb = b.end();
-    size_t count = 0;
-
-    while (ia != ea && ib != eb) {
-        uint32_t ca = 0;
-        uint32_t cb = 0;
-        auto na = utf8::getNextChar(ia, ea, &ca);
-        auto nb = utf8::getNextChar(ib, eb, &cb);
-        if (ca == utf8::INVALID_CHAR || ca == utf8::NOT_ENOUGH_SPACE ||
-            cb == utf8::INVALID_CHAR || cb == utf8::NOT_ENOUGH_SPACE ||
-            ca != cb) {
-            break;
-        }
-        ia = na;
-        ib = nb;
-        count++;
-    }
-
-    return count;
-}
-
-template <typename Simulate>
-int findStrokeForVisibleBackspace(size_t strokeCount,
-                                  const std::string &currentText,
-                                  Simulate simulate) {
-    const size_t currentLen = utf8::lengthValidated(currentText);
-    if (currentLen == utf8::INVALID_LENGTH || currentLen == 0 ||
-        strokeCount == 0) {
-        return -1;
-    }
-
-    const std::string target = removeLastUtf8Char(currentText, currentLen);
-    const size_t targetLen = currentLen - 1;
-
-    for (int remIdx = static_cast<int>(strokeCount) - 1; remIdx >= 0;
-         remIdx--) {
-        if (simulate(remIdx) == target) {
-            return remIdx;
-        }
-    }
-
-    int bestIdx = -1;
-    size_t bestDistance = std::numeric_limits<size_t>::max();
-    size_t bestPrefix = 0;
-    for (int remIdx = static_cast<int>(strokeCount) - 1; remIdx >= 0;
-         remIdx--) {
-        const std::string candidate = simulate(remIdx);
-        const size_t candidateLen = utf8::lengthValidated(candidate);
-        if (candidateLen == utf8::INVALID_LENGTH ||
-            candidateLen >= currentLen) {
-            continue;
-        }
-
-        const size_t distance = candidateLen > targetLen
-                                    ? candidateLen - targetLen
-                                    : targetLen - candidateLen;
-        const size_t prefix = commonUtf8PrefixChars(candidate, target);
-        // BackSpace at the end of the word must preserve the visible prefix
-        // before the deleted character. If no exact stroke removal exists,
-        // do not choose a same-length candidate that rewrites any part of that
-        // prefix (e.g. VNI "ca12" -> "cà": removing 'c' yields "à"; after
-        // another BackSpace, "chi2" -> "chì": removing 'h' yields "cì").
-        // Let the caller fall back to popping strokes until the visible length
-        // shrinks instead.
-        if (targetLen > 0 && (prefix == 0 || candidateLen >= targetLen)) {
-            continue;
-        }
-        if (bestIdx < 0 || distance < bestDistance ||
-            (distance == bestDistance && prefix > bestPrefix)) {
-            bestIdx = remIdx;
-            bestDistance = distance;
-            bestPrefix = prefix;
-        }
-    }
-
-    return bestIdx;
-}
-
-} // namespace
-
 UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
-    : engine_(engine), uic_(engine->im()), ic_(ic) {}
+    : engine_(engine), composer_(engine->im()), editor_(composer_), ic_(ic) {}
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     if (keyEvent.isRelease()) {
@@ -158,100 +33,49 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
         return;
     }
 
-
-    // Snapshot whether immediate-commit is allowed for this keystroke BEFORE
-    // any surrounding-text rebuild attempts. rebuildPreedit() may mark
-    // surrounding text as unreliable, but we still want the current keystroke
-    // (that triggered the threshold) to behave consistently.
     surroundingRefresh_.reset();
-    bool allowImmediateCommitForThisKey = immediateCommitMode();
-
-    // Special-case: when surrounding text has been marked unreliable, we
-    // generally fall back to preedit for safety. However, for VNI tone/shape
-    // keys (digits) we can still safely rewrite using our internal
-    // session_.fallback() history, without relying on the application's
-    // surrounding snapshot.
-    if (!allowImmediateCommitForThisKey && surroundingTextUnreliable_ &&
-        !clientPolicy().preeditOnly &&
-        *this->engine_->config().immediateCommit &&
-        (*this->engine_->config().im == UkVni) &&
-        !session_.fallback().empty()) {
-        const auto sym = keyEvent.rawKey().sym();
-        const bool isDigit =
-            (sym >= FcitxKey_0 && sym <= FcitxKey_9) ||
-            (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9);
-        if (isDigit) {
-            allowImmediateCommitForThisKey = true;
-        }
-    }
+    const auto &config = engine_->config();
+    composer_.configure(*config.oc == UkConv::XUTF8,
+                        (*config.im == UkTelex || *config.im == UkSimpleTelex2) &&
+                        !*config.process_w_at_begin);
+    const bool immediate = immediateCommitMode();
 
     // Space is treated as a literal space: it should commit the current
     // composition and insert a blank, never pull the previous word back from
     // surrounding text to re-run Vietnamese conversion. Skip the rebuild for
     // space so it never re-feeds the prior word into the Unikey engine.
-    //
-    // In immediate-commit mode we never rebuild from surrounding text at all
-    // (no prefix bootstrap, no cursor recovery, no prefix reconstruction):
-    // the current word is owned entirely by internal keystroke history. Only
-    // non-immediate modes consult the application snapshot via rebuildPreedit().
-    if (!immediateCommitMode() && keyEvent.key().isSimple() &&
+    if (!immediate && keyEvent.key().isSimple() &&
         keyEvent.rawKey().sym() != FcitxKey_space) {
         rebuildPreedit(keyEvent.rawKey().sym());
     }
-    preedit(keyEvent, allowImmediateCommitForThisKey);
-
-    // check last keyevent with shift
-    if (keyEvent.rawKey().sym() >= FcitxKey_space &&
-        keyEvent.rawKey().sym() <= FcitxKey_asciitilde) {
-        lastKeyWithShift_ =
-            keyEvent.rawKey().states().test(KeyState::Shift);
-    } else {
-        lastKeyWithShift_ = false;
-    } // end check last keyevent with shift
+    preedit(keyEvent, immediate);
 }
 
-editing::ClientPolicy UnikeyState::clientPolicy() const {
-    return editing::policyFor(ic_->program());
+viet::ClientPolicy UnikeyState::clientPolicy() const {
+    return viet::policyFor(ic_->program());
 }
 
 bool UnikeyState::immediateCommitMode() const {
-    if (!*this->engine_->config().immediateCommit) {
-        return false;
-    }
-
-    // ImmediateCommit owns the current word internally and does not depend on
-    // app-reported surrounding text. It only needs UTF-8 output so internal
-    // character-count based rewrites are well defined.
-    if (*this->engine_->config().oc != UkConv::XUTF8) {
-        return false;
-    }
-
-    if (!ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) ||
-        clientPolicy().preeditOnly) {
-        return false;
-    }
-
-    return true;
+    return viet::Context{clientPolicy(), editSnapshot(),
+                         *engine_->config().immediateCommit &&
+                         *engine_->config().oc == UkConv::XUTF8}.immediate();
 }
 
 void UnikeyState::reset() {
-    FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << preeditStr_ << "\"";
-    uic_.resetBuf();
-    preeditStr_.clear();
-    keyStrokes_.clear();
+    FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << editor_.preedit() << "\"";
+    editor_.resetComposition();
     rawAsciiRebuiltFromSurrounding_ = false;
-    restoreRawOnNextCommit_ = false;
     updatePreedit();
     lastShiftPressed_ = FcitxKey_None;
 
     // Do not clear surroundingTextUnreliable_ here: reset() may be triggered by
     // applications frequently (e.g., on every key). Keeping it here would cause
     // constant flapping. We reset it in clearImmediateCommitHistory() instead,
-    // which is only called on InputContextReset (focus change).
+    // when the context resets, loses focus or switches input methods.
 }
 
 void UnikeyState::clearImmediateCommitHistory() {
-    session_ = {};
+    editor_.clearHistory();
     lastSurroundingRebuildWasStale_ = false;
 
     // On focus change, give the new context a fresh chance. The new
@@ -265,32 +89,6 @@ void UnikeyState::clearImmediateCommitHistory() {
     // Context changed (focus/reset): our cursor belief is no longer valid.
     // Re-anchor from the next surrounding-text reading.
     expectedCursor_ = -1;
-}
-
-bool UnikeyState::restorePreeditToRawKeystrokesIfAvailable() {
-    FCITX_UNIKEY_DEBUG() << "[restorePreeditToRaw] restoreKeyStrokes, preedit=\"" << preeditStr_ << "\"";
-    uic_.restoreKeyStrokes();
-    if (uic_.bufChars() <= 0) {
-        FCITX_UNIKEY_DEBUG() << "[restorePreeditToRaw] no output from restoreKeyStrokes";
-        return false;
-    }
-
-    preeditStr_.clear();
-    syncState(FcitxKey_None);
-    FCITX_UNIKEY_DEBUG() << "[restorePreeditToRaw] restored preedit=\"" << preeditStr_ << "\"";
-    return true;
-}
-
-bool UnikeyState::restorePreeditToRawAvailableHistory() {
-    if (!keyStrokes_.empty()) {
-        return restorePreeditToRawKeystrokesIfAvailable();
-    }
-
-    if (!session_.restore(replayComposition())) {
-        return false;
-    }
-
-    return restorePreeditToRawKeystrokesIfAvailable();
 }
 
 bool UnikeyState::hasActiveSelection(const SurroundingText &st) {
@@ -307,29 +105,6 @@ bool UnikeyState::canRewriteImmediateCommit() const {
            !clientPolicy().preeditOnly && !hasActiveSelection();
 }
 
-editing::EditSession::Replay UnikeyState::replayComposition() {
-    return [this](const editing::EditSession::Strokes &strokes) -> std::string_view {
-        uic_.resetBuf();
-        preeditStr_.clear();
-        keyStrokes_.clear();
-        for (const auto &stroke : strokes) {
-            if (stroke.rebuilt) {
-                uic_.rebuildChar(static_cast<VnLexiName>(*stroke.rebuilt));
-                syncState();
-                continue;
-            }
-            if (stroke.passThrough) {
-                uic_.putChar(stroke.sym);
-            } else {
-                uic_.filter(stroke.sym);
-            }
-            keyStrokes_.push_back(stroke.sym);
-            syncState(stroke.sym);
-        }
-        return preeditStr_;
-    };
-}
-
 // Firefox on Wayland can report the state preceding an IME edit until the
 // next commit. Request the current caret with an empty commit after a pause.
 // Cancel on the next key or focus change to avoid racing a burst of edits.
@@ -343,7 +118,7 @@ void UnikeyState::scheduleSurroundingRefresh() {
     surroundingRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
         [this](EventSourceTime *, uint64_t) {
-            if (ic_->hasFocus() && session_.active() &&
+            if (ic_->hasFocus() && editor_.history().active() &&
                 canRewriteImmediateCommit()) {
                 ic_->commitString("");
             }
@@ -387,23 +162,33 @@ void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
     }
 }
 
-void UnikeyState::commitImmediateDiff(const std::string &oldWord,
-                                      const std::string &newWord,
-                                      KeySym fallbackSym) {
+bool UnikeyState::dispatch(viet::Event event, bool immediate) {
     const auto snapshot = editSnapshot();
-    const auto edit = editing::planEdit(clientPolicy(), snapshot, oldWord, newWord);
-    FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
-                         << " cursor=" << snapshot.cursor
-                         << " expected=" << snapshot.expectedCursor
-                         << " before=" << oldWord << " after=" << newWord
-                         << " remove=" << edit.remove << " insert=" << edit.insert;
-    if (edit.action == editing::Action::Decline) {
-        FCITX_UNIKEY_DEBUG() << "[commitImmediateDiff] declined rewrite sym="
-                             << fallbackSym;
+    const auto before = editor_.history().word();
+    const auto result = editor_.handle(event, {clientPolicy(), snapshot, immediate});
+    for (const auto &edit : result.edits) {
+        FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
+                             << " cursor=" << snapshot.cursor
+                             << " expected=" << snapshot.expectedCursor
+                             << " before=" << before << " after=" << editor_.history().word()
+                             << " remove=" << edit.remove << " insert=" << edit.insert;
+        execute(edit, snapshot.cursor);
+    }
+    if (result.refreshPreedit) {
+        if (!editor_.composing()) {
+            rawAsciiRebuiltFromSurrounding_ = false;
+        }
+        updatePreedit();
+    }
+    return result.consumed;
+}
+
+void UnikeyState::execute(const viet::Edit &edit, size_t cursor) {
+    if (edit.action == viet::Action::Decline) {
         return;
     }
-    if (edit.action == editing::Action::DismissCompletion) {
-        expectedCursor_ = static_cast<int>(snapshot.cursor - edit.remove);
+    if (edit.action == viet::Action::DismissCompletion) {
+        expectedCursor_ = static_cast<int>(cursor - edit.remove);
         // First dismiss the completion, then erase the changed suffix.
         for (size_t i = 0; i <= edit.remove; ++i) {
             ic_->forwardKey(Key(FcitxKey_BackSpace));
@@ -425,7 +210,7 @@ void UnikeyState::commitImmediateDiff(const std::string &oldWord,
 // active immediate session and the engine is at a word beginning: the word now
 // lives only in the application's surrounding text. Rebuild it into a fresh
 // immediate session (without deleting it yet) so the modifier key transforms it;
-// the normal commitImmediateDiff() path then deletes and rewrites it in place.
+// the normal edit planner path then deletes and rewrites it in place.
 //
 // Scoped deliberately to VNI digit modifiers: a digit at a word boundary is only
 // meaningful as a tone/shape key applied to the preceding Vietnamese word, so
@@ -441,7 +226,7 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
     if (!isDigit) {
         return false;
     }
-    if (session_.active() || !uic_.isAtWordBeginning()) {
+    if (editor_.history().active() || !composer_.atBeginning()) {
         return false;
     }
     if (clientPolicy().preeditOnly ||
@@ -457,16 +242,16 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
         return false;
     }
 
-    // Establish the immediate session so commitImmediateDiff() treats the
+    // Establish the immediate session so edit planner treats the
     // rebuilt word as the existing text to rewrite.
-    session_.update(preeditStr_, keyStrokes_);
+    editor_.adoptWord();
     FCITX_UNIKEY_DEBUG()
-        << "[reedit] Rebuilt preceding word \"" << preeditStr_ << "\" ("
+        << "[reedit] Rebuilt preceding word \"" << editor_.preedit() << "\" ("
         << wordLen << " chars) from surrounding for VNI modifier " << sym;
     return true;
 }
 
-editing::Snapshot UnikeyState::editSnapshot() const {
+viet::Snapshot UnikeyState::editSnapshot() const {
     const auto &st = ic_->surroundingText();
     const auto flags = ic_->capabilityFlags();
     return {
@@ -477,15 +262,15 @@ editing::Snapshot UnikeyState::editSnapshot() const {
 
 void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
-    const auto change = editing::classifyCursor(
+    const auto change = viet::classifyCursor(
         snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
-        session_.active(), session_.word(), preeditStr_);
-    if (change == editing::CursorChange::Ignore) {
+        editor_.history().active(), editor_.history().word(), editor_.preedit());
+    if (change == viet::CursorChange::Ignore) {
         return;
     }
-    if (change == editing::CursorChange::Moved &&
-        (!keyStrokes_.empty() || !preeditStr_.empty() ||
-         !session_.fallback().empty() || session_.active())) {
+    if (change == viet::CursorChange::Moved &&
+        (editor_.composing() ||
+         !editor_.history().fallback().empty() || editor_.history().active())) {
         clearImmediateCommitHistory();
         reset();
     }
@@ -523,7 +308,12 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         sym = static_cast<KeySym>(FcitxKey_0 + (sym - FcitxKey_KP_0));
     }
 
-    observeCursor();
+    // Ordinary preedit is owned by the input context until commit or reset.
+    // A delayed cursor update for the last commit can arrive mid-composition.
+    if (allowImmediateCommitForThisKey ||
+        (*engine_->config().modifySurroundingText && !clientPolicy().preeditOnly)) {
+        observeCursor();
+    }
 
     // We try to detect Press and release of two different shift.
     // The sequence we want to detect is:
@@ -531,7 +321,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         keyEvent.rawKey().check(FcitxKey_Shift_R)) {
         // If we don't have any buffered keystrokes, there is nothing meaningful
         // to restore. Avoid arming the Shift+Shift sequence in that case.
-        if (keyStrokes_.empty() && !session_.active()) {
+        if (!editor_.composing() && !editor_.history().active()) {
             lastShiftPressed_ = FcitxKey_None;
             return;
         }
@@ -539,13 +329,8 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             lastShiftPressed_ = keyEvent.rawKey().sym();
         } else {
             // A second shift press (same or different) triggers restore.
-            FCITX_UNIKEY_DEBUG() << "[keyEvent] Shift+Shift restoreKeyStrokes, preedit=\"" << preeditStr_ << "\"";
-            if (restorePreeditToRawAvailableHistory()) {
-                updatePreedit();
-                if (immediateCommitMode()) {
-                    restoreRawOnNextCommit_ = true;
-                }
-            }
+            FCITX_UNIKEY_DEBUG() << "[keyEvent] Shift+Shift restoreKeyStrokes, preedit=\"" << editor_.preedit() << "\"";
+            dispatch({viet::EventType::Restore}, allowImmediateCommitForThisKey);
             lastShiftPressed_ = FcitxKey_None;
             keyEvent.filterAndAccept();
             return;
@@ -574,134 +359,11 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         return;
     }
     if (sym == FcitxKey_BackSpace) {
-        FCITX_UNIKEY_DEBUG() << "[preedit] BackSpace pressed";
-        if (immediateCommitMode()) {
-            FCITX_UNIKEY_DEBUG() << "[preedit] BackSpace in immediate commit mode";
-            if (!canRewriteImmediateCommit()) {
-                expectedCursor_ = -1;
-                session_.clearWord();
-                reset();
-                return;
-            }
-            if (!session_.active()) {
-                expectedCursor_ = -1;
-                reset();
-                return;
-            }
-
-            const std::string oldWord = session_.word();
-            session_.restore(replayComposition());
-            auto currentLen = utf8::lengthValidated(preeditStr_);
-            if (currentLen == utf8::INVALID_LENGTH) {
-                currentLen = 0;
-            }
-
-            FCITX_UNIKEY_DEBUG()
-                << "[backspace] immediate-commit visible-state, currentLen="
-                << currentLen << " strokes="
-                << session_.strokeCount()
-                << " snapshots=" << session_.snapshotCount();
-
-            const std::string target =
-                currentLen == 0 ? std::string()
-                                : removeLastUtf8Char(preeditStr_, currentLen);
-            const bool restoredVisibleState =
-                session_.restorePrefix(target, replayComposition());
-            if (!restoredVisibleState) {
-                FCITX_UNIKEY_DEBUG()
-                    << "[backspace] no known immediate state for target \""
-                    << target << "\"; rewriting visible text and clearing session";
-                preeditStr_ = target;
-                commitImmediateDiff(oldWord, preeditStr_);
-                session_.clearWord();
-                reset();
-                keyEvent.filterAndAccept();
-                return;
-            }
-
-            FCITX_UNIKEY_DEBUG()
-                << "[backspace] immediate-commit restored visible state \""
-                << preeditStr_ << "\" strokes="
-                << session_.strokeCount();
-
-            commitImmediateDiff(oldWord, preeditStr_);
-            session_.update(preeditStr_, keyStrokes_);
-
-            reset();
+        if (dispatch({viet::EventType::Backspace}, allowImmediateCommitForThisKey)) {
             keyEvent.filterAndAccept();
-            return;
+        } else if (allowImmediateCommitForThisKey) {
+            expectedCursor_ = -1;
         }
-
-        if (keyStrokes_.empty()) {
-            commit();
-            return;
-        }
-
-        auto currentLen = utf8::lengthValidated(preeditStr_);
-        if (currentLen == utf8::INVALID_LENGTH) {
-            currentLen = 0;
-        }
-
-        FCITX_UNIKEY_DEBUG() << "[backspace] preedit simulation, currentLen=" << currentLen
-                             << " strokes=" << keyStrokes_.size();
-
-        // Simulate replaying keyStrokes_, skipping element at skipIdx (-1 = skip none).
-        // Used both for the single-removal search and the fallback pop loop.
-        auto simulatePreeditStrokes = [&](int skipIdx) -> std::string {
-            uic_.resetBuf();
-            std::string result;
-            for (int j = 0; j < (int)keyStrokes_.size(); j++) {
-                if (j == skipIdx) continue;
-                auto s = keyStrokes_[j];
-                uic_.filter(s);
-                applyComposition(result, uic_, *engine_->config().oc == UkConv::XUTF8,
-                                 literalForKey(s));
-            }
-            return result;
-        };
-
-        // Prefer deleting the stroke that produces the visible text with its
-        // last character removed. This handles cases where a tone modifier sits
-        // after the final consonant (e.g. VNI "cán" = [c,a,n,1]: removing 'n'
-        // while keeping '1' yields "cá" instead of "ca").
-        bool removedForTarget = false;
-        int remIdx = findStrokeForVisibleBackspace(keyStrokes_.size(),
-                                                   preeditStr_,
-                                                   simulatePreeditStrokes);
-        if (remIdx >= 0) {
-            keyStrokes_.erase(keyStrokes_.begin() + remIdx);
-            removedForTarget = true;
-        }
-
-        if (!removedForTarget) {
-            // Fallback: pop from back until the character count decreases.
-            // Handles multi-key single-character sequences (e.g. Telex "aas" → "ấ")
-            // where no single removal produces the target.
-            do {
-                keyStrokes_.pop_back();
-                if (currentLen == 0) break;
-                auto newLen = utf8::lengthValidated(simulatePreeditStrokes(-1));
-                if (newLen == utf8::INVALID_LENGTH) newLen = 0;
-                if (newLen < currentLen) break;
-            } while (!keyStrokes_.empty());
-        }
-
-        FCITX_UNIKEY_DEBUG() << "[backspace] preedit rebuild, remaining strokes=" << keyStrokes_.size();
-        uic_.resetBuf();
-        preeditStr_.clear();
-        for (auto s : keyStrokes_) {
-            uic_.filter(s);
-            syncState(s);
-        }
-
-        if (preeditStr_.empty()) {
-            commit();
-            keyEvent.filterAndAccept();
-            return;
-        }
-
-        updatePreedit();
-        keyEvent.filterAndAccept();
         return;
     }
     if (sym >= FcitxKey_KP_Multiply && sym <= FcitxKey_KP_9) {
@@ -709,168 +371,36 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         return;
     }
     if (sym >= FcitxKey_space && sym <= FcitxKey_asciitilde) {
-        // capture ascii printable char
-        FCITX_UNIKEY_DEBUG() << "[keyEvent] setCapsState shift=" << state.test(KeyState::Shift)
-                             << " capsLock=" << state.test(KeyState::CapsLock);
-        uic_.setCapsState(state.test(KeyState::Shift),
-                          state.test(KeyState::CapsLock));
-
-        // Re-edit support: a VNI modifier digit arriving at a word boundary with
-        // no active session means the user navigated back to a committed word.
-        // Rebuild that word from surrounding text so the modifier applies to it.
+        composer_.setCapsState(state.test(KeyState::Shift), state.test(KeyState::CapsLock));
         tryReeditImmediateFromSurrounding(sym);
-
-        const bool immediateCommit = allowImmediateCommitForThisKey;
-        const std::string oldImmediateWord = session_.word();
-        if (immediateCommit) {
-            session_.restore(replayComposition());
-        }
-
-        if (rawAsciiRebuiltFromSurrounding_ && sym != FcitxKey_space) {
-            // Any non-space printable key edits the word, so drop the deferred
-            // raw-commit preference and continue normal converted composition.
-            rawAsciiRebuiltFromSurrounding_ = false;
-        }
-        if (restoreRawOnNextCommit_ && sym != FcitxKey_space) {
-            restoreRawOnNextCommit_ = false;
-        }
-
-        // process sym
-
-        // process sym
-
-        // auto commit block removed to fix https://github.com/fcitx/fcitx5-unikey/issues/chep1
-        // (prevents premature commit of initial consonants which breaks tone placement)
-
-
-        if ((*this->engine_->config().im == UkTelex ||
-             *this->engine_->config().im == UkSimpleTelex2) &&
-            !*this->engine_->config().process_w_at_begin &&
-            uic_.isAtWordBeginning() &&
-            (sym == FcitxKey_w || sym == FcitxKey_W)) {
-            if (immediateCommit) {
-                FCITX_UNIKEY_DEBUG() << "[preedit] W at word beginning in immediate commit mode";
-                uic_.putChar(sym);
-                keyStrokes_.push_back(sym);
-                syncState(sym);
-                commitImmediateDiff(oldImmediateWord, preeditStr_, sym);
-                session_.update(preeditStr_, keyStrokes_,
-                    static_cast<int>(keyStrokes_.size()) - 1);
-                reset();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            FCITX_UNIKEY_DEBUG() << "[preedit] W at word beginning (normal mode)";
-            uic_.putChar(sym);
-
-            // Even when we are not "processing" W at the beginning of a word,
-            // we should still keep it inside the IM's composition (preedit)
-            // instead of letting it pass through to the application.
-            // Mixing pass-through keys with preedit-managed keys would cause
-            // inconsistent commits and breaks our tests' model.
-            keyStrokes_.push_back(sym);
-            syncState(sym);
-            updatePreedit();
+        const bool rawSpace = state.test(KeyState::Shift) || rawAsciiRebuiltFromSurrounding_;
+        rawAsciiRebuiltFromSurrounding_ = false;
+        if (dispatch({viet::EventType::Text, static_cast<viet::Key>(sym), rawSpace},
+                     allowImmediateCommitForThisKey)) {
             keyEvent.filterAndAccept();
-            return;
         }
-
-        autoCommit_ = false;
-
-        // Ordinary preedit space must reach UniKey for spell checking,
-        // non-Vietnamese restoration and macros. Immediate text is already
-        // committed. Explicit raw restoration also owns its word boundary.
-        const bool restoreRaw = state.test(KeyState::Shift) ||
-                                rawAsciiRebuiltFromSurrounding_ ||
-                                restoreRawOnNextCommit_;
-        if (sym == FcitxKey_space && (immediateCommit || restoreRaw)) {
-            if (restoreRaw) {
-                restorePreeditToRawKeystrokesIfAvailable();
-            }
-            rawAsciiRebuiltFromSurrounding_ = false;
-            restoreRawOnNextCommit_ = false;
-            if (immediateCommit) {
-                if (restoreRaw) {
-                    commitImmediateDiff(oldImmediateWord, preeditStr_);
-                }
-                commitStringTracked(" ");
-                session_.clearWord();
-                reset();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            preeditStr_.append(" ");
-            commit();
-            keyEvent.filterAndAccept();
-            return;
-        }
-
-        // shift + shift event (two different shift keys, no space)
-        FCITX_UNIKEY_DEBUG() << "[keyEvent] filter sym=" << sym << " preedit=\"" << preeditStr_ << "\"";
-        uic_.filter(sym);
-        keyStrokes_.push_back(sym);
-        // end process sym
-
-        syncState(sym);
-        FCITX_UNIKEY_DEBUG() << "[keyEvent] after filter: backs=" << uic_.backspaces()
-                             << " bufChars=" << uic_.bufChars() << " preedit=\"" << preeditStr_ << "\"";
-
-        if (immediateCommit) {
-            FCITX_UNIKEY_DEBUG() << "[preedit] ImmediateCommit: applying \"" << preeditStr_ << "\"";
-            commitImmediateDiff(oldImmediateWord, preeditStr_, sym);
-            session_.update(preeditStr_, keyStrokes_);
-            reset();
-            keyEvent.filterAndAccept();
-            return;
-        }
-
-        // commit string: if need
-        if (!preeditStr_.empty()) {
-            if (preeditStr_.back() == sym && isWordBreakSym(sym)) {
-                FCITX_UNIKEY_DEBUG() << "[preedit] Word break symbol detected, committing \"" << preeditStr_ << "\"";
-                commit();
-                keyEvent.filterAndAccept();
-                return;
-            }
-        }
-        // end commit string
-
-        updatePreedit();
-        keyEvent.filterAndAccept();
         return;
-    } // end capture printable char
+    }
 
     // non process key
     handleIgnoredKey();
 }
 
 void UnikeyState::handleIgnoredKey() {
-    FCITX_UNIKEY_DEBUG() << "[handleIgnoredKey] filter(0), flushing preedit=\"" << preeditStr_ << "\"";
-    uic_.filter(0);
-    syncState();
-
-    // The application may move the caret or change the document.
-    session_ = {};
+    dispatch({viet::EventType::Flush}, immediateCommitMode());
     lastSurroundingRebuildWasStale_ = false;
-
-    commit();
     expectedCursor_ = -1;
 }
 
 void UnikeyState::commit() {
     if (clientPolicy().delayedSurrounding && immediateCommitMode()) {
-        session_.remember(preeditStr_, isWordBreakSym);
+        editor_.remember(isWordBreakSym);
     }
 
-    if (!preeditStr_.empty()) {
-        commitStringTracked(preeditStr_);
+    if (!editor_.preedit().empty()) {
+        commitStringTracked(editor_.preedit());
     }
     reset();
-}
-
-void UnikeyState::syncState(KeySym sym) {
-    applyComposition(preeditStr_, uic_, *engine_->config().oc == UkConv::XUTF8,
-                     literalForKey(sym));
 }
 
 void UnikeyState::updatePreedit() {
@@ -878,11 +408,11 @@ void UnikeyState::updatePreedit() {
 
     inputPanel.reset();
 
-    if (!preeditStr_.empty()) {
+    if (!editor_.preedit().empty()) {
         const auto useClientPreedit =
             ic_->capabilityFlags().test(CapabilityFlag::Preedit);
         TextFormatFlags formatFlags = TextFormatFlag::NoFlag;
-        size_t cursor = preeditStr_.size();
+        size_t cursor = editor_.preedit().size();
         if (useClientPreedit) {
             switch (*engine_->config().preeditStyle) {
             case EmbeddedPreeditStyle::None:
@@ -897,7 +427,7 @@ void UnikeyState::updatePreedit() {
                 break;
             }
         }
-        Text preedit(preeditStr_, formatFlags);
+        Text preedit(editor_.preedit(), formatFlags);
         preedit.setCursor(cursor);
         if (useClientPreedit) {
             inputPanel.setClientPreedit(preedit);

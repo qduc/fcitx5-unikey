@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "edit-plan.h"
 #include "edit-session.h"
-#include <fcitx-utils/utf8.h>
+#include "utf8.h"
 #include <cstdlib>
 #include <iostream>
 
-using namespace fcitx::editing;
+using namespace viet;
 
 namespace {
 
@@ -16,7 +16,7 @@ void check(bool ok, const char *description) {
     }
 }
 
-void expect(Edit edit, Action action, size_t remove, std::string_view insert,
+void expect(Edit edit, Action action, std::size_t remove, std::string_view insert,
             const char *description) {
     check(edit.action == action && edit.remove == remove && edit.insert == insert,
           description);
@@ -24,8 +24,8 @@ void expect(Edit edit, Action action, size_t remove, std::string_view insert,
 
 void testSession() {
     EditSession session;
-    session.update("w", {FcitxKey_w}, 0);
-    session.update("wa", {FcitxKey_w, FcitxKey_a});
+    session.update("w", {'w'}, 0);
+    session.update("wa", {'w', 'a'});
     check(session.restorePrefix("w", [](const auto &keys) {
         check(keys.size() == 1 && keys.front().passThrough, "literal W survives replay");
         return "w";
@@ -33,11 +33,11 @@ void testSession() {
     check(session.snapshotCount() == 1, "discard undone history");
 
     session.clearWord();
-    session.seed({{FcitxKey_m}, {FcitxKey_None, false, 42}}, 1);
-    session.update("mà", {FcitxKey_m, FcitxKey_2});
+    session.seed({{'m'}, {0, false, 42}}, 1);
+    session.update("mà", {'m', '2'});
     check(session.restore([](const auto &keys) {
         check(keys.size() == 3 && keys[1].rebuilt == 42 &&
-                  keys[2].sym == FcitxKey_2, "append after rebuilt vowel");
+                  keys[2].sym == '2', "append after rebuilt vowel");
         return "mà";
     }), "replay seeded word");
     check(!session.restorePrefix("m", [](const auto &) { return "a"; }),
@@ -54,12 +54,46 @@ void testSession() {
     check(session.fallback().empty(), "reject multiword recovery");
 }
 
+void testUtf8() {
+    const std::string unicode = "aàế🙂";
+    check(utf8::lengthValidated(unicode) == 4,
+          "count one through four byte code points");
+    check(utf8::byteOffset(unicode, 0) == 0 &&
+              utf8::byteOffset(unicode, 2) == 3 &&
+              utf8::byteOffset(unicode, 3) == 6 &&
+              utf8::byteOffset(unicode, 4) == unicode.size(),
+          "translate character indices into byte offsets");
+    check(utf8::lengthValidated("\xf4\x8f\xbf\xbf") == 1,
+          "accept the highest Unicode scalar value");
+
+    const Snapshot field{"má", 2, 2, 2, true, false, true, false};
+    for (const std::string invalid : {"\x80", "\xc0\xaf", "\xe0\x9f\x80",
+                                      "\xed\xa0\x80", "\xf0\x8f\xbf\xbf",
+                                      "\xf4\x90\x80\x80", "\xf0\x9f\x99",
+                                      "\xc2" "a"}) {
+        check(utf8::lengthValidated(invalid) == utf8::INVALID_LENGTH,
+              "reject malformed UTF-8");
+        expect(planEdit({}, field, invalid, "mà"), Action::Decline, 0, "",
+               "reject deletion with a malformed source word");
+
+        EditSession session;
+        session.update("má", {'m', 'a', 's'});
+        session.update(invalid, {'m', 'a', 's'});
+        check(!session.active(), "discard malformed composition");
+        const auto space = [](unsigned char c) { return c == ' '; };
+        session.remember("má", space);
+        session.remember(invalid, space);
+        check(session.fallback().empty() && session.fallbackLength() == 0,
+              "discard malformed fallback");
+    }
+}
+
 // Separate the application's buffer, the last delivered snapshot and
 // the IME's prediction. The client may apply a delete relative to either
 // caret, even when the same report and request crossed the boundary.
 struct SimulatedClient {
     std::string actual = "chao";
-    size_t caret = 4;
+    std::size_t caret = 4;
     std::string intended = "chao";
     Snapshot reported{"cha", 3, 3, 4, true, false, true, false};
 
@@ -67,19 +101,19 @@ struct SimulatedClient {
         return classifyCursor(reported, true, true, intended, "");
     }
 
-    std::string apply(size_t deletionCursor, const std::string &after) {
+    std::string apply(std::size_t deletionCursor, const std::string &after) {
         const auto edit = planEdit(policyFor("firefox"), reported, intended, after);
         check(edit.action == Action::Commit && edit.remove <= deletionCursor &&
                   deletionCursor <= caret, "valid simulated edit");
         intended = after;
-        auto at = [this](size_t pos) {
-            return fcitx::utf8::nextNChar(actual.begin(), pos);
+        auto at = [this](std::size_t pos) {
+            return actual.begin() + utf8::byteOffset(actual, pos);
         };
         actual.erase(at(deletionCursor - edit.remove), at(deletionCursor));
         caret = deletionCursor - edit.remove;
         const auto intermediate = actual;
         actual.insert(at(caret), edit.insert.begin(), edit.insert.end());
-        caret += fcitx::utf8::lengthValidated(edit.insert);
+        caret += utf8::lengthValidated(edit.insert);
         return intermediate;
     }
 };
@@ -99,6 +133,17 @@ void testReportOrder() {
     check(shape.apply(shape.reported.cursor, "tiê") == "te" &&
               shape.actual == "têe" && shape.caret == 2,
           "stale endpoint also explains the missing i in tiếng");
+
+    // Firefox reported tiê at 3 while the DOM already held tiêng at 5.
+    // Ending the delete at 4 reproduces the stranded final g. Neither the
+    // last report nor the predicted caret tells us where GTK applied it.
+    SimulatedClient tone{"tiêng", 5, "tiêng",
+                         {"tiê", 3, 3, 5, true, false, true, false}};
+    auto currentTone = tone;
+    check(currentTone.apply(5, "tiếng") == "ti" && currentTone.actual == "tiếng",
+          "tone edit succeeds at the live caret");
+    check(tone.apply(4, "tiếng") == "tg" && tone.actual == "tếngg" &&
+              tone.caret == 4, "intermediate deletion endpoint strands the final g");
 
     SimulatedClient reordered;
     reordered.reported = {"chao", 4, 4, 4, true, false, true, false};
@@ -124,6 +169,7 @@ void testReportOrder() {
 
 int main() {
     testSession();
+    testUtf8();
     testReportOrder();
     const auto chrome = policyFor("com.google.Chrome");
     const auto firefox = policyFor("org.mozilla.firefox");

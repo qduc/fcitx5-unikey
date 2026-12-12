@@ -44,11 +44,14 @@ endif (ENABLE_QT)
 
 add_subdirectory(po)
 add_subdirectory(unikey)
+if(ENABLE_TEST)
+    enable_testing()
+endif()
+add_subdirectory(core)
 add_subdirectory(src)
 add_subdirectory(data)
 
 if (ENABLE_TEST)
-    enable_testing()
     add_subdirectory(test)
 
     if (ENABLE_COVERAGE)

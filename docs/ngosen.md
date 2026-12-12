@@ -79,3 +79,45 @@ The failed run recorded page events only. A one-character discrepancy
 also occurs in successful runs, so it cannot by itself justify suppressing
 a rewrite. Capture a failing trace and compare the deletion endpoint
 used by the client before changing forward typing or introducing a wait.
+
+### Environment comparison on Firefox 162
+
+Two private Wayland runs inside the development sandbox passed 11/23 each.
+Both failed as early as the first `ca1`. The page recorded `c` at 1 and
+`ca` at 2. Fcitx still reported a valid cursor of 0 for the tone key,
+with a predicted cursor of 2. UniKey requested removal of two characters
+and insertion of `cá`. The next page input was `cacá` at 4, with no
+intervening deletion event.
+
+The same traced command outside the sandbox passed 23/23. At the first
+tone key the reported and predicted cursors were both 2. The request
+removed one character and inserted `á`, and the page showed `ca → c → cá`.
+In the long passage the second `tie` still had cursor 31 vs predicted 32
+and the page showed `tie → ti → tiê` as intended. The runs differed in
+device access and other environment details. They do not isolate a cause.
+Keep the persistent stale cursor separate from the intermittent misplaced
+deletion described above.
+
+### Paired Wayland and editor traces
+
+With client protocol tracing, the persistent zero case repeatedly sent
+empty surrounding text after the first letters. A requested surface frame
+callback remained outstanding during typing. The comparison run outside
+the sandbox received callbacks and reported the typed text. Disabling
+Wayland vsync in the disposable Firefox profile avoided the persistent
+zero in one sandbox run. That run passed 22/23 and captured a different
+failure in the long passage.
+
+The second `tie → ti → tiê` succeeded with cursor 31 and prediction 32.
+On the next tone change Fcitx reported 32 against prediction 34. The addon
+asked to remove three characters and insert `ếng`. Firefox received
+`delete_surrounding_text(4, 0)` in UTF-8 bytes, reported text ending in
+`tiê` at byte 39, then received an empty commit and `ếng`. The page showed
+`tiêng → tg → tếngg`. Subsequent typing continued before the stranded `g`.
+
+The [simulated client](../test/testediting.cpp) reproduces this result
+by ending the three-character deletion after `n`. Ending it after `g`
+succeeds. The trace does not identify which component chose the endpoint.
+Keep this issue open. A delay or a rule based on lag alone risks losing
+correct edits. The separate ordinary preedit regression involves no
+deletion request and is covered by surrounding text case 43.

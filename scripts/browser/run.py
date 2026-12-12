@@ -31,9 +31,11 @@ def wait_for(check, timeout=10):
     return False
 
 
-def launch(name, cmd):
+def launch(name, cmd, env=None):
     with (logs / (name + ".log")).open("wb") as out:
-        return sp.Popen(cmd, stdout=out, stderr=sp.STDOUT, start_new_session=True)
+        return sp.Popen(
+            cmd, stdout=out, stderr=sp.STDOUT, start_new_session=True, env=env
+        )
 
 
 def stop(proc):
@@ -104,6 +106,9 @@ def test(browser, url, kb):
             'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("browser.startup.homepage_override.mstone","ignore");\n'
         )
         with (profile / "user.js").open("a") as prefs:
+            # Keep Firefox's text input updates running without frame callbacks.
+            if os.environ.get("FIREFOX_DISABLE_WAYLAND_VSYNC") == "1":
+                print('user_pref("widget.wayland.vsync.enabled", false);', file=prefs)
             for k, v in {
                 "network.proxy.type": 1,
                 "network.proxy.http": "127.0.0.1",
@@ -117,7 +122,10 @@ def test(browser, url, kb):
             }.items():
                 print(f'user_pref("{k}", {json.dumps(v)});', file=prefs)
         cmd = ["firefox", "--no-remote", "--profile", str(profile), url]
-    proc = launch(browser, cmd)
+    env = None
+    if os.environ.get("TRACE_WAYLAND") == "1":
+        env = {**os.environ, "WAYLAND_DEBUG": "client"}
+    proc = launch(browser, cmd, env=env)
     try:
         if not wait_for(lambda: events, 15):
             raise RuntimeError(browser + " failed to focus")

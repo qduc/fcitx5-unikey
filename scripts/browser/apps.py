@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess as sp
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from keyboard import Keyboard
@@ -146,7 +147,13 @@ def test_app(app, logs, home, kb):
             time.sleep(1)
         else:
             wait_for_editor(kb)
-            kb.press(14)  # Backspace removes the selected marker.
+            # VS Code can copy the entire line even with no selection.
+            # Verify the saved starting buffer before sending any VNI keys.
+            kb.press(KEYS["a"], ctrl=True)
+            kb.press(14)
+            kb.press(KEYS["s"], ctrl=True)
+            wait_for(lambda: result.exists() and not result.read_text().strip(),
+                     "editor to save the cleared marker")
         switch_to_unikey()
         pid = kb.owner("org.fcitx.Fcitx5")
         module = os.environ["FCITX_ADDON_DIRS"].split(":")[0] + "/libunikey.so"
@@ -160,7 +167,7 @@ def test_app(app, logs, home, kb):
             kb.press(KEYS["s"], ctrl=True)
         wait_for(
             lambda: (
-                result.exists() and result.read_text(encoding="utf-8").strip() != READY
+                result.exists() and bool(result.read_text(encoding="utf-8").strip())
             ),
             "application to record the typed text",
         )
@@ -172,17 +179,10 @@ def test_app(app, logs, home, kb):
         stop(process)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("logs", type=Path)
-    parser.add_argument("apps", nargs="*", metavar="APP", help=", ".join(APPS))
-    args = parser.parse_args()
-    if set(args.apps) - set(APPS):
-        parser.error(f"expected one or more of {', '.join(APPS)}")
-    home = Path.home()
-    os.chdir(home)
+@contextmanager
+def private_session(logs):
     kwin = launch(
-        args.logs,
+        logs,
         "kwin",
         [
             "kwin_wayland",
@@ -208,7 +208,21 @@ def main():
             return "org.kde.KWin " in names and "org.fcitx.Fcitx5 " in names
 
         wait_for(services_ready, "private KWin and Fcitx services")
-        kb = Keyboard(kwin.pid)
+        yield Keyboard(kwin.pid)
+    finally:
+        stop(kwin)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("logs", type=Path)
+    parser.add_argument("apps", nargs="*", metavar="APP", help=", ".join(APPS))
+    args = parser.parse_args()
+    if set(args.apps) - set(APPS):
+        parser.error(f"expected one or more of {', '.join(APPS)}")
+    home = Path.home()
+    os.chdir(home)
+    with private_session(args.logs) as kb:
         results = []
         for app in args.apps or APPS:
             try:
@@ -216,8 +230,6 @@ def main():
             except (OSError, RuntimeError, sp.SubprocessError) as error:
                 print(f"{app} ERROR {error}")
                 results.append(False)
-    finally:
-        stop(kwin)
     print(f"{sum(results)}/{len(results)} apps passed")
     return int(not all(results))
 

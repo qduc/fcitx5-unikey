@@ -46,6 +46,7 @@ bool shouldRunCase(const CaseSelection &sel, int id) {
     case 21:
     case 23:
     case 24:
+    case 43:
         return !skipPreeditOnlyCaseInForcedImmediateMode("testsurroundingtext", id);
     default:
         return true;
@@ -96,6 +97,8 @@ void printCases() {
     std::cout << " 39: Immediate BackSpace preserves prefix when deleting tone-composed char\n";
     std::cout << " 40: Rebuilt word survives BackSpace and retone until context reset\n";
     std::cout << " 41: Focus loss discards unconfirmed immediate word\n";
+    std::cout << " 42: Switching input methods discards immediate history\n";
+    std::cout << " 43: Late cursor reports preserve ordinary preedit\n";
 }
 
 void announceCase(int id) {
@@ -1374,6 +1377,52 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             env.setSurrounding("má", 2);
             env.expect("mà");
             env.type("2");
+        }
+
+        if (shouldRunCase(selCopy, 42)) {
+            announceCase(42);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+
+            env.resetIC();
+            env.setSurrounding("", 0);
+            env.expect("c");
+            env.type("c");
+            env.setSurrounding("c", 1);
+            env.expect("ca");
+            env.type("a");
+            env.setSurrounding("ca", 2);
+            // The field can change while UniKey is inactive without
+            // changing the Fcitx context or the caret offset.
+            env.type("Control+space");
+            env.setSurrounding("má", 2);
+            env.type("Control+space");
+            env.expect("mà");
+            env.type("2");
+        }
+
+        if (shouldRunCase(selCopy, 43)) {
+            announceCase(43);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "False");
+            cfg.setValueByPath("ModifySurroundingText", "False");
+            configureUnikey(unikey, cfg);
+
+            env.resetIC();
+            env.setSurrounding("xin ", 4);
+            env.expect("chào ");
+            env.typeChars("chao2");
+            env.type("space");
+            // Firefox can still report the previous word boundary while
+            // the first letter of the next word is already in preedit.
+            env.setSurrounding("xin ", 4);
+            env.type("t");
+            env.setSurrounding("xin chào ", 9);
+            env.typeChars("ie6ng1");
+            env.expect("tiếng ");
+            env.type("space");
         }
 
         instance->deactivate();

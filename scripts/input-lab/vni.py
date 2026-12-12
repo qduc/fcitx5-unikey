@@ -1,0 +1,188 @@
+"""Exercise the checkout's UniKey VNI engine in the private browser session."""
+
+import json
+import os
+import re
+import subprocess as sp
+import time
+from pathlib import Path
+
+from gi.repository import GLib
+
+from apps import KEYS, switch_to_unikey, wait_for
+
+CODES = {**KEYS, ",": 51, ".": 52, "Left": 105, "Right": 106, "ShiftLeft": 42, "ShiftRight": 54}
+CONTEXT = re.compile(
+    r"^[ \t]*IC \[([^\]]+)\] program:(.*?) frontend:(\S+) "
+    r"cap:(?:0x)?([a-fA-F0-9]+) focus:(?:1|true)$",
+    re.MULTILINE | re.IGNORECASE,
+)
+SURROUNDING_TEXT = 0x40
+
+
+def focused_context(kb, module):
+    debug, = kb.bus.call_sync(
+        "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1",
+        "DebugInfo", None, None, 0, 2000, None,
+    ).unpack()
+    contexts = CONTEXT.findall(debug)
+    frontend = "dbus" if module == "fcitx" else module
+    if len(contexts) != 1 or contexts[0][2] != frontend:
+        raise RuntimeError(f"Expected a single focused {frontend} context in DebugInfo: {debug}")
+    context, program, frontend, flags = contexts[0]
+    return dict(context=context, program=program, frontend=frontend,
+                flags=hex(int(flags, 16)), surrounding=bool(int(flags, 16) & SURROUNDING_TEXT))
+
+
+def run(kb, server, proc, app, module, field, out):
+    configured = os.environ["VNI_IMMEDIATE_COMMIT"] == "True"
+    failed = False
+
+    def states():
+        report = server.report
+        return report["states"] if report.get("trial") == server.trial["id"] else []
+
+    def prepare(text, *, switch=True):
+        if switch:
+            sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
+        trial_id = server.trial["id"] + 1 if server.trial else 1
+        server.trial = dict(id=trial_id, field=field, text=text)
+
+        def ready():
+            if proc.poll() is not None:
+                raise RuntimeError("editor exited")
+            history = states()
+            return (history and history[-1]["active"] and
+                    history[-1]["text"] == text and history[-1]["cursor"] == len(text))
+
+        wait_for(ready, "editor focus and initial value", 10)
+        if switch:
+            if text:
+                kb.press(CODES["Left"])
+                wait_for(lambda: states()[-1]["cursor"] == len(text) - 1,
+                         "Left key to move the caret", 3)
+                kb.press(CODES["Right"])
+                wait_for(lambda: states()[-1]["cursor"] == len(text),
+                         "Right key to restore the caret", 3)
+            switch_to_unikey()
+
+    def settle():
+        time.sleep(0.2)
+        previous = server.report
+        wait_for(lambda: server.report is not previous and states(), "editor report", 3)
+        if not states()[-1]["active"]:
+            raise RuntimeError("editor lost focus or stopped reporting")
+
+    def press(keys):
+        for key in keys:
+            if key == "SelectAll":
+                kb.press(KEYS["a"], ctrl=True)
+            else:
+                kb.press(CODES[key])
+
+    def sample(text, cursor=None):
+        settle()
+        state = states()[-1]
+        # Chromium renders ordinary spaces in contenteditable as NBSP where
+        # HTML whitespace would otherwise collapse. Keep the raw text in the report.
+        actual = state["text"]
+        if field == "contenteditable":
+            actual = actual.replace("\N{NO-BREAK SPACE}", " ")
+        if cursor is None:
+            cursor = len(text)
+        return actual == text and state["cursor"] == cursor and not state["selection"]
+
+    def write(operation, expected, result):
+        nonlocal failed
+        failed |= result["status"] in ("mismatch", "error")
+        result.update(suite="vni", app=app, module=module, field=field, operation=operation,
+                      expected=expected, configured_immediate=configured)
+        print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
+        print(app, module, field, operation, result["status"], result.get("reason", ""))
+
+    try:
+        prepare("")
+        caps = focused_context(kb, module)
+        pid = kb.owner("org.fcitx.Fcitx5")
+        addon = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
+        if str(addon) not in Path(f"/proc/{pid}/maps").read_text():
+            raise RuntimeError(f"Checkout addon not loaded: {addon}")
+    except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
+        write("setup", None, dict(status="error", reason=str(error)))
+        return True
+
+    immediate = configured and caps["surrounding"]
+
+    def trial(operation, expected, keys, *, initial="", navigation=False,
+              checkpoints=(), selected=False, replacement=None, switch_on_replacement=False):
+        state = dict(context=caps, runtime=server.report["runtime"],
+                     mode="immediate" if immediate else "preedit",
+                     keys=[key for sequence, *_ in checkpoints for key in sequence] + list(keys))
+        if selected:
+            state["keys"].insert(0, "SelectAll")
+        if navigation and not immediate:
+            write(operation, expected, dict(state, status="skipped",
+                  reason="retone after navigation requires immediate commit with surrounding text"))
+            return
+
+        history = []
+        try:
+            prepare(initial)
+            trial_caps = focused_context(kb, module)
+            state["context"] = trial_caps
+            if trial_caps["surrounding"] != caps["surrounding"]:
+                raise RuntimeError("focused surrounding-text capability changed during suite")
+            ok = True
+            for keys_before_sample, *expected_sample in checkpoints:
+                press(keys_before_sample)
+                ok = sample(*expected_sample) and ok
+            if selected:
+                press(["SelectAll"])
+                settle()
+                ok = sorted(states()[-1]["selection"]) == [0, len(initial)] and ok
+            if replacement is not None:
+                history = states()
+                prepare(replacement, switch=switch_on_replacement)
+                state["replacement_context"] = focused_context(kb, module)
+            press(keys)
+            ok = sample(expected) and ok
+            state["active_im"] = sp.check_output(["fcitx5-remote", "-n"], text=True, timeout=2).strip()
+            composing = any(event["event"] == "compositionstart" for event in states())
+            if operation == "commit-boundary" or operation.startswith("restore-"):
+                committed = any(event["event"] == "compositionend" for event in states())
+                ok = (not composing if immediate else composing and committed) and ok
+            ok = ok and state["active_im"] == "unikey"
+            state.update(status="pass" if ok else "mismatch")
+        except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
+            state.update(status="error", reason=str(error))
+        state.update(editor=states())
+        if history:
+            state["previous_editor"] = history
+        write(operation, expected, state)
+
+    trial("retone-existing-word", "mà", "2", initial="má", navigation=True)
+    if immediate:
+        trial("commit-boundary", "cá ", " ", checkpoints=(("c", "c"), ("a", "ca"), ("1", "cá")))
+    else:
+        trial("commit-boundary", "cá ", "ca1 ")
+    trial("shape-and-tone", "tiếng ", "tie6ng1 ")
+    trial("grave-tone", "chào ", "chao2 ")
+    trial("continuous-sentence", "xin chào tiếng việt. " * 3, "xin chao2 tie6ng1 vie6t5. " * 3)
+    navigation_steps = (("ca1", "cá"), (["Left"], "cá", 1), (["Right"], "cá", 2))
+    trial("retone-after-navigation", "cà", "2", navigation=True, checkpoints=navigation_steps)
+    trial("retone-existing-after-ime-switch", "mà", "2", navigation=True, replacement="má",
+          switch_on_replacement=True, checkpoints=(*navigation_steps, ("2", "cà")))
+    trial("replace-selection", "2", "2", initial="má", selected=True)
+    for name, first in (("restore-keystrokes", "ShiftLeft"), ("restore-right-shift", "ShiftRight")):
+        trial(name, "ca1 ", " ", checkpoints=(([*"ca1", first, "ShiftRight"], "ca1"),))
+    trial("restore-after-punctuation", "xin,ca1 ", " ",
+          checkpoints=(([*"xin,ca1", "ShiftRight", "ShiftRight"], "xin,ca1"),))
+    if immediate:
+        trial("restore-after-field-replacement", "mẹ", ["ShiftRight", "ShiftRight"],
+              replacement="mẹ", checkpoints=(("ca1", "cá"),))
+        trial("retone-after-field-replacement", "mà", "2", replacement="má",
+              checkpoints=(("ca1", "cá"),))
+    else:
+        trial("preedit-after-field-replacement", "máchào ", "chao2 ", replacement="má",
+              checkpoints=(("ca1", "cá"),))
+    return failed

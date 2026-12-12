@@ -23,6 +23,14 @@ By committing characters immediately to the application while still maintaining 
     - `Shift` + `Shift`: Restoration of previous keystrokes for quick editing.
     - `Shift` + `Space`: Commit current composition with a space.
 
+## Portable editing core
+
+The [C++20 editor](core/README.md) builds independently of Fcitx5 and
+UniKey. Its standalone tests use an in-memory document. The full build
+also tests the real UniKey composer with that host and the Fcitx5 addon.
+See the [input compatibility lab](scripts/input-lab/README.md) for
+isolated browser and desktop checks.
+
 ## Requirements
 
 This project requires a modern Linux environment with Fcitx 5 development headers.

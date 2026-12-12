@@ -57,3 +57,18 @@ This pins the module until you update it or run
 `scripts/install-user.sh rollback` to disable the override. Log out and back
 in after either change. Neither operation restarts the running input method
 or changes your typing preferences.
+
+## Firefox diagnostics
+
+```sh
+TRACE_EDITS=1 TRACE_WAYLAND=1 scripts/test-browser.sh firefox
+FIREFOX_DISABLE_WAYLAND_VSYNC=1 TRACE_EDITS=1 TRACE_WAYLAND=1 scripts/test-browser.sh firefox
+```
+
+Compare the addon's edit requests in `kwin.log`, browser-side Wayland
+messages in `firefox.log` and editor events in `firefox.json`. The logs
+contain typed text. Protocol tracing applies only to launched browser
+processes. The second command changes a preference in the disposable
+profile to investigate stalled frame callbacks. Keep its results separate
+from normal runs. See [the trace comparison](../../docs/ngosen.md) and
+[the input lab](../input-lab/README.md) for further tests.

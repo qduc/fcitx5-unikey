@@ -1,0 +1,250 @@
+# Input compatibility lab
+
+Run from the repository root with the same virtual KWin, libei and Python
+GI setup as [the desktop tests](../browser/README.md). The probe also needs
+a C++20 compiler, pkg-config, Fcitx5 development headers, GTK introspection
+packages and the GTK input modules under test.
+
+```sh
+scripts/test-input-lab.sh
+scripts/test-input-lab.sh --gtk 3.0 --module ibus
+```
+
+The launcher compiles a temporary Fcitx input method, creates a private home,
+D-Bus session and virtual Wayland desktop, then removes the home on exit.
+Never install the probe. It requests edits without checking client support and
+records surrounding text from the disposable entries. Use the launcher only.
+No installed Unikey build or user profile is needed.
+
+## Web editors
+
+Use a standalone Electron executable, Chromium (falls back to Google Chrome)
+and Firefox. Electron and Chromium need Xwayland and xauth for GTK3 input
+modules. A cached Electron distribution can be unpacked into a temporary
+directory and used directly. For example, from the repository root
+
+```sh
+runtime=$(mktemp -d)
+unzip -q ~/.cache/electron/electron-v39.2.4-linux-x64.zip -d "$runtime"
+export ELECTRON="$runtime/electron"
+scripts/test-input-lab.sh --app electron --module ibus --field contenteditable
+scripts/test-input-lab.sh --app electron --app chromium --app firefox --gap-ms 50
+```
+
+Each web app defaults to IBus and Wayland across input, textarea and
+contenteditable. Repeat `--module` or `--field` to narrow the matrix.
+With no app or GTK version specified, the original GTK matrix runs.
+The launcher clears the environment, so use an absolute path for ELECTRON
+if the runtime is outside /usr/bin and /bin.
+
+Electron and Chromium use Ozone X11 on a private, authenticated Xwayland
+server for GTK3 IBus or Fcitx D-Bus. The Wayland trials use Ozone Wayland
+with text-input-v3. Firefox runs on Wayland with the requested GTK module.
+This tests the observed frontend and capabilities of a disposable editor.
+It does not establish which window system Codex uses or reproduce its
+application-level editing code.
+
+[The shared page](editor.html) runs on loopback with a fresh field per
+trial. It records DOM input, key, composition, focus and selection events
+in order, with milliseconds relative to field creation. Each report also
+samples the live DOM. Cursor offsets use UTF-16 units, equal to code point
+counts for the single-operation probes. A private browser profile is shared across the
+fields for one app/module pair. After setting the text, the runner sends
+Left and Right with keyboard-us and checks that the caret moved and
+returned. Without that step Electron sometimes reported the previous
+field's text to Fcitx.
+
+## Experiment
+
+Each native case launches a new GtkEntry with the caret after `xế` and no selection.
+A virtual key triggers a fixed operation in [the probe](probe.cpp). The
+editor records its own text changes synchronously and polls for cursor and
+focus changes every 15 ms. A second key samples Fcitx's cached surrounding
+text about 300 ms later. This is a snapshot at a subsequent key, not a
+measurement of update latency. The editor gets another 150 ms to settle.
+
+| Key | Fcitx operation | Expected text |
+| --- | --- | --- |
+| a | Commit â | xếâ |
+| b | Delete one character before the caret | x |
+| c | Delete two characters before the caret | Empty |
+| d | Delete one, then commit â | xâ |
+| e | Forward Backspace press and release | x |
+| f | Forward Backspace press and release, then immediately commit â | xâ |
+| z | Sample only | Unchanged |
+
+With `--gap-ms 50` the six probes are followed by two extra trials.
+They send `b` or `e`, wait an additional 50 ms after the key injection
+returns, then send `a`. Repeat the option for more gaps. Separate key
+events also change batching. A successful split edit cannot establish
+a safe timer duration.
+
+Read `results.jsonl` in the printed output directory alongside `versions.txt`.
+Each row identifies the app, field, module, operation, keys and gap.
+The probe logs the focused program, frontend, context UUID, flags, cached
+text and caret at the first key (`before`), any separate commit (`between`)
+and the sampling key (`after`). Compare these with the independent
+`editor` history. A GTK changed signal can precede the caret update.
+A frontend mismatch, missing trigger, unfocused sample or context change
+invalidates the trial. A stale or unavailable cache is evidence and does
+not by itself invalidate the measurement.
+
+- `pass` requires correct final editor text, caret at end and no selection.
+- `mismatch` means a valid trial ended in another state.
+- `error` means the measurement was inconclusive, e.g. a missing frontend.
+  Check the per-case log, `kwin.log` and `session.log`.
+
+The command exits nonzero for mismatches or errors. This is an exploratory
+experiment, separate from the normal regression suite. A pass describes
+one trial. It does not establish safe behavior across timing conditions,
+applications or input contexts.
+
+## Initial observations, 2026-12-12
+
+Two complete runs on KWin 6.8.4 and Fcitx 5.1.25 with GTK 3.24.52 and
+4.24.2. Each cell counts successful trials out of two. All six contexts
+advertised surrounding text. The commit and both deletion probes passed
+in all contexts.
+
+| GtkEntry | Observed frontend | Delete + commit | Backspace | Backspace + commit |
+| --- | --- | --- | --- | --- |
+| GTK3 | Wayland | 2 | 2 | 0 |
+| GTK3 | IBus | 2 | 2 | 2 |
+| GTK3 | Fcitx D-Bus | 2 | 2 | 1 |
+| GTK4 | Wayland | 2 | 2 | 0 |
+| GTK4 | IBus | 2 | 0 | 0 |
+| GTK4 | Fcitx D-Bus | 2 | 0 | 0 |
+
+Wayland showed `xế → xếâ → xế` on the combined Backspace trial.
+GTK4 over IBus and Fcitx D-Bus showed `xế → xếâ`. GTK3 over Fcitx
+D-Bus showed both the intended sequence and the reversed order across
+runs. These traces establish editor-visible order without locating
+the cause inside the input stack.
+
+The GTK3 and GTK4 IBus trials reported identical flags (`0x1000052`)
+despite different outcomes. The observed Codex IBus context reported
+`0x12` and used a different editor.
+
+## Web observations, 2026-12-12
+
+Electron 39.2.4 and Google Chrome 157.0.8103.78 both reached GTK3 IBus
+with `0x12`, matching the observed Codex capabilities. Both reported
+invalid surrounding text throughout. In all three fields the two delete
+probes left `xế` unchanged, and delete + commit only inserted `â`, leaving
+`xếâ`. The same happened with a separate commit after a 50 ms gap.
+
+In Electron contenteditable, Backspace + commit produced input events
+`xế → x → xâ`. The two events were in the same millisecond in one trial,
+30 ms apart with a 5 ms extra gap and 75 ms apart with a 50 ms extra gap.
+An earlier Chrome IBus input trial with the same flags showed
+`xế → xếâ → xế` when sent together. Subsequent trials passed. There is
+no acknowledgement of the actual deletion in the IBus snapshots.
+The repeated trials below also support keeping preedit for these clients.
+
+On Wayland, Electron and Chrome reported `0x80072`. After deleting both
+characters in contenteditable, each reported a single newline with caret
+0 even though the DOM text was empty. The probe hex-encodes cached text
+in its temporary TSV to preserve such line breaks. JSON contains the
+decoded text.
+
+The following counts use the private desktop outside the development
+sandbox. Each cell shows fields with the expected final state out of
+three. The first run had 115 passes, 27 mismatches and two unreadable
+newline records. The table uses the corrected 16/16 contenteditable
+rerun for Electron and Chrome on Wayland. All other trials are from the
+first run. Split columns use the extra 50 ms gap.
+
+| Editor | Frontend | Flags | Commit | Delete 1 | Delete 2 | Replace | Backspace | Backspace + commit | Split replace | Split Backspace + commit |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Electron | IBus | 0x12 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 3 |
+| Chrome | IBus | 0x12 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 3 |
+| Electron | Wayland | 0x80072 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Chrome | Wayland | 0x80072 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Firefox | IBus | 0x1000012 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| Firefox | Wayland | 0x72 | 3 | 3 | 3 | 3 | 3 | 0 | 3 | 3 |
+
+Firefox 162 on Wayland reversed Backspace and commit in all three
+fields. With separate keys the page ended at `xâ` but the final Fcitx
+snapshot still showed `x` in each field. On IBus the native deletion
+worked despite the absence of a surrounding text capability. Inside
+the sandbox the full matrix had 101 passes and 43 mismatches, including
+additional Firefox failures. Keep those observations separate, as in
+[the Firefox regression traces](../../docs/ngosen.md).
+
+## Repeated replacements and interruptions
+
+Use the Electron setup above and run both frontends on a private desktop.
+
+```sh
+scripts/test-input-lab.sh --stress --app electron --app chromium --app firefox --field contenteditable
+scripts/test-input-lab.sh --stress --app electron --module ibus
+```
+
+[The stress runner](stress.py) starts with `vi 🙂, abc`. It checks the text
+after every insertion, the final caret in UTF-16 units and the selection.
+Each burst removes one, two and three characters in turn, three times,
+inserting `ếabc` each time. A final queued key appends `â`. The two speeds
+use the keyboard driver's normal cadence (about 24 ms per key) and an
+additional 75 ms between keys. Probe timestamps are monotonic microseconds.
+DOM timestamps are milliseconds from field creation on a different clock.
+
+Each cell below counts correct bursts out of two on the private desktop
+outside the development sandbox. The last two columns use forwarded
+Backspaces, a timer on the Fcitx event loop and a queue for subsequent keys.
+The normal probe's separate trigger keys exercise a different path.
+
+| Client | Frontend | Native delete | Forward Backspace | 5 ms timer | 50 ms timer |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Electron | IBus | 0 | 0 | 2 | 2 |
+| Chrome | IBus | 0 | 0 | 2 | 2 |
+| Firefox | IBus | 1 | 0 | 2 | 2 |
+| Electron | Wayland | 2 | 2 | 2 | 2 |
+| Chrome | Wayland | 2 | 2 | 2 | 2 |
+| Firefox | Wayland | 2 | 0 | 2 | 2 |
+
+The same run had 53 passes, 45 mismatches and no harness errors across
+98 trials. The nonzero exit is expected when testing incompatible paths.
+
+- A following key bypassing the queue overtook the 50 ms insertion in
+  all six contexts. Enqueuing the same key preserved order in all six.
+- Moving the caret or selecting the first two characters from the first
+  deletion's input event misdirected the insertion in all 24 trials.
+  On Electron IBus, selecting `vi` yielded `ếabc 🙂, ab`. Both Electron
+  click trials also inserted at the new caret. These clicks use Electron's
+  in-window mouse injection and require a trusted DOM click at offset zero.
+- Moving focus to another field left it intact in all 12 trials.
+  The first field still lost the deleted character. A pass here checks
+  containment only. The probe cannot undo a completed deletion.
+
+**Decision** — Retain preedit without surrounding text, including the
+observed Codex IBus path. A timer and queue preserve some typing sequences
+but cannot bind the second half of an edit to its original position.
+Use native rewriting on supported clients and retain existing preedit
+exceptions. No timing fallback from the probe belongs in the addon.
+
+## Real VNI regression suite
+
+```sh
+scripts/test-input-lab.sh --vni --app electron --app chromium --app firefox --field contenteditable
+scripts/test-input-lab.sh --vni --preedit --app electron --app chromium --app firefox --module wayland --field input
+```
+
+Configure the build directory first. The launcher builds UniKey and
+[vni.py](vni.py) verifies that the private Fcitx process mapped this
+checkout's module. It also verifies the focused frontend and records
+capability flags, the active IM and composition events. The private profile
+clears Fcitx's alternative trigger so left Shift reaches UniKey. A user
+shortcut that consumes Shift can still prevent restoration.
+
+The first command enables Immediate Commit and Modify Surrounding Text.
+It checks `ca1` through Space, tones, shapes, continuous sentences, selection
+replacement, field changes and raw restoration before and after Space.
+Restoration after punctuation must preserve the earlier word. Immediate
+mode also checks that a new field at the same caret offset survives
+Shift+Shift.
+On clients with surrounding text it also checks retoning existing words,
+navigation and switching away while the editor changes. The other clients
+must compose through preedit. The second command forces ordinary preedit
+by disabling both options. Three navigation-dependent checks per preedit
+context report `skipped`. Contenteditable comparisons normalize nonbreaking
+spaces while preserving the original text in JSON.

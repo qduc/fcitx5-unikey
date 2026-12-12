@@ -11,8 +11,8 @@
 
 namespace fcitx {
 
-void applyComposition(std::string &word, const UnikeyInputContext &context,
-                      bool utf8Output, unsigned int literal) {
+static void applyComposition(std::string &word, const UnikeyInputContext &context,
+                             bool utf8Output, unsigned int literal) {
     auto end = word.size();
     for (int left = context.backspaces(); left > 0 && end; ) {
         if ((static_cast<unsigned char>(word[--end]) & 0xc0) != 0x80) {
@@ -34,6 +34,54 @@ void applyComposition(std::string &word, const UnikeyInputContext &context,
         word.append(reinterpret_cast<const char *>(buf),
                     CONVERT_BUF_SIZE - remaining);
     }
+}
+
+std::optional<viet::Stroke> UnikeyComposer::strokeFor(uint32_t codepoint) {
+    if (codepoint < 128) {
+        if (codepoint < 32 || codepoint == 127 || isWordBreakSym(codepoint)) {
+            return std::nullopt;
+        }
+        return viet::Stroke{codepoint};
+    }
+    const auto token = charToVnLexi(codepoint);
+    if (token == vnl_nonVnChar) {
+        return std::nullopt;
+    }
+    return viet::Stroke{0, false, token};
+}
+
+void UnikeyComposer::apply(const viet::Stroke &stroke, std::string &text) {
+    if (stroke.rebuilt) {
+        context_.rebuildChar(static_cast<VnLexiName>(*stroke.rebuilt));
+    } else if (stroke.passThrough) {
+        context_.putChar(stroke.sym);
+    } else {
+        context_.filter(stroke.sym);
+    }
+    applyComposition(text, context_, unicode_, stroke.sym);
+}
+
+bool UnikeyComposer::literal(viet::Key key) const {
+    return literalW_ && (key == 'w' || key == 'W') && atBeginning();
+}
+
+bool UnikeyComposer::boundary(viet::Key key) const {
+    return key < 128 && isWordBreakSym(key);
+}
+
+bool UnikeyComposer::restoreRaw(std::string &text) {
+    context_.restoreKeyStrokes();
+    if (context_.bufChars() <= 0) {
+        return false;
+    }
+    // UniKey returns the replacement width of the current word only.
+    applyComposition(text, context_, unicode_, 0);
+    return true;
+}
+
+void UnikeyComposer::flush(std::string &text) {
+    context_.filter(0);
+    applyComposition(text, context_, unicode_, 0);
 }
 
 } // namespace fcitx

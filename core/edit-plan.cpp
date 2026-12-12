@@ -5,9 +5,9 @@
  *
  */
 #include "edit-plan.h"
-#include <fcitx-utils/utf8.h>
+#include "utf8.h"
 
-namespace fcitx::editing {
+namespace viet {
 
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
                             bool activeSession, std::string_view word,
@@ -31,12 +31,12 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
         if (length == utf8::INVALID_LENGTH) {
             return CursorChange::Ignore;
         }
-        const bool shortReport = length < static_cast<size_t>(st.expectedCursor);
+        const bool shortReport = length < static_cast<std::size_t>(st.expectedCursor);
         // A one-character retreat looks like lag unless the full word
         // already exists at the expected position.
         if (delta == -1 && !word.empty() && !shortReport) {
-            const auto end = utf8::nextNChar(st.text.begin(), st.expectedCursor);
-            if (st.text.substr(0, end - st.text.begin()).ends_with(word)) {
+            const auto end = utf8::byteOffset(st.text, st.expectedCursor);
+            if (st.text.substr(0, end).ends_with(word)) {
                 return CursorChange::Moved;
             }
         }
@@ -47,7 +47,7 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
     }
     if (delta > 0) {
         const auto length = utf8::lengthValidated(preedit);
-        if (length == utf8::INVALID_LENGTH || static_cast<size_t>(delta) > length) {
+        if (length == utf8::INVALID_LENGTH || static_cast<std::size_t>(delta) > length) {
             return CursorChange::Moved;
         }
     }
@@ -76,8 +76,8 @@ Edit planEdit(const ClientPolicy &policy, const Snapshot &st,
         return st.selected ? Edit{Action::Decline, 0, {}}
                            : Edit{Action::Commit, count, after};
     }
-    const auto caret = utf8::nextNChar(st.text.begin(), st.cursor);
-    const auto prefix = st.text.substr(0, caret - st.text.begin());
+    const auto caret = utf8::byteOffset(st.text, st.cursor);
+    const auto prefix = st.text.substr(0, caret);
     if (st.selected) {
         // Only a forward completion directly following our typed prefix
         // may be rewritten. Ordinary selections belong to the user.
@@ -91,13 +91,13 @@ Edit planEdit(const ClientPolicy &policy, const Snapshot &st,
     }
 
     // A byte match may end inside a multibyte Vietnamese character.
-    size_t bytes = 0;
+    std::size_t bytes = 0;
     while (bytes < before.size() && bytes < after.size() &&
            before[bytes] == after[bytes]) {
         ++bytes;
     }
     while (bytes < before.size() && bytes &&
-           (static_cast<unsigned char>(before[bytes]) & 0xc0) == 0x80) {
+           utf8::isContinuation(before[bytes])) {
         --bytes;
     }
     const auto common = std::string_view(before).substr(0, bytes);
@@ -116,4 +116,4 @@ Edit planEdit(const ClientPolicy &policy, const Snapshot &st,
     return {Action::Commit, count, after};
 }
 
-} // namespace fcitx::editing
+} // namespace viet

@@ -31,7 +31,9 @@ if [[ ${TRACE_EDITS:-0} == 1 ]]; then
   chmod +x "$home/trace-fcitx"
 fi
 status=0
-env -i PASSAGE_REPEATS="${PASSAGE_REPEATS:-20}" PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home" \
+env -i PASSAGE_REPEATS="${PASSAGE_REPEATS:-20}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}" \
+  FIREFOX_DISABLE_WAYLAND_VSYNC="${FIREFOX_DISABLE_WAYLAND_VSYNC:-0}" \
+  PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home" \
   FCITX_ADDON_DIRS="$build/bin:/usr/lib64/fcitx5" LIBGL_ALWAYS_SOFTWARE=1 \
   dbus-run-session -- /usr/bin/python3 -Bu scripts/browser/run.py "$logs" "$@" >"$logs/results.txt" 2>"$logs/session.log" || status=$?
 cat "$logs/results.txt"

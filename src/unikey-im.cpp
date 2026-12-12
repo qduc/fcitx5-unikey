@@ -220,7 +220,8 @@ void UnikeyEngine::reset(const InputMethodEntry & /*entry*/,
     auto *state = event.inputContext()->propertyFor(&factory_);
     state->reset();
     if (event.type() == EventType::InputContextReset ||
-        event.type() == EventType::InputContextFocusOut) {
+        event.type() == EventType::InputContextFocusOut ||
+        event.type() == EventType::InputContextSwitchInputMethod) {
         // Reset should also clear any immediate-commit rewrite history: the
         // surrounding context may have changed (focus change, app reset, etc.).
         state->clearImmediateCommitHistory();

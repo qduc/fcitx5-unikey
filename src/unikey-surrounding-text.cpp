@@ -10,9 +10,7 @@
 #include "unikey-utils.h"
 #include "unikey-constants.h"
 #include "unikey-log.h"
-#include "charset.h"
-#include "inputproc.h"
-#include "vnlexi.h"
+#include <utility>
 #include <fcitx/inputcontext.h>
 #include <fcitx-utils/charutils.h>
 #include <fcitx-utils/key.h>
@@ -25,90 +23,6 @@
 namespace fcitx {
 
 namespace {
-
-struct RebuildItem {
-    bool isAscii;
-    unsigned char ascii;
-    VnLexiName vn;
-};
-
-static bool isRebuildableAscii(unsigned char c) {
-    // Reject control characters (0-31, 127) - they break words
-    if (c < 32 || c == 127) {
-        return false;
-    }
-    return !isWordBreakSym(c);
-}
-
-static bool isRebuildableUnicode(uint32_t unicode, RebuildItem &out) {
-    if (unicode < 0x80) {
-        auto c = static_cast<unsigned char>(unicode);
-        if (isRebuildableAscii(c)) {
-            out.isAscii = true;
-            out.ascii = c;
-            out.vn = vnl_nonVnChar;
-            return true;
-        }
-        return false;
-    }
-    auto ch = charToVnLexi(unicode);
-    if (ch != vnl_nonVnChar) {
-        out.isAscii = false;
-        out.ascii = 0;
-        out.vn = ch;
-        return true;
-    }
-    return false;
-}
-
-static void replayItemsToEngine(UnikeyInputContext &uic,
-                                const std::vector<RebuildItem> &items,
-                                UnikeyState *state,
-                                std::vector<KeySym> &keyStrokes,
-                                std::vector<editing::Stroke>
-                                    *replayStrokes = nullptr) {
-    for (const auto &item : items) {
-        if (item.isAscii) {
-            uic.filter(item.ascii);
-            state->syncState(static_cast<KeySym>(item.ascii));
-            keyStrokes.push_back(static_cast<KeySym>(item.ascii));
-            if (replayStrokes) {
-                replayStrokes->push_back(
-                    {static_cast<KeySym>(item.ascii), false});
-            }
-        } else {
-            uic.rebuildChar(item.vn);
-            state->syncState();
-            if (replayStrokes) {
-                replayStrokes->push_back(
-                    {FcitxKey_None, false, item.vn});
-            }
-        }
-    }
-}
-
-static bool allItemsAreAscii(const std::vector<RebuildItem> &items) {
-    return !items.empty() && std::all_of(items.begin(), items.end(),
-                                         [](const RebuildItem &item) {
-                                             return item.isAscii;
-                                         });
-}
-
-// Build a UTF-8 string from collected rebuild items for logging and debugging.
-static std::string itemsToUtf8(const std::vector<RebuildItem> &items) {
-    std::string result;
-    result.reserve(items.size() * 3);
-    for (const auto &item : items) {
-        if (item.isAscii) {
-            result.push_back(static_cast<char>(item.ascii));
-        } else {
-            // Map VnLexiName -> Unicode code point then to UTF-8
-            auto codepoint = UnicodeTable[static_cast<int>(item.vn)];
-            result.append(utf8::UCS4ToUTF8(codepoint));
-        }
-    }
-    return result;
-}
 
 // Probe the last contiguous "word" before cursor, without mutating UnikeyState.
 // This is used to detect when surrounding text becomes reliable again while we
@@ -138,7 +52,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
     auto start = utf8::nextNChar(text.begin(), startCharacter);
     auto end = utf8::nextNChar(start, cursor - startCharacter);
 
-    std::vector<RebuildItem> items;
+    viet::EditSession::Strokes items;
     items.reserve(MAX_LENGTH_VNWORD + 1);
 
     auto iter = start;
@@ -149,12 +63,11 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
             return 0;
         }
 
-        RebuildItem item;
-        bool ok = isRebuildableUnicode(unicode, item);
-        if (!ok) {
+        const auto item = UnikeyComposer::strokeFor(unicode);
+        if (!item) {
             items.clear();
         } else {
-            items.push_back(item);
+            items.push_back(*item);
         }
         iter = next;
     }
@@ -193,7 +106,7 @@ void UnikeyState::rebuildFromSurroundingText() {
         return;
     }
 
-    if (!uic_.isAtWordBeginning()) {
+    if (!composer_.atBeginning()) {
         FCITX_UNIKEY_DEBUG() << "[rebuildFromSurroundingText] Not at word beginning";
         return;
     }
@@ -270,14 +183,13 @@ void UnikeyState::rebuildFromSurroundingText() {
         << "[rebuildFromSurroundingText] Rebuild surrounding with: \""
         << std::string_view(&*start, std::distance(start, end)) << "\"";
     for (; start != end; ++start) {
-        uic_.putChar(*start);
-        autoCommit_ = true;
+        composer_.prime(*start);
     }
 }
 
 size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
-    const auto &lastWord = session_.fallback();
-    const auto lastLength = session_.fallbackLength();
+    const auto &lastWord = editor_.history().fallback();
+    const auto lastLength = editor_.history().fallbackLength();
     // Reset transient stale marker for this attempt.
     lastSurroundingRebuildWasStale_ = false;
 
@@ -327,7 +239,7 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     // - ASCII characters are treated as part of the word as long as they're
     //   not a word-break symbol.
     // - Non-ASCII characters must be Vietnamese letters understood by vnlexi.
-    std::vector<RebuildItem> items;
+    viet::EditSession::Strokes items;
     items.reserve(MAX_LENGTH_VNWORD + 1);
 
     size_t startCharacter = 0;
@@ -347,20 +259,18 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
             return 0;
         }
 
-        RebuildItem item;
-        bool ok = isRebuildableUnicode(unicode, item);
+        const auto item = UnikeyComposer::strokeFor(unicode);
 
-        if (!ok) {
+        if (!item) {
             items.clear();
             segmentStart = next;
         } else {
-            items.push_back(item);
+            items.push_back(*item);
         }
         iter = next;
     }
 
     const size_t wordLength = items.size();
-    const std::string collectedWord = itemsToUtf8(items);
     if (wordLength == 0 || wordLength > MAX_LENGTH_VNWORD) {
         return 0;
     }
@@ -453,9 +363,6 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
 
     // Reset local composing buffer and engine state before rebuilding.
     FCITX_UNIKEY_DEBUG() << "[rebuildStateFromSurrounding] Resetting engine and preedit, rebuilding word";
-    uic_.resetBuf();
-    preeditStr_.clear();
-    keyStrokes_.clear();
 
     // Rebuild ukengine state and our composing string by replaying the
     // current word. For ASCII characters we need filtering, otherwise the
@@ -463,10 +370,9 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     // ASCII, remember that the displayed preedit may be a converted view of
     // external raw text; the next key decides whether to keep editing that
     // converted view or restore the original raw word before committing.
-    std::vector<editing::Stroke> replayStrokes;
-    replayItemsToEngine(uic_, items, this, keyStrokes_, &replayStrokes);
-    session_.seed(std::move(replayStrokes), keyStrokes_.size());
-    rawAsciiRebuiltFromSurrounding_ = allItemsAreAscii(items);
+    rawAsciiRebuiltFromSurrounding_ = std::none_of(
+        items.begin(), items.end(), [](const auto &s) { return s.rebuilt.has_value(); });
+    editor_.rebuild(std::move(items));
 
     if (deleteSurrounding) {
         FCITX_UNIKEY_DEBUG() << "[rebuildStateFromSurrounding] Deleting surrounding text: -"
@@ -478,8 +384,8 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
 }
 
 size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, KeySym upcomingSym) {
-    const auto &lastWord = session_.fallback();
-    const auto lastLength = session_.fallbackLength();
+    const auto &lastWord = editor_.history().fallback();
+    const auto lastLength = editor_.history().fallbackLength();
     (void)upcomingSym;
 
     // Don't rebuild if there's an active selection
@@ -493,7 +399,7 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
     }
 
     // Parse the last immediate word into rebuild items.
-    std::vector<RebuildItem> items;
+    viet::EditSession::Strokes items;
     items.reserve(lastLength + 1);
 
     auto it = lastWord.begin();
@@ -504,11 +410,11 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
         if (unicode == utf8::INVALID_CHAR || unicode == utf8::NOT_ENOUGH_SPACE) {
             return 0;
         }
-        RebuildItem item;
-        if (!isRebuildableUnicode(unicode, item)) {
+        const auto item = UnikeyComposer::strokeFor(unicode);
+        if (!item) {
             return 0;
         }
-        items.push_back(item);
+        items.push_back(*item);
         it = next;
     }
 
@@ -519,14 +425,8 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
     FCITX_UNIKEY_DEBUG() << "[rebuildStateFromLastImmediateWord] Rebuilding from \""
                          << lastWord << "\" items=" << items.size();
 
-    // Reset local composing buffer and engine state before rebuilding.
-    uic_.resetBuf();
-    preeditStr_.clear();
-    keyStrokes_.clear();
-
-    std::vector<editing::Stroke> replayStrokes;
-    replayItemsToEngine(uic_, items, this, keyStrokes_, &replayStrokes);
-    session_.seed(std::move(replayStrokes), keyStrokes_.size());
+    const auto count = items.size();
+    editor_.rebuild(std::move(items));
 
     if (deleteSurrounding) {
         FCITX_UNIKEY_DEBUG()
@@ -536,7 +436,7 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
                                      static_cast<int>(lastLength));
     }
 
-    return items.size();
+    return count;
 }
 
 /**
@@ -561,7 +461,7 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
  *       surrounding text updates.
  */
 void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
-    const auto &lastWord = session_.fallback();
+    const auto &lastWord = editor_.history().fallback();
     // Also enable this path for immediate commit.
     // NOTE: When surroundingTextUnreliable_ is true, immediateCommitMode() is
     // intentionally disabled. We still want to *probe* surrounding text to
@@ -580,7 +480,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         return;
     }
 
-    bool atWordBeginning = uic_.isAtWordBeginning();
+    bool atWordBeginning = composer_.atBeginning();
     if (!atWordBeginning) {
         return;
     }

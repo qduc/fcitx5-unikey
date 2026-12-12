@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "edit-session.h"
-#include <fcitx-utils/utf8.h>
+#include "utf8.h"
 #include <algorithm>
 #include <utility>
 
-namespace fcitx::editing {
+namespace viet {
 
 void EditSession::clearWord() {
     word_.clear();
@@ -14,7 +14,7 @@ void EditSession::clearWord() {
     seedKeyCount_ = 0;
 }
 
-void EditSession::seed(Strokes strokes, size_t keyCount) {
+void EditSession::seed(Strokes strokes, std::size_t keyCount) {
     seed_ = std::move(strokes);
     seedKeyCount_ = keyCount;
 }
@@ -30,7 +30,7 @@ void EditSession::record() {
     }
 }
 
-void EditSession::update(const std::string &text, const std::vector<KeySym> &keys,
+void EditSession::update(const std::string &text, const std::vector<Key> &keys,
                          int passThroughIndex) {
     if (text.empty() || utf8::lengthValidated(text) == utf8::INVALID_LENGTH) {
         clearWord();
@@ -39,7 +39,7 @@ void EditSession::update(const std::string &text, const std::vector<KeySym> &key
 
     word_ = text;
     Strokes next;
-    size_t first = 0;
+    std::size_t first = 0;
     if (!seed_.empty() && keys.size() >= seedKeyCount_) {
         next = seed_;
         first = seedKeyCount_;
@@ -62,7 +62,7 @@ void EditSession::update(const std::string &text, const std::vector<KeySym> &key
         }
     }
     const bool extending = !next.empty();
-    for (size_t i = first; i < keys.size(); ++i) {
+    for (std::size_t i = first; i < keys.size(); ++i) {
         const bool literal = static_cast<int>(i) == passThroughIndex ||
             (!extending && i < strokes_.size() && !strokes_[i].rebuilt &&
              strokes_[i].sym == keys[i] && strokes_[i].passThrough);
@@ -88,7 +88,7 @@ bool EditSession::restore(const Replay &replay) {
 }
 
 bool EditSession::restorePrefix(const std::string &target, const Replay &replay) {
-    for (size_t i = history_.size(); i > 0; --i) {
+    for (std::size_t i = history_.size(); i > 0; --i) {
         const auto &entry = history_[i - 1];
         if (entry.text != target) {
             continue;
@@ -104,7 +104,7 @@ bool EditSession::restorePrefix(const std::string &target, const Replay &replay)
 
     // A tone can change an earlier vowel. The visible prefix may never
     // have occurred while typing. Accept only an exact replay.
-    for (size_t i = strokes_.size(); i > 0; --i) {
+    for (std::size_t i = strokes_.size(); i > 0; --i) {
         auto candidate = strokes_;
         candidate.erase(candidate.begin() + (i - 1));
         if (replay(candidate) == target) {
@@ -135,4 +135,4 @@ void EditSession::remember(std::string text, bool (*wordBreak)(unsigned char)) {
     fallbackLength_ = length;
 }
 
-} // namespace fcitx::editing
+} // namespace viet

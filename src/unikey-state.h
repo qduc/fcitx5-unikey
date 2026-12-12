@@ -12,9 +12,7 @@
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/event.h>
 #include <fcitx/surroundingtext.h>
-#include "edit-plan.h"
-#include "unikeyinputcontext.h"
-#include "edit-session.h"
+#include "composition.h"
 #include <string>
 #include <vector>
 
@@ -33,11 +31,10 @@ public:
     void preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey);
     void handleIgnoredKey();
     void commit();
-    void syncState(KeySym sym = FcitxKey_None);
     void updatePreedit();
 
     bool immediateCommitMode() const;
-    editing::ClientPolicy clientPolicy() const;
+    viet::ClientPolicy clientPolicy() const;
     void reset();
 
     void rebuildFromSurroundingText();
@@ -73,12 +70,9 @@ public:
 
 private:
     UnikeyEngine *engine_;
-    UnikeyInputContext uic_;
+    UnikeyComposer composer_;
+    viet::Editor editor_;
     InputContext *ic_;
-    bool lastKeyWithShift_ = false;
-    std::string preeditStr_;
-    std::vector<KeySym> keyStrokes_;
-    bool autoCommit_ = false;
     KeySym lastShiftPressed_ = FcitxKey_None;
 
     // --- Experimental: mouse-driven cursor-move detection ---
@@ -92,23 +86,19 @@ private:
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
     void scheduleSurroundingRefresh();
     void observeCursor();
-    editing::Snapshot editSnapshot() const;
+    viet::Snapshot editSnapshot() const;
     void commitStringTracked(const std::string &str);
     void deleteSurroundingTextTracked(int offset, int size);
 
-    bool restorePreeditToRawKeystrokesIfAvailable();
-    bool restorePreeditToRawAvailableHistory();
-    editing::EditSession::Replay replayComposition();
     bool canRewriteImmediateCommit() const;
     bool hasActiveSelection() const;
     static bool hasActiveSelection(const SurroundingText &st);
-    void commitImmediateDiff(const std::string &oldWord,
-                             const std::string &newWord,
-                             KeySym fallbackSym = FcitxKey_None);
+    bool dispatch(viet::Event event, bool immediate);
+    void execute(const viet::Edit &edit, size_t cursor);
     bool tryReeditImmediateFromSurrounding(KeySym sym);
     // DEFERRED-DECISION flag. True when the visible preedit is a re-converted
     // view of external raw-ASCII text pulled from surrounding text. Rebuild
-    // replays raw codes through uic_.filter(), so external "ca1" is displayed
+    // replays raw codes through the composer, so external "ca1" is displayed
     // as "cá". If the next key is plain Space, restore and commit the original
     // raw word ("ca1 "); if the next key edits the word, clear this flag and
     // continue normal converted composition.
@@ -116,13 +106,6 @@ private:
     // previous word fallback.
     bool rawAsciiRebuiltFromSurrounding_ = false;
 
-    // Set by Shift+Shift restoration in immediate-commit mode. The visible
-    // preedit now contains the raw keystrokes for the already-committed word,
-    // so the next plain Space should rewrite that word to raw text before
-    // inserting the blank.
-    bool restoreRawOnNextCommit_ = false;
-
-    editing::EditSession session_;
 };
 
 } // namespace fcitx

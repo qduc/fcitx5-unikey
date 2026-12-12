@@ -6,7 +6,7 @@
  */
 #include "edit-plan.h"
 
-namespace fcitx::editing {
+namespace viet {
 
 ClientPolicy policyFor(std::string_view prog) {
     // These clients can advertise surrounding text but ignore deletions,
@@ -42,4 +42,4 @@ ClientPolicy policyFor(std::string_view prog) {
     return {};
 }
 
-} // namespace fcitx::editing
+} // namespace viet

@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Input lab</title>
+<main></main>
+<script>
+const root = document.querySelector("main");
+let trial = null, box, historyLog, started, other;
+
+function record(event) {
+  if (!box) return;
+  let start, end, text;
+  if (box.isContentEditable) {
+    text = box.textContent;
+    const selection = getSelection();
+    // A deletion can leave a BR or put the caret on the parent element.
+    function offset(node, index) {
+      if (!box.contains(node)) return null;
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      range.setEnd(node, index);
+      return range.toString().length;
+    }
+    start = offset(selection.anchorNode, selection.anchorOffset);
+    end = offset(selection.focusNode, selection.focusOffset);
+  } else {
+    text = box.value;
+    start = box.selectionStart;
+    end = box.selectionEnd;
+  }
+  historyLog.push({
+    ms: Math.round(performance.now() - started), event: event.type,
+    key: event.key, inputType: event.inputType, data: event.data,
+    text, cursor: end, selection: start === end ? [] : [start, end],
+    other: other?.value, otherActive: other && document.activeElement === other,
+    active: document.hasFocus() && document.activeElement === box
+  });
+}
+
+function reset({id, field, text = "xế", interrupt}) {
+  trial = id;
+  box = document.createElement(field === "contenteditable" ? "div" : field);
+  other = undefined;
+  root.replaceChildren(box);
+  historyLog = [];
+  started = performance.now();
+  if (field === "contenteditable") {
+    box.contentEditable = "true";
+    box.textContent = text;
+    box.focus();
+    getSelection().collapse(box.firstChild || box, text.length);
+  } else {
+    box.value = text;
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
+  }
+  for (const type of ["keydown", "keyup", "beforeinput", "input", "compositionstart",
+                      "compositionupdate", "compositionend", "focus", "blur"]) {
+    box.addEventListener(type, record);
+  }
+  if (interrupt) {
+    other = document.createElement("input");
+    other.value = "safe";
+    root.append(other);
+    other.addEventListener("input", () => record({type: "other-input"}));
+    if (interrupt === "click") {
+      box.addEventListener("click", event => {
+        if (event.isTrusted) record({type: "interrupt"});
+      }, {once: true});
+    }
+    box.addEventListener("input", () => {
+      if (interrupt === "click") {
+        window.dispatchEvent(new Event("lab-click"));
+        return;
+      }
+      if (interrupt === "focus") {
+        other.focus();
+        other.setSelectionRange(4, 4);
+      } else {
+        const end = interrupt === "select" ? 2 : 0;
+        if (box.isContentEditable) {
+          getSelection().setBaseAndExtent(box.firstChild, 0, box.firstChild, end);
+        } else {
+          box.setSelectionRange(0, end);
+        }
+      }
+      record({type: "interrupt"});
+    }, {once: true});
+  }
+  record({type: "ready"});
+}
+document.addEventListener("selectionchange", record);
+window.addEventListener("focus", record);
+window.addEventListener("blur", record);
+
+// A single outstanding report preserves ordering and isolates successive fields.
+async function report() {
+  // Sample the live DOM too, including changes that fired no input event.
+  if (box) record({type: "sample"});
+  const body = JSON.stringify({trial, states: historyLog, runtime: navigator.userAgent});
+  if (box) historyLog.pop();
+  const response = await fetch(location.href, {method: "POST", body});
+  const next = await response.json();
+  if (next && next.id !== trial) reset(next);
+  report();
+}
+report();
+</script>
