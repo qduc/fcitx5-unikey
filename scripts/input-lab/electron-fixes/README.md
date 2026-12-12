@@ -121,6 +121,61 @@ protected-field operations across all three composer choices. The lab
 uses disposable synthetic text. `TRACE_WAYLAND=1` also enables raw
 protocol logs for Chromium and Electron and can include field data.
 
+## Lost keys during rapid password entry on KWin
+
+On KWin 6.8.4 with Fcitx 5.1.25, a synthetic burst of `ca1 ` in a native
+Wayland password field sometimes produced `c1 `. Both Electron 43.8.13
+and Google Chrome 157 disabled and re-enabled text-input-v3 after `c`.
+There was no DOM composition. Chrome even resent the password hint.
+
+A KWin server trace showed keycode 30 (`a`) going to Fcitx on the old
+keyboard grab. KWin retired that grab on disable, then received the
+reply on the old input-method context. The browser received no
+`wl_keyboard.key` press for that key. Without Fcitx the same field
+transition occurred, and the key went straight to the browser.
+
+| Configuration | Interval per event | Electron password failures | Chrome password failures |
+| --- | --- | --- | --- |
+| Standalone VNI in Electron, UniKey VNI in Chrome | 12 ms | 0/25 | 0/25 |
+| Same engines | 1 ms | 4/25 | 4/25 |
+| Fcitx keyboard-us, UniKey unloaded | 1 ms | 9/30 | 5/30 |
+| KWin without Fcitx | 1 ms | 0/30 | 0/30 |
+
+Repeating the last two controls gave 6/30 and 5/30 password failures
+with keyboard-us, and zero in either browser without Fcitx. Ordinary
+fields in the first keyboard-us run also occasionally lost their first
+key (Electron 1/30, Chrome 2/30). These are observations of a timing
+race. Neither the rates nor the 12 ms interval are guarantees.
+
+For automation, avoid millisecond bursts across focus or input-mode
+transitions. Wait for the field to settle and pace the keystrokes.
+Selecting the US keyboard inside Fcitx alone does not avoid the race.
+The addon cannot recover a missing keystroke safely in a password field.
+
+### Reproducing the controls
+
+Use disposable data only. The controls run a private KWin session,
+record Wayland logs that can contain field contents, and print their
+report directory. They check that the addon is unloaded or that Fcitx
+is absent, collect both ordinary and password trials, and exit nonzero
+on any mismatch. The JSON summaries omit field contents.
+
+```sh
+export ELECTRON=/absolute/path/to/electron
+VNI_COMPOSER=standalone scripts/test-input-lab.sh --vni --app electron \
+  --module wayland --field password --operation private-typing --repeat 25
+scripts/test-input-lab.sh --vni --app chromium --module wayland \
+  --field password --operation private-typing --repeat 25
+
+control=scripts/input-lab/electron-fixes/password-controls.sh
+"$control" keyboard-us electron chromium --delay-ms 1 --repeat 30
+"$control" no-fcitx electron chromium --delay-ms 1 --repeat 30
+```
+
+Add `--key-delay-ms 1` to each UniKey command for the fast comparison.
+Inspect `kwin.log` around the disable/enable and compare the key press
+and release with `electron-wayland.log` or `chromium-wayland.log`.
+
 ## Reproduce with a private VS Code editor
 
 The runner needs a built UniKey addon, VS Code, and the same KWin and Fcitx
