@@ -82,7 +82,6 @@ struct ExpectedChange {
     std::optional<SurroundingText> ignoredDeletion;
     std::optional<SurroundingText> intermediate;
     bool preeditCommit;
-    bool endsWithSpace;
 
     bool matchesAppliedText(const SurroundingText &report) const {
         // Firefox contenteditable can substitute nonbreaking spaces in a
@@ -137,17 +136,11 @@ public:
         if (!canDefer) {
             horizontalMove_ = HorizontalMove::None;
         }
-        if (pending_ && pending_->preeditCommit && deferred_.empty() &&
-            event.type == viet::EventType::Text && !composer_->boundary(event.key) &&
-            (pending_->endsWithSpace || !reeditKey(event.key))) {
-            // A new preedit needs no surrounding text. Firefox can still
-            // report fragments of the previous preedit after committing it.
-            // Never queue independent letters behind that acknowledgment.
-            clearSurrounding(true);
+        if (deferred_.empty() && beginIndependentPreedit(event)) {
             return apply(engine, event, state);
         }
         if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
-            !editor_.composing() && canObserve(engine) &&
+            !editor_.composing() && !afterPreeditBoundary_ && canObserve(engine) &&
             (!preeditWordStarts_ || reeditKey(event.key))) {
             // Some clients only sample the current widget on request after
             // a field changes or an IM reset. Let the first key wait for it.
@@ -188,7 +181,10 @@ public:
 
     void drainDeferred(IBusEngine *engine) {
         const auto queued = deferred_.size();
-        while (!pending_ && !waitingForInitial_ && !deferred_.empty()) {
+        while (!waitingForInitial_ && !deferred_.empty()) {
+            if (pending_ && !beginIndependentPreedit(deferred_.front().event)) {
+                break;
+            }
             if (applyDeferredWord(engine)) {
                 continue;
             }
@@ -216,7 +212,8 @@ public:
         }
         const bool canUseSurrounding = observed_ && !editor_.composing() &&
                                        event.type != viet::EventType::Flush;
-        if (canUseSurrounding && event.type == viet::EventType::Text && reeditKey(event.key) &&
+        if (canUseSurrounding && !afterPreeditBoundary_ &&
+            event.type == viet::EventType::Text && reeditKey(event.key) &&
             !editor_.history().active()) {
             rebuildWord();
         }
@@ -243,7 +240,24 @@ public:
                    composer_->boundary(event.key)) {
             editor_.clearHistory();
         }
+        // A boundary can be committed without an observed caret.
+        // A delayed report of an earlier word must never turn
+        // the next x (as in "xin") into a Telex tone key for that word.
+        afterPreeditBoundary_ = preeditWordStarts_ && !appliedImmediate && result.consumed &&
+                                event.type == viet::EventType::Text && composer_->boundary(event.key);
         if (!appliedImmediate && !result.edits.empty()) {
+            // A standalone boundary after punctuation has no live preedit.
+            // Firefox resets its IM after a bare commit and that reset can
+            // cancel the beginning of the following word. Deliver this
+            // character through the same composition path as other words.
+            if (preeditWordStarts_ && !visible_ && event.type == viet::EventType::Text &&
+                result.edits.size() == 1 && result.edits.front().insert.size() == 1 &&
+                static_cast<unsigned char>(result.edits.front().insert.front()) == event.key) {
+                visible_ = true;
+                ibus_engine_update_preedit_text_with_mode(
+                    engine, ibus_text_new_from_string(result.edits.front().insert.c_str()),
+                    1, true, IBUS_ENGINE_PREEDIT_CLEAR);
+            }
             // A consumed preedit commit also changes the widget. Do not
             // let the next modifier re-edit text at the old caret.
             const bool trackCommit = preeditWordStarts_ && observed_ && result.consumed;
@@ -293,8 +307,9 @@ public:
         // Firefox resets its GTK input context on direct commits, before
         // acknowledging the new text. Start fresh words in preedit so their
         // keys stay together, and use observed text for explicit re-edits.
-        preeditWordStarts_ = immediateRequested_ && client && viet::policyFor(client).preeditNewWords;
-        if (preeditWordStarts_) {
+        preeditWordStarts_ = client && viet::policyFor(client).preeditNewWords;
+        afterPreeditBoundary_ = false;
+        if (immediateRequested_ && preeditWordStarts_) {
             trace("policy=preedit-retone");
         }
         if (g_strcmp0(client, "QIBusInputContext") == 0) {
@@ -409,6 +424,8 @@ public:
                 editor_.clearHistory();
                 lastShift_ = 0;
                 trace("delivery=cancelled-on-caret-change");
+            } else {
+                afterPreeditBoundary_ = false;
             }
             previous_ = std::move(observed_);
             pending_.reset();
@@ -519,6 +536,19 @@ public:
     }
 
 private:
+    // A new preedit needs no surrounding text. Firefox can report
+    // fragments of the previous preedit after committing it. New words
+    // and punctuation must not wait behind that acknowledgment, including
+    // when they were queued while waiting for an initial caret report.
+    bool beginIndependentPreedit(viet::Event event) {
+        if (!pending_ || !pending_->preeditCommit || event.type != viet::EventType::Text ||
+            (!afterPreeditBoundary_ && reeditKey(event.key))) {
+            return false;
+        }
+        clearSurrounding(true);
+        return true;
+    }
+
     // During a burst, each extra D-Bus round trip can enqueue more keys.
     // Replay plain keys from the same word against a confirmed source and
     // send one edit. Modified keys and word boundaries retain normal routing.
@@ -721,8 +751,7 @@ private:
         if (length > G_MAXINT) {
             return false;
         }
-        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {},
-                                  preeditCommit, insert.ends_with(' ')};
+        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {}, preeditCommit};
         if (remove) {
             if (length) {
                 pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);
@@ -775,6 +804,7 @@ private:
     bool selectionGesture_ = false;
     bool nativeBackspace_ = false;
     bool preeditWordStarts_ = false;
+    bool afterPreeditBoundary_ = false;
     bool privateInput_ = false;
     bool surroundingBlocked_ = false;
     bool terminalInput_ = false;
@@ -864,10 +894,13 @@ int main() {
     ibus_factory_add_engine(factory, independentImmediateName, viet_engine_get_type());
 #if IBUS_CHECK_VERSION(1, 5, 27)
     unsigned engineId = 0;
-    // Only the immediate variants need a client ID to interpret the offsets.
+    // Both sets of engines use the client ID for GTK Firefox boundaries.
+    // Immediate variants also need it to interpret surrounding offsets.
     g_signal_connect(factory, "create-engine", G_CALLBACK(+[](IBusFactory *factory,
                      const gchar *name, gpointer data) -> IBusEngine * {
-        if (!isImmediateEngine(name)) {
+        const std::string_view engineName(name);
+        if (!isImmediateEngine(engineName) && engineName != telexName &&
+            engineName != vniName && engineName != independentName) {
             return nullptr;
         }
         auto &id = *static_cast<unsigned *>(data);

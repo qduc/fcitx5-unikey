@@ -39,6 +39,9 @@ public:
         check(context_ != nullptr, "Create IBus input context");
         g_signal_connect(context_, "commit-text",
                          G_CALLBACK(+[](IBusInputContext *, IBusText *text, Client *client) {
+                             if (client->preedit_.empty()) {
+                                 ++client->bareCommits_;
+                             }
                              client->replace(std::min(client->caret_, client->anchor_),
                                              std::max(client->caret_, client->anchor_),
                                              ibus_text_get_text(text));
@@ -141,6 +144,7 @@ public:
     }
 
     unsigned deletions() const { return deletions_; }
+    unsigned bareCommits() const { return bareCommits_; }
     void feedback(bool enabled) { feedback_ = enabled; }
 
 private:
@@ -177,6 +181,7 @@ private:
     guint anchor_ = 0;
     guint preeditCaret_ = 0;
     unsigned deletions_ = 0;
+    unsigned bareCommits_ = 0;
     bool feedback_;
     bool utf16_;
 };
@@ -582,6 +587,62 @@ void testFirefoxDelayedPreedit(IBusBus *bus) {
     }
 }
 
+void testFirefoxQueuedWords(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-telex-immediate");
+    client.field("đ !", 3, 3);
+    client.key(IBUS_KEY_Left, 0, false);
+    client.field("đ !", 2, 2, false);
+    client.feedback(false);
+    // A leading Telex x can modify an existing word. Its first report
+    // arrives after the entire phrase, followed by stale visible preedit.
+    client.type("xin chaof. ");
+    client.report("đ !", 2, 2);
+    client.report("đ xi!", 4, 4);
+    client.expectField("đ xin chào. !", 12);
+    check(client.bareCommits() == 0, "Firefox never receives a bare boundary after punctuation");
+    client.focusOut();
+}
+
+void testFirefoxStaleWordAfterBoundary(IBusBus *bus) {
+    for (const auto *engine : {"fcitx5-unikey-telex-immediate", "fcitx5-unikey-vni-immediate",
+                               "viet-vni-immediate"}) {
+        const bool telex = std::string_view(engine) == "fcitx5-unikey-telex-immediate";
+        for (bool space : {true, false}) {
+            Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+            client.focusIn();
+            client.select(bus, engine);
+            client.field("đ ", 2, 2);
+            client.feedback(false);
+            client.type(telex ? "xin tieengs vieetj." : "xin tie6ng1 vie6t5.");
+            if (space) {
+                client.key(' ');
+            }
+            const std::string prefix = space ? "đ xin tiếng việt. " : "đ xin tiếng việt.";
+            const guint caret = space ? 18 : 17;
+            client.expectField(prefix, caret);
+            // A fragment of an earlier word must not turn a new word's
+            // first x or a literal digit into a tone change.
+            client.report("đ xin tiếng", 11, 11);
+            client.type(telex ? "xin " : "2 ");
+            client.expectField(prefix + (telex ? "xin " : "2 "), caret + (telex ? 4 : 2));
+            check(client.deletions() == 0, "A stale preedit cannot consume a new word's first key");
+            client.focusOut();
+        }
+    }
+}
+
+void testFirefoxPreeditBoundaries(IBusBus *bus) {
+    Client client(bus, false, false, "gtk3-im:firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni");
+    client.type("xin chao2. ");
+    client.expect("xin chào. ");
+    check(client.bareCommits() == 0, "Firefox preedit uses composition for standalone boundaries");
+    client.focusOut();
+}
+
 void testFirefoxPreeditAndRetone(IBusBus *bus) {
     for (const auto *engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate",
                                "fcitx5-unikey-telex-immediate"}) {
@@ -916,6 +977,9 @@ int main() {
     testRetoneAfterResetAndNavigation(bus);
 #if IBUS_CHECK_VERSION(1, 5, 27)
     testFirefoxDelayedPreedit(bus);
+    testFirefoxQueuedWords(bus);
+    testFirefoxStaleWordAfterBoundary(bus);
+    testFirefoxPreeditBoundaries(bus);
     testFirefoxPreeditAndRetone(bus);
     testFirefoxPreeditSpaceFeedback(bus);
 #endif
