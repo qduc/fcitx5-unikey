@@ -230,8 +230,8 @@ Result Editor::handle(Event event, const Context &context) {
                 if (!context.requireConfirmedSource ||
                     confirmsWord(context.snapshot, session_.word())) {
                     replace(session_.word(), text_);
-                } else if (auto edit = reconcileRaw(context.snapshot, context.previousSource,
-                                                    session_.word(), text_)) {
+                } else if (auto edit = reconcileRewrite(
+                               context.snapshot, context.previousSource, session_.word(), text_)) {
                     result.edits.push_back(std::move(*edit));
                 }
                 session_.clearWord();

@@ -68,9 +68,11 @@ private:
     bool ignoredDelete_ = false;
 };
 
-// Produce the same raw spelling from either side of a same-width rewrite.
-std::optional<Edit> reconcileRaw(const Snapshot &snapshot, std::string_view previous,
-                                 std::string_view current, std::string_view raw);
+// Require one suffix edit that produces the target from either side of
+// a verified same-width replacement. Only a VNI modifier can retone it.
+std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view previous,
+                                     std::string_view current, std::string_view target,
+                                     bool vniModifier = false);
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &snapshot,
               const std::string &before, const std::string &after);

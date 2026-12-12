@@ -85,19 +85,24 @@ static size_t commonPrefixBytes(std::string_view before, std::string_view after)
     return bytes;
 }
 
-std::optional<Edit> reconcileRaw(const Snapshot &snapshot, std::string_view previous,
-                                 std::string_view current, std::string_view raw) {
+std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view previous,
+                                     std::string_view current, std::string_view target,
+                                     bool vniModifier) {
     const auto n = utf8::lengthValidated(previous);
+    const auto targetLength = utf8::lengthValidated(target);
     if (!confirmsWord(snapshot, previous) || n != utf8::lengthValidated(current) ||
-        current == previous || !raw.starts_with(previous) || raw.size() <= previous.size() ||
-        utf8::lengthValidated(raw) == utf8::INVALID_LENGTH) {
+        current == previous || targetLength == utf8::INVALID_LENGTH) {
         return std::nullopt;
     }
-    // Only replace the divergent suffix. The reported spelling is preserved
-    // in full, even if the client never applied our last edit.
     const auto bytes = commonPrefixBytes(previous, current);
+    const bool raw = target.starts_with(previous) && target.size() > previous.size();
+    const bool retone = vniModifier && targetLength == n &&
+                        target.starts_with(previous.substr(0, bytes));
+    if (!raw && !retone) {
+        return std::nullopt;
+    }
     return Edit{Action::Commit, n - utf8::lengthValidated(previous.substr(0, bytes)),
-                std::string(raw.substr(bytes))};
+                std::string(target.substr(bytes))};
 }
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &st,

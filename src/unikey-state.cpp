@@ -317,8 +317,11 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
-            if (auto raw = viet::reconcileRaw(snapshot, previous, before, editor_.history().word())) {
-                execute(*raw, snapshot.cursor);
+            const bool modifier = *engine_->config().im == UkVni &&
+                                  event.key >= '0' && event.key <= '9';
+            if (auto replacement = viet::reconcileRewrite(
+                    snapshot, previous, before, editor_.history().word(), modifier)) {
+                execute(*replacement, snapshot.cursor);
                 continue;
             }
             pending_ = PendingRewrite{before, edit, std::string(1, static_cast<char>(event.key))};

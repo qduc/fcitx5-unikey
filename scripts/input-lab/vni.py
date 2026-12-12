@@ -181,6 +181,7 @@ def run(kb, server, proc, app, module, field, out):
     else:
         trial("commit-boundary", "cá ", "ca1 ")
     trial("repeat-tone", "ca1 ", "ca11 ")
+    trial("consecutive-modifiers", "cà ấ " * 5, "ca12 a61 " * 5)
     trial("shape-and-tone", "tiếng ", "tie6ng1 ")
     trial("grave-tone", "chào ", "chao2 ")
     trial("continuous-sentence", "xin chào tiếng việt. " * 3, "xin chao2 tie6ng1 vie6t5. " * 3)
