@@ -1,0 +1,90 @@
+--- a/src/plugins/platforms/wayland/qwaylandtextinputv3.cpp
++++ b/src/plugins/platforms/wayland/qwaylandtextinputv3.cpp
+@@ -65,6 +65,7 @@
+ 
+     if (m_enteredSurface == surface) {
+         enable();
++        m_needsFullState = true;
+         m_enabledSurface = surface;
+ 
+         updateState(supportedQueries3, update_state_enter);
+@@ -118,6 +119,7 @@
+ 
+     if (m_focusedSurface == surface) {
+         enable();
++        m_needsFullState = true;
+         m_enabledSurface = surface;
+ 
+         updateState(supportedQueries3, update_state_enter);
+@@ -393,8 +395,11 @@
+     if (!surface || (surface != m_enabledSurface))
+         return;
+ 
+-    queries &= supportedQueries3;
+-    bool needsCommit = false;
++    // A text-input-v3 enable request invalidates the compositor's state.
++    // Republish all supported state even when values match the previous field.
++    const bool fullState = m_needsFullState;
++    queries = fullState ? supportedQueries3 : queries & supportedQueries3;
++    bool needsCommit = fullState;
+ 
+     QInputMethodQueryEvent event(queries);
+     QCoreApplication::sendEvent(QGuiApplication::focusObject(), &event);
+@@ -410,7 +415,7 @@
+         const QRect &nativeRect = QHighDpi::toNativePixels(windowRect, QGuiApplication::focusWindow());
+         const QMargins margins = window->clientSideMargins();
+         const QRect &surfaceRect = nativeRect.translated(margins.left(), margins.top());
+-        if (surfaceRect != m_cursorRect) {
++        if (fullState || surfaceRect != m_cursorRect) {
+             set_cursor_rectangle(surfaceRect.x(), surfaceRect.y(), surfaceRect.width(), surfaceRect.height());
+             m_cursorRect = surfaceRect;
+             needsCommit = true;
+@@ -476,7 +481,7 @@
+         }
+         qCDebug(qLcQpaWaylandTextInput) << "Modified surrounding_text: " << text << cursor << anchor;
+ 
+-        if (m_surroundingText != text || m_cursorPos != cursor || m_anchorPos != anchor) {
++        if (fullState || m_surroundingText != text || m_cursorPos != cursor || m_anchorPos != anchor) {
+             qCDebug(qLcQpaWaylandTextInput) << "Current surrounding_text: " << m_surroundingText << m_cursorPos << m_anchorPos;
+             qCDebug(qLcQpaWaylandTextInput) << "New surrounding_text: " << text << cursor << anchor;
+ 
+@@ -487,7 +492,7 @@
+             if (m_condReselection) {
+                 qCDebug(qLcQpaWaylandTextInput) << "\"commit\" is disabled when Reselection by changing focus";
+                 m_condReselection = false;
+-                needsCommit = false;
++                needsCommit = fullState;
+ 
+             }
+ 
+@@ -507,7 +512,7 @@
+         qCDebug(qLcQpaWaylandTextInput) << m_contentHint << contentType.hint;
+         qCDebug(qLcQpaWaylandTextInput) << m_contentPurpose << contentType.purpose;
+ 
+-        if (m_contentHint != contentType.hint || m_contentPurpose != contentType.purpose) {
++        if (fullState || m_contentHint != contentType.hint || m_contentPurpose != contentType.purpose) {
+             qCDebug(qLcQpaWaylandTextInput) << "set_content_type: " << contentType.hint << contentType.purpose;
+             set_content_type(contentType.hint, contentType.purpose);
+ 
+@@ -517,8 +522,10 @@
+         }
+     }
+ 
+-    if (needsCommit)
++    if (needsCommit) {
+         commit();
++        m_needsFullState = false;
++    }
+ }
+ 
+ void QWaylandTextInputv3::setCursorInsidePreedit(int cursor)
+--- a/src/plugins/platforms/wayland/qwaylandtextinputv3_p.h
++++ b/src/plugins/platforms/wayland/qwaylandtextinputv3_p.h
+@@ -126,6 +126,7 @@
+ 
+     uint m_currentSerial = 0;
+ 
++    bool m_needsFullState = false;
+     bool m_condReselection = false;
+     QLocale m_locale;
+ 

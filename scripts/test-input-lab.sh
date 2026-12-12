@@ -39,7 +39,7 @@ client_env=(LAB_WEBKIT_ADAPTER="${LAB_WEBKIT_ADAPTER:-0}"
             LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
             LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
             LAB_QT_IBUS_PORTAL="${LAB_QT_IBUS_PORTAL:-0}"
-            XVFB="${XVFB:-Xvfb}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}"
+            XVFB="${XVFB:-Xvfb}" SWAY="${SWAY:-sway}" TRACE_WAYLAND="${TRACE_WAYLAND:-0}"
             LAB_QT5_PYTHON="${LAB_QT5_PYTHON:-}" LAB_QT5_PATH="${LAB_QT5_PATH:-}"
             LAB_QT5_PLUGINS="${LAB_QT5_PLUGINS:-}" LAB_QT6_PLUGINS="${LAB_QT6_PLUGINS:-}")
 record_build() {
@@ -85,7 +85,7 @@ if [[ ${VNI_HOST:-fcitx} == ibus && $im == unikey ]]; then
     }
     component=$(find "$build/ibus/components" -name fcitx5-unikey.xml -print -quit)
     test -n "$component" || { echo "Configure ENABLE_IBUS=ON and ENABLE_TEST=ON" >&2; exit 2; }
-    { kwin_wayland --version; ibus-daemon --version; } >"$logs/versions.txt"
+    ibus-daemon --version >"$logs/versions.txt"
     record_build "$build/bin/ibus-engine-fcitx5-unikey" "$@"
     env -i "${client_env[@]}" ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" LANG=C.UTF-8 \
         PYTHONPATH="$PWD/scripts/browser" LIBGL_ALWAYS_SOFTWARE=1 VNI_COMPOSER="$composer" \
@@ -156,7 +156,6 @@ Name=$im
 0=Default
 CONF
 {
-    kwin_wayland --version
     printf "FIREFOX_DISABLE_WAYLAND_VSYNC=%s\n" "${FIREFOX_DISABLE_WAYLAND_VSYNC:-0}"
     printf "Fcitx5 "
     fcitx5 --version

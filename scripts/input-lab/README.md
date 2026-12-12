@@ -280,7 +280,8 @@ PyQt5. Set `LAB_QT5_PYTHON` and `LAB_QT5_PATH` to absolute paths for a
 separate Python and bindings directory if needed. To select matching
 platform plugins use `LAB_QT5_PLUGINS` or `LAB_QT6_PLUGINS`. These overrides
 apply only to the corresponding client. See [isolated X11 and
-XWayland](X11.md) and the [Bubblewrap fixture](SANDBOX.md) for setup.
+XWayland](X11.md), [headless Sway](wlroots/README.md) and the
+[Bubblewrap fixture](SANDBOX.md) for setup.
 
 Native clients default to Wayland and exercise the Wayland protocol, IBus
 and Fcitx D-Bus. X11 and XWayland exercise the two toolkit modules.

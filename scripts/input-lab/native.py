@@ -103,7 +103,15 @@ def check_runtime(app, module, runtime):
     if app.startswith("qt"):
         platform = "xcb" if x11 else "wayland"
         plugins = os.environ.get(f"LAB_{app.upper()}_PLUGINS")
-        if module != "wayland":
+        if module == "wayland" and app == "qt6" and plugins:
+            for directory in plugins.split(os.pathsep):
+                plugin = Path(directory) / "platforms" / "libqwayland.so"
+                if plugin.is_file():
+                    loaded = runtime.get("platform_plugin")
+                    if not loaded or not plugin.samefile(loaded):
+                        raise RuntimeError(f"Expected Qt6 Wayland platform plugin {plugin}, got {loaded}")
+                    break
+        elif module != "wayland":
             plugin = runtime.get("plugin")
             if not plugin or (plugins and not Path(plugin).samefile(
                     Path(plugins.split(os.pathsep)[0]) / "platforminputcontexts" / Path(plugin).name)):
@@ -294,6 +302,9 @@ def qt(version):
             self.runtime = dict(widget=base.__name__, version=QtCore.qVersion(),
                                 plugin=loaded_library(f"lib{plugin}platforminputcontextplugin.so"),
                                 platform=application.platformName())
+            if version == "6" and self.runtime["platform"] == "wayland":
+                self.runtime.update(platform_plugin=loaded_library("libqwayland.so"),
+                                    wayland_client=loaded_library("libQt6WaylandClient.so"))
 
         def read(self):
             widget = self.widget

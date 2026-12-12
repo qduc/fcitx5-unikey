@@ -135,7 +135,7 @@ def main():
     parser.add_argument("logs", type=Path)
     parser.add_argument("--gtk", choices=["3.0", "4.0"], action="append")
     parser.add_argument("--qt", choices=["5", "6"], action="append")
-    parser.add_argument("--display", choices=["wayland", "xwayland", "x11"])
+    parser.add_argument("--display", choices=["wayland", "sway", "xwayland", "x11"])
     parser.add_argument("--sandbox", action="store_true")
     parser.add_argument("--app", choices=["electron", "chromium", "firefox", "webkit"], action="append")
     parser.add_argument("--field", choices=["input", "textarea", "contenteditable",
@@ -183,6 +183,11 @@ def main():
         if "wayland" in (args.module or []):
             parser.error("Wayland text input requires a native Wayland client")
         args.module = args.module or ["fcitx", "ibus"]
+    if args.display == "sway":
+        if (args.app or not (args.gtk or args.qt) or os.environ.get("NATIVE_IBUS") or
+                args.module not in (None, ["wayland"])):
+            parser.error("Sway requires native GTK or Qt and the Fcitx Wayland frontend")
+        args.module = ["wayland"]
     if args.display == "wayland" and any(app in ("electron", "chromium") for app in (args.app or [])):
         if args.module and args.module != ["wayland"]:
             parser.error("Chromium and Electron use X11 for GTK input modules")
@@ -208,7 +213,12 @@ def main():
         if args.display == "x11":
             from x11 import private_x11
             kb = stack.enter_context(private_x11(args.logs))
+        elif args.display == "sway":
+            from wlroots import private_sway
+            kb = stack.enter_context(private_sway(args.logs))
         else:
+            with (args.logs / "versions.txt").open("a") as versions:
+                sp.run(["kwin_wayland", "--version"], stdout=versions, check=True)
             kb = stack.enter_context(private_session(
                 args.logs, start_input_method=args.display != "xwayland"))
             if args.display == "xwayland":

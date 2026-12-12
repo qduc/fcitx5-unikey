@@ -52,6 +52,8 @@ def focused_context(kb, module):
     ).unpack()
     contexts = CONTEXT.findall(debug)
     frontend = "dbus" if module == "fcitx" else module
+    if module == "wayland":
+        frontend = getattr(kb, "wayland_frontend", "wayland")
     if len(contexts) != 1 or contexts[0][2] != frontend:
         raise RuntimeError(f"Expected a single focused {frontend} context in DebugInfo: {debug}")
     context, program, frontend, flags = contexts[0]
