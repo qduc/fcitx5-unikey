@@ -1,3 +1,21 @@
+diff --git a/Source/WebCore/editing/Editor.cpp b/Source/WebCore/editing/Editor.cpp
+index 90bb0ef..9df8a81 100644
+--- a/Source/WebCore/editing/Editor.cpp
++++ b/Source/WebCore/editing/Editor.cpp
+@@ -2466,6 +2466,13 @@ void Editor::setComposition(const String& passedText, SetCompositionMode mode)
+     m_customCompositionHighlights.clear();
+     m_customCompositionAnnotations.clear();
+ 
++    // Removing an editable can detach its composition node before we cancel it.
++    // The focused editor then belongs to a different editable.
++    if (mode == CancelComposition && previousCompositionNode && !previousCompositionNode->isConnected()) {
++        TypingCommand::closeTyping(document);
++        return;
++    }
++
+     if (CheckedPtr cache = document->existingAXObjectCache(); cache && previousCompositionNode)
+         cache->onTextCompositionChange(*previousCompositionNode, CompositionState::Ended, false, text, m_compositionStart, m_isHandlingAcceptedCandidate);
+ 
 diff --git a/Source/WebKit/Shared/EditorState.h b/Source/WebKit/Shared/EditorState.h
 index 02f0eb7..b19b987 100644
 --- a/Source/WebKit/Shared/EditorState.h
@@ -167,7 +185,7 @@ index cc441df..184152b 100644
  #endif
  
 diff --git a/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp b/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
-index 745436b..8d37cdc 100644
+index 745436b..f153fac 100644
 --- a/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp
 @@ -275,6 +275,10 @@ void WebPage::getPlatformEditorState(LocalFrame& frame, EditorState& result) con
@@ -181,7 +199,7 @@ index 745436b..8d37cdc 100644
          auto selectionStart = selection.visibleStart();
          auto editableRange = makeSimpleRange(startOfEditableContent(selectionStart), endOfEditableContent(selectionStart));
          auto compositionRange = frame.editor().compositionRange();
-@@ -349,14 +353,21 @@ void WebPage::sendInputMethodState(Element* element, InhibitOnScreenKeyboard inh
+@@ -349,14 +353,28 @@ void WebPage::sendInputMethodState(Element* element, InhibitOnScreenKeyboard inh
  {
      auto state = inputMethodStateForElement(element);
  
@@ -200,9 +218,16 @@ index 745436b..8d37cdc 100644
 +    m_inputMethodElement = state ? element : nullptr;
      m_inputMethodState = state;
      send(Messages::WebPageProxy::SetInputMethodState(state));
-+    // The UI filter drops cached surrounding text when the editable changes.
-+    if (hasNewFocusSession)
++    if (hasNewFocusSession) {
++        // An active draft can outlive the element removed by a DOM replacement.
++        // Clear it before the next key event can select the detached range.
++        if (RefPtr editor = element->document().editor()) {
++            if (RefPtr node = editor->compositionNode(); node && !node->isConnected())
++                editor->cancelComposition();
++        }
++        // The UI filter drops cached surrounding text when the editable changes.
 +        scheduleFullEditorStateUpdate();
++    }
  }
  
  void WebPage::resetInputMethodStateAfterBlur(Element& element)
