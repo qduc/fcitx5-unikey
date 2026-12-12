@@ -40,6 +40,7 @@ public:
     void updatePreedit();
 
     bool immediateCommitMode() const;
+    bool forcePreedit() const;
     viet::ClientPolicy clientPolicy() const;
     void reset(bool preserveSelection = false);
 

@@ -12,6 +12,8 @@
 #include <fcitx-config/enum.h>
 #include <fcitx-config/option.h>
 #include <fcitx-utils/i18n.h>
+#include <string>
+#include <vector>
 
 namespace fcitx {
 
@@ -68,6 +70,9 @@ FCITX_CONFIGURATION(
         _("Allow to modify surrounding text (experimental)"), false};
     Option<bool> immediateCommit{this, "ImmediateCommit",
                                  _("Immediate Commit Mode"), false};
+    Option<std::vector<std::string>> preeditApplications{
+        this, "PreeditApplications",
+        _("Use preedit only in these applications (exact program names)"), {}};
     Option<bool> libreOfficeDirectEditing{
         this, "LibreOfficeDirectEditing",
         _("Allow immediate editing in LibreOffice with the Fcitx D-Bus module (experimental)"),

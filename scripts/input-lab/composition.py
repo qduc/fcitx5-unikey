@@ -69,6 +69,7 @@ def caret_position(state):
 
 def run(kb, server, proc, app, module, field, out, args, repeat):
     configured = os.environ["VNI_IMMEDIATE_COMMIT"] == "True"
+    preedit_app = os.environ.get("LAB_PREEDIT_APPLICATION")
     failed = False
     requested = set(args.operation or [])
     available = set()
@@ -177,6 +178,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                       sandbox=os.environ.get("LAB_SANDBOX"),
                       app=app, module=module, field=field, operation=operation,
                       expected=expected, configured_immediate=configured)
+        if preedit_app:
+            result["preedit_application"] = preedit_app
         print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
         print(app, module, field, operation, result["status"], result.get("reason", ""))
 
@@ -226,7 +229,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         write("setup", None, dict(status="error", reason=str(error)))
         return True
 
-    reedit = configured and caps["surrounding"]
+    forced = preedit_app and not NATIVE and caps["program"] == preedit_app
+    reedit = configured and caps["surrounding"] and not forced
     if NATIVE:
         hybrid = reedit and "policy=preedit-retone" in caps["probe"]
     else:
@@ -333,6 +337,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             state["context"] = trial_caps
             if configured and trial_caps["surrounding"] != caps["surrounding"]:
                 raise RuntimeError("focused surrounding-text capability changed during suite")
+            if preedit_app and trial_caps.get("program") != caps.get("program"):
+                raise RuntimeError("focused program changed during preedit override trial")
             ok = True
             for keys_before_sample, *expected_sample in checkpoints:
                 press(keys_before_sample)

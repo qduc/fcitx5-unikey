@@ -322,6 +322,19 @@ preedit paths. Tests also cover Backspace in and between words, a non-BMP
 prefix, two lines and mixed-language text. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
 
+To test the Fcitx [per-app preedit list](../../README.md#application-compatibility)
+without changing desktop settings, use the exact `context.program` from
+an earlier report. For example, this GTK3 D-Bus client reports `native.py`
+on the test machine.
+
+```sh
+LAB_PREEDIT_APPLICATION=native.py scripts/test-input-lab.sh --vni --gtk 3.0 --module fcitx --display x11
+```
+
+The launcher keeps both editing options enabled. An exact match must show
+preedit in the editor. A different name leaves the original checks in place.
+The JSON contains the requested name, the observed program and the mode.
+
 Firefox on the GTK Fcitx module can reset its input context on each
 commit. With the immediate option enabled and usable surrounding text,
 it composes fresh words in preedit and edits committed words directly.

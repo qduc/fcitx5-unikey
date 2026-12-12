@@ -25,7 +25,16 @@ for option in "$@"; do
     esac
 done
 composer=${VNI_COMPOSER:-unikey}
+preedit_app=${LAB_PREEDIT_APPLICATION:-}
+if [[ -n $preedit_app ]]; then
+    if [[ ${VNI_HOST:-fcitx} != fcitx || $im != unikey || $preedit_app =~ [[:cntrl:]] ||
+          $preedit_app == *\\* || $preedit_app == ' '* || $preedit_app == *' ' ]]; then
+        echo 'LAB_PREEDIT_APPLICATION needs a single plain Fcitx program name and --vni or --telex.' >&2
+        exit 2
+    fi
+fi
 client_env=(LAB_WEBKIT_ADAPTER="${LAB_WEBKIT_ADAPTER:-0}"
+            LAB_PREEDIT_APPLICATION="$preedit_app"
             LAB_WEBKIT_LIBRARY_DIR="${LAB_WEBKIT_LIBRARY_DIR:-}"
             LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
             LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
@@ -44,6 +53,7 @@ record_build() {
             git diff --quiet HEAD -- src core vni ibus unikey scripts || echo "modified checkout"
         fi
         sha256sum "$artifact"
+        printf 'LAB_PREEDIT_APPLICATION=%q\n' "$preedit_app"
         printf 'LAB_GTK4_MODULE_PATH=%s\n' "${LAB_GTK4_MODULE_PATH:-}"
         printf 'LAB_GTK4_LIBRARY_DIR=%s\n' "${LAB_GTK4_LIBRARY_DIR:-}"
         printf 'LAB_WEBKIT_LIBRARY_DIR=%s\n' "${LAB_WEBKIT_LIBRARY_DIR:-}"
@@ -111,6 +121,9 @@ ModifySurroundingText=$immediate
 SpellCheck=True
 AutoNonVnRestore=True
 CONF
+    if [[ -n $preedit_app ]]; then
+        printf '\n[PreeditApplications]\n0=%s\n' "$preedit_app" >> "$config/conf/unikey.conf"
+    fi
 else
     c++ -std=c++20 -shared -fPIC scripts/input-lab/probe.cpp \
         $(pkg-config --cflags --libs Fcitx5Core) -o "$home/libinputprobe.so"

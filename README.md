@@ -42,6 +42,23 @@ A client that visibly appends a replacement without deleting its source
 also falls back to preedit until the context resets. The first duplicate
 may need manual correction.
 
+To prevent the first bad rewrite in a particular app, add its exact Fcitx
+program name to the end of `~/.config/fcitx5/conf/unikey.conf`. For example,
+if Fcitx identifies two troublesome clients as `my-editor` and
+`gtk3-im:my-editor`, use
+
+```ini
+[PreeditApplications]
+0=my-editor
+1=gtk3-im:my-editor
+```
+
+Use the program shown for the focused context in Fcitx DebugInfo. Names
+are case-sensitive, including any frontend prefix. This list is empty by
+default. A match disables both immediate commits and re-editing existing
+text, including the experimental Writer and VS Code options. Other apps
+keep their own delivery mode. Reload the Fcitx configuration after editing.
+
 In ordinary Firefox Wayland fields, the addon checks the word and caret
 before rewriting. If feedback is too late or ambiguous, a tone digit may
 remain literal or Shift+Shift may leave the word intact. For consistent

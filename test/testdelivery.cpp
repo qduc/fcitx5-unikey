@@ -395,12 +395,23 @@ void vsCodeRetone(TestEditor &editor) {
     }
 }
 
-void vsCodeGuard(TestEditor &editor) {
+void preeditOnly(TestEditor &editor) {
     vsCodePreedit(editor);
     editor.setDocument("má", 2);
     editor.report();
     editor.press({"2", "space"});
     editor.expect("má2 ", 4);
+}
+
+void immediateControl(TestEditor &editor) {
+    editor.report();
+    editor.press("c");
+    editor.expect("c", 1);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("1");
+    editor.expect("cá", 2);
 }
 
 void gtkFirefox(TestEditor &editor) {
@@ -440,6 +451,7 @@ struct Scenario {
     const char *program = "org.mozilla.firefox";
     Mode mode = Mode::Immediate;
     const char *frontend = "wayland";
+    bool preeditList = false;
 };
 
 constexpr std::array scenarios{
@@ -465,9 +477,14 @@ constexpr std::array scenarios{
     Scenario{"changed-word-append", changedWordAppend, "VNI", "editor"},
     Scenario{"changed-word-backspace", changedWordBackspace, "VNI", "editor"},
     Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
-    Scenario{"vscode-default", vsCodeGuard, "VNI", "com.microsoft.VSCode", Mode::Preedit},
-    Scenario{"vscode-immediate", vsCodeGuard, "VNI", "com.microsoft.VSCode", Mode::VSCodeImmediate},
-    Scenario{"vscode-other-id", vsCodeGuard, "VNI", "code", Mode::VSCodeRetone},
+    Scenario{"vscode-default", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::Preedit},
+    Scenario{"vscode-immediate", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::VSCodeImmediate},
+    Scenario{"vscode-other-id", preeditOnly, "VNI", "code", Mode::VSCodeRetone},
+    Scenario{"preedit-list", preeditOnly, "VNI", "gtk3-im:editor", Mode::Immediate, "ibus", true},
+    Scenario{"preedit-list-exact", immediateControl, "VNI", "editor", Mode::Immediate, "ibus", true},
+    Scenario{"preedit-list-office", preeditOnly, "VNI", "soffice.bin", Mode::Immediate, "dbus", true},
+    Scenario{"preedit-list-code", preeditOnly, "VNI", "com.microsoft.VSCode",
+             Mode::VSCodeRetone, "wayland", true},
 };
 
 void configure(Instance &instance, const Scenario &scenario) {
@@ -490,6 +507,13 @@ void configure(Instance &instance, const Scenario &scenario) {
     config.setValueByPath("ModifySurroundingText", mode == Mode::Immediate ? "False" : "True");
     if (mode == Mode::VSCodeRetone || mode == Mode::VSCodeImmediate) {
         config.setValueByPath("VSCodeSurroundingEditing", "True");
+    }
+    if (scenario.preeditList) {
+        config.setValueByPath("ModifySurroundingText", "True");
+        config.setValueByPath("LibreOfficeDirectEditing", "True");
+        config.setValueByPath("PreeditApplications/0", "soffice.bin");
+        config.setValueByPath("PreeditApplications/1", "gtk3-im:editor");
+        config.setValueByPath("PreeditApplications/2", "com.microsoft.VSCode");
     }
     config.setValueByPath("SpellCheck", "False");
     config.setValueByPath("Macro", "False");

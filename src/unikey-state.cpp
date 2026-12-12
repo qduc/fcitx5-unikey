@@ -15,6 +15,7 @@
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/text.h>
+#include <algorithm>
 
 namespace fcitx {
 namespace {
@@ -139,16 +140,23 @@ bool UnikeyState::canRetoneMarkedPreedit(KeySym sym) const {
            flags.test(CapabilityFlag::SurroundingText) &&
            !flags.testAny(CapabilityFlag::PasswordOrSensitive) &&
            !flags.test(CapabilityFlag::Terminal) && !flags.test(CapabilityFlag::Url) &&
-           !feedback_.preeditOnly() && !editor_.composing() && atBeginning() &&
+           !forcePreedit() && !feedback_.preeditOnly() && !editor_.composing() && atBeginning() &&
            ((*config.im == UkVni && sym >= FcitxKey_0 && sym <= FcitxKey_5) ||
             telexToneKey(*config.im, sym));
+}
+
+bool UnikeyState::forcePreedit() const {
+    const auto &program = ic_->program();
+    const auto &apps = *engine_->config().preeditApplications;
+    return !program.empty() && std::find(apps.begin(), apps.end(), program) != apps.end();
 }
 
 viet::ClientPolicy UnikeyState::clientPolicy() const {
     const auto &config = engine_->config();
     auto policy = viet::policyFor(ic_->program(), ic_->frontendName() == "dbus",
                                   *config.libreOfficeDirectEditing && *config.immediateCommit);
-    if (feedback_.preeditOnly() || ic_->capabilityFlags().test(CapabilityFlag::Terminal) ||
+    if (forcePreedit() || feedback_.preeditOnly() ||
+        ic_->capabilityFlags().test(CapabilityFlag::Terminal) ||
         ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
         policy.preeditOnly = true;
     }

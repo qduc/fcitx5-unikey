@@ -36,6 +36,7 @@ foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           changed-word-append changed-word-backspace
                           delayed-caret caret-move-and-type confirmed-caret-move
                           vscode-retone vscode-default vscode-immediate vscode-other-id
+                          preedit-list preedit-list-exact preedit-list-office preedit-list-code
                           overlapping-tones delayed-raw-restore unconfirmed-literal
                           firefox-dbus firefox-ibus)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
