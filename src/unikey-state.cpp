@@ -69,7 +69,8 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     constexpr size_t maxHeldKeys = 512;
     if (pending_ && pending_->edit && pending_->literal.size() < maxHeldKeys &&
         !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
-        ic_->hasFocus() && verifyRewrites() && !hasActiveSelection()) {
+        ic_->hasFocus() && verifyRewrites() && !hasActiveSelection() &&
+        !pendingCaretMoved(editSnapshot())) {
         const auto key = normalizedKey(keyEvent.rawKey().sym());
         if ((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
             key == FcitxKey_BackSpace) {
@@ -224,6 +225,12 @@ bool UnikeyState::verifyRewrites() const {
            !ic_->capabilityFlags().test(CapabilityFlag::Url);
 }
 
+bool UnikeyState::pendingCaretMoved(const viet::Snapshot &snapshot) const {
+    return pending_ &&
+           viet::classifyCursor(snapshot, true, true, pending_->before, {}) ==
+               viet::CursorChange::Moved;
+}
+
 // Hold the entire edit until the host acknowledges its source. No text is
 // removed while waiting. Resolve before passing any later key to the client.
 void UnikeyState::checkPendingRewrite(bool final) {
@@ -239,11 +246,13 @@ void UnikeyState::checkPendingRewrite(bool final) {
         return;
     }
     const bool active = ic_->hasFocus() && verifyRewrites() && !st.selected;
-    // A pending edit belongs to the old caret. A real move also rules out
-    // committing any literal fallback at the new location.
-    if (active && viet::classifyCursor(st, true, true, pending_->before, {}) ==
-                      viet::CursorChange::Moved) {
-        clearImmediateCommitHistory();
+    // Firefox can expose the new text before its matching caret. Keep the
+    // request inert while reports settle. If the caret is still elsewhere
+    // at the next key press or deadline, discard even the literal fallback.
+    if (active && pendingCaretMoved(st)) {
+        if (final) {
+            clearImmediateCommitHistory();
+        }
         return;
     }
     FCITX_UNIKEY_DEBUG() << "[pending] final=" << final << " active=" << active
@@ -506,19 +515,18 @@ viet::Snapshot UnikeyState::editSnapshot() const {
 
 void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
+    auto change = viet::classifyCursor(
+        snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
+        editor_.history().active(), editor_.history().word(), editor_.preedit(),
+        provisionalCursor_);
     // A client may replace a word in place without moving the caret. Once
     // it has acknowledged our spelling, the next conflicting report is
     // evidence of an external edit. Clients which never acknowledged it
     // can still be reporting the old document while we type.
     if (wordConfirmed_ && snapshot.valid && !snapshot.selected && !snapshot.url &&
         !viet::confirmsWord(snapshot, editor_.history().word())) {
-        clearImmediateCommitHistory();
-        reset();
+        change = viet::CursorChange::Moved;
     }
-    const auto change = viet::classifyCursor(
-        snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
-        editor_.history().active(), editor_.history().word(), editor_.preedit(),
-        provisionalCursor_);
     if (change == viet::CursorChange::Ignore) {
         return;
     }

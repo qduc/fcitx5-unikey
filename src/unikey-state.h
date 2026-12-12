@@ -113,6 +113,7 @@ private:
     std::string previousSource_;
     viet::ClientFeedback feedback_;
     bool verifyRewrites() const;
+    bool pendingCaretMoved(const viet::Snapshot &snapshot) const;
     void scheduleSurroundingRefresh();
     void observeCursor();
     viet::Snapshot editSnapshot() const;

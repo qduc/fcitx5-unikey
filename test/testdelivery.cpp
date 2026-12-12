@@ -145,6 +145,31 @@ void delayedBeforeSuffix(WaylandEditor &editor) {
     editor.expect("cá cuối", 2);
 }
 
+void delayedCaret(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space", "t", "i", "e", "6", "n"});
+    editor.expect("chao", 4);
+    // Firefox can publish the new text first and its caret in a later
+    // Wayland update, before the next keystroke arrives.
+    editor.report("cha", 3);
+    editor.report("chao", 3);
+    editor.expect("chao", 4);
+    editor.report();
+    editor.press({"g", "1", "space"});
+    editor.report();
+    editor.expect("chào tiếng ", 11);
+}
+
+void caretMoveAndType(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.setDocument("ca", 1);
+    editor.report();
+    editor.press("x");
+    editor.report();
+    editor.expect("cxa", 2);
+}
+
 void reorderedReport(WaylandEditor &editor) {
     editor.report();
     editor.press({"c", "a"});
@@ -209,6 +234,20 @@ void vniInsideWord(WaylandEditor &editor) {
     editor.expect("test cán", 7);
 }
 
+void confirmedCaretMove(WaylandEditor &editor) {
+    editor.setDocument("test ", 5);
+    editor.report();
+    for (const auto *key : {"c", "a", "n"}) {
+        editor.press(key);
+        editor.report();
+    }
+    editor.expect("test can", 8);
+    editor.setDocument("test can", 7);
+    editor.report();
+    editor.press("1");
+    editor.expect("test cán", 7);
+}
+
 void caretMove(WaylandEditor &editor) {
     editor.setDocument("!", 0);
     editor.report();
@@ -263,6 +302,9 @@ struct Scenario {
 constexpr std::array scenarios{
     Scenario{"delayed-report", delayedReport},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
+    Scenario{"delayed-caret", delayedCaret},
+    Scenario{"caret-move-and-type", caretMoveAndType},
+    Scenario{"confirmed-caret-move", confirmedCaretMove},
     Scenario{"vni-inside-word", vniInsideWord},
     Scenario{"reordered-report", reorderedReport},
     Scenario{"surplus-backspace", surplusBackspace},
