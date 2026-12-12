@@ -629,6 +629,23 @@ void testDeferredInputAtSelection(IBusBus *bus) {
     client.focusOut();
 }
 
+void testDeferredInputInReplacedField(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("source ", 7, 7);
+    client.feedback(false);
+    client.type("ca");
+    client.expectField("source c", 8);
+
+    // An editor can replace the document without changing the IBus context.
+    // Tab must not flush the previous field's deferred 'a' here.
+    client.field("target ", 7, 7);
+    client.key(IBUS_KEY_Tab, 0, false);
+    client.expectField("target ", 7);
+    client.focusOut();
+}
+
 void testCaretReturnsToPendingPosition(IBusBus *bus) {
     Client client(bus, true);
     client.focusIn();
@@ -787,6 +804,7 @@ int main() {
     testFirefoxPreeditSpaceFeedback(bus);
 #endif
     testDeferredInputAtSelection(bus);
+    testDeferredInputInReplacedField(bus);
     testCaretReturnsToPendingPosition(bus);
     testDeferredRestoreAtMovedCaret(bus);
     testDelayedReportAfterReset(bus);

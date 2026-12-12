@@ -94,7 +94,7 @@ bool sameTextWithNormalizedSpaces(const std::string &left, const std::string &ri
 struct ExpectedChange {
     SurroundingText applied;
     std::optional<SurroundingText> ignoredDeletion;
-    std::optional<SurroundingText> deletionOnly;
+    std::optional<SurroundingText> intermediate;
     bool preeditCommit;
 
     bool matchesAppliedText(const SurroundingText &report) const {
@@ -106,7 +106,7 @@ struct ExpectedChange {
 
     bool matches(const SurroundingText &report) const {
         return (applied.samePositions(report) && matchesAppliedText(report)) ||
-               ignoredDeletion == report || deletionOnly == report;
+               ignoredDeletion == report || intermediate == report;
     }
 };
 
@@ -210,7 +210,12 @@ public:
         if (immediateRequested_ || event.type == viet::EventType::Text) {
             trace(immediate ? "mode=immediate" : "mode=preedit");
         }
-        const auto before = immediate ? editor_.history().word() : std::string();
+        std::string before;
+        if (immediate) {
+            before = editor_.history().word();
+        } else if (preeditWordStarts_ && observed_) {
+            before = editor_.preedit();
+        }
         auto result = editor_.handle(event, immediate
             ? viet::Context{{.appendSuffix = true, .delayedSurrounding = true},
                             observed_->snapshot(), true, true}
@@ -227,7 +232,7 @@ public:
             // A consumed preedit commit also changes the widget. Do not
             // let the next modifier re-edit text at the old caret.
             const bool trackCommit = preeditWordStarts_ && observed_ && result.consumed;
-            if (trackCommit && deliverTrackedEdits(engine, {}, result.edits, true)) {
+            if (trackCommit && deliverTrackedEdits(engine, before, result.edits, true)) {
                 trace("delivery=preedit-commit");
             } else {
                 if (trackCommit) {
@@ -368,15 +373,16 @@ public:
             }
             const bool appliedText = pending_->matchesAppliedText(incoming);
             if (!appliedText || !pending_->applied.samePositions(incoming)) {
-                const bool newSelection = incoming.selected() &&
-                                          observed_ != incoming && previous_ != incoming;
-                if (!appliedText && !newSelection) {
+                if (!appliedText && (observed_ == incoming || previous_ == incoming ||
+                                     pending_->intermediate == incoming ||
+                                     (retiredChange_ && retiredChange_->matches(incoming)))) {
                     // The client can report the old text or the state between
                     // DeleteSurroundingText and CommitText. Wait for both effects.
                     return false;
                 }
-                // The held keys belonged to the previous caret. In particular
-                // a later shortcut must not commit them over a new selection.
+                // An unexpected document can be a replacement widget in the
+                // same input context, even when the caret didn't move. Never
+                // drain the previous field's keys into it on a later shortcut.
                 discardDeferred();
                 retiredChange_ = std::move(pending_);
                 editor_.clearHistory();
@@ -642,10 +648,13 @@ private:
         if (remove) {
             if (length) {
                 pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);
-                pending_->deletionOnly = afterEdit(snapshot, remove, {}, 0);
+                pending_->intermediate = afterEdit(snapshot, remove, {}, 0);
             }
             ibus_engine_delete_surrounding_text(engine, -static_cast<gint>(remove),
                                                 static_cast<guint>(remove));
+        } else if (preeditCommit && !before.empty() && before != insert) {
+            // GTK may report the visible preedit just before a word boundary.
+            pending_->intermediate = afterEdit(snapshot, 0, before, viet::utf8::lengthValidated(before));
         }
         if (length) {
             ibus_engine_commit_text(engine, ibus_text_new_from_string(insert.c_str()));

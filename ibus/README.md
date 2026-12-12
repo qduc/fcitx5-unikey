@@ -40,7 +40,15 @@ fields. The engine needs client-reported text for the current focus
 before enabling immediate commits. It waits for an updated caret report
 after navigation. A plain Left or Right step can return to an earlier edit
 position when the client confirms the same text and the expected caret.
-A word that starts in preedit finishes in preedit. Missing, invalid or
+A word that starts in preedit finishes in preedit. With an identifiable
+GTK Firefox client, the immediate engines start new words in preedit and
+use confirmed surrounding text for re-editing. This keeps the original
+strokes through Firefox's input context resets.
+
+Input that overtakes an edit waits briefly for the client's response.
+The engine accepts the intermediate report between a deletion and an
+insertion. Changing the document, selection or caret cancels queued input
+so a later shortcut cannot flush it into another field. Missing, invalid or
 inconsistent feedback can switch the field to preedit for the current
 focus. Private fields avoid surrounding edits.
 Fields that report the terminal input purpose use preedit.
