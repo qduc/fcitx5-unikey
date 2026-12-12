@@ -1,0 +1,45 @@
+# Ngó Sen and VNI editing
+
+On 2026-12-12 we compared [Ngó Sen 1.15.3](https://github.com/ngosen/ngosen/tree/50cdb600863d55433b8dc386f878753dc5f4abba)
+in Gõ Sen mode with this fork at `bf2f27a` in Immediate Commit mode.
+Ngó Sen uses Rust Bamboo Core. We kept UniKey for its familiar VNI behavior.
+
+## What we observed
+
+We used VNI and clean Chrome and Firefox profiles on virtual KDE Wayland.
+Both engines passed address-bar autocomplete, continuous typing, the 500-key
+passage, Backspace and mixed text. Both produced the expected sentence in
+KWrite, VS Code and Konsole. The same four differences occurred in both
+browsers, accounting for 34/42 checks on Ngó Sen and 42/42 here.
+
+| Action | Ngó Sen | This fork |
+| --- | --- | --- |
+| Type `ca1`, Left, Right, `2` | cá2 | cà |
+| Press End then `2` in a field containing `má` | má2 | mà |
+| Navigate after `ca` in `left ca end`, press `1` | left ca1 end | left cá end |
+| Move the caret before the final `n` in `test can` via JavaScript, press `1` | test ánn | test cán |
+| Separate check, select all of `má` and press `2` | mà | 2 |
+
+These tests measure our preferred interactions. Ngó Sen distinguishes clicks,
+selections and navigation. The JavaScript case did not exercise a physical
+click. The [retone logic](https://github.com/ngosen/ngosen/blob/50cdb600/src/core/ngosen-state-retone.cpp)
+suggests a useful optional feature. Keep ordinary selection replacement
+distinct from retone and browser autocomplete.
+
+## Lessons for the fork
+
+- Track what we asked the application to change and what it has confirmed.
+  Check the intended suffix and UTF-8 boundaries before deletion. When the
+  report lags, consider bounded waiting and key replay. Cancel on focus change.
+- Both projects independently used empty commits to refresh Firefox. Ngó Sen
+  [limits requests](https://github.com/ngosen/ngosen/blob/50cdb600/src/core/ngosen-state-replace.cpp#L1634-L1674)
+  when reports are outstanding and avoids clients where an empty commit has
+  side effects. Investigate this before expanding our timer workaround.
+- Model delayed, reordered and missing reports with a [fake application](https://github.com/ngosen/ngosen/tree/50cdb600/test/core).
+  Keep real browser checks for toolkit behavior.
+- Separate generic editing from [client workarounds](https://github.com/ngosen/ngosen/blob/50cdb600/docs/typing-without-preedit.md).
+  [Upstream feedback on PR 70](https://github.com/fcitx/fcitx5-unikey/pull/70#issuecomment-7226617650)
+  favors standard Fcitx APIs and excludes platform logic from the engine.
+
+No Ngó Sen source was imported. See its [reuse and credit guidance](https://github.com/ngosen/ngosen/blob/50cdb600/README.en.md#reusing-ngó-sens-code-or-ideas)
+before adopting implementation details.
