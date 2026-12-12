@@ -115,7 +115,7 @@ private:
         size_t start;
         std::string prefix;
         std::string suffix;
-        std::optional<std::string_view> reportedWord(std::string_view text) const;
+        std::optional<std::string_view> reportedWord(std::string_view text, size_t wordStart) const;
     };
     std::optional<WordContext> wordContext_;
     void rememberWordContext(const viet::Snapshot &snapshot, const viet::Edit &edit);

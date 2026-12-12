@@ -300,15 +300,18 @@ bool UnikeyState::verifyRewrites() const {
 // Locate the part the client has reported between the two unchanged
 // sides of a word. Character offsets remain stable when Firefox changes
 // a trailing space to NBSP and back in contenteditable.
-std::optional<std::string_view> UnikeyState::WordContext::reportedWord(std::string_view text) const {
+std::optional<std::string_view> UnikeyState::WordContext::reportedWord(
+    std::string_view text, size_t wordStart) const {
     const auto length = viet::utf8::lengthValidated(text);
     const auto after = utf8::length(suffix);
-    if (length == viet::utf8::INVALID_LENGTH || length < start + after) {
+    if (wordStart > start || length == viet::utf8::INVALID_LENGTH || length < wordStart + after) {
         return std::nullopt;
     }
-    const auto begin = viet::utf8::byteOffset(text, start);
+    const auto begin = viet::utf8::byteOffset(text, wordStart);
     const auto end = viet::utf8::byteOffset(text, length - after);
-    if (!viet::utf8::sameTextWithNormalizedSpaces(text.substr(0, begin), prefix) ||
+    const auto prefixLength = wordStart == start ? prefix.size() : viet::utf8::byteOffset(prefix, wordStart);
+    const auto before = std::string_view(prefix).substr(0, prefixLength);
+    if (!viet::utf8::sameTextWithNormalizedSpaces(text.substr(0, begin), before) ||
         !viet::utf8::sameTextWithNormalizedSpaces(text.substr(end), suffix)) {
         return std::nullopt;
     }
@@ -423,7 +426,7 @@ void UnikeyState::checkPendingRewrite(bool final) {
     }
     bool prefix = false;
     if (active && wordContext_ && st.valid && !st.text.empty()) {
-        const auto word = wordContext_->reportedWord(st.text);
+        const auto word = wordContext_->reportedWord(st.text, wordContext_->start);
         if (word) {
             prefix = pending_->before.starts_with(*word) &&
                      st.cursor >= wordContext_->start &&
@@ -431,10 +434,12 @@ void UnikeyState::checkPendingRewrite(bool final) {
         }
         // A folded edit can span a boundary. The acknowledged source of
         // that edit may still be visible, before the new word's start.
+        // The unchanged text on both sides must still match.
         auto previous = st;
         previous.expectedCursor = previousCursor_;
-        const bool priorWord = st.cursor < wordContext_->start &&
-                               viet::confirmsWord(previous, previousSource_);
+        const bool priorWord = !word && st.cursor < wordContext_->start &&
+            viet::confirmsWord(previous, previousSource_) &&
+            wordContext_->reportedWord(st.text, st.cursor - utf8::length(previousSource_)) == previousSource_;
         // Revoke a pending edit as soon as a replacement is reported.
         // A matching stale report must never revive it in another field.
         if ((!word && !priorWord) ||

@@ -327,6 +327,34 @@ void guardChainedRewriteReplaced(TestEditor &editor) {
     editor.expect("? cá a", 6);
 }
 
+void guardChainedPriorReplaced(TestEditor &editor) {
+    editor.setDocument("! ", 2);
+    editor.report();
+    editor.press({"c", "a", "1", "space", "a"});
+    editor.report();
+    editor.expect("! cá a", 6);
+    editor.press("6");
+    // The replacement ends with the previous source at exactly the
+    // previous caret. Its other text still identifies a different field.
+    editor.setDocument("? ca", 4);
+    editor.report();
+    editor.report("! cá a", 6);
+    editor.expect("? ca", 4);
+}
+
+void guardChainedPriorConfirmed(TestEditor &editor) {
+    editor.setDocument("🙂 !", 2);
+    editor.report();
+    editor.press({"c", "a", "1", "space", "a"});
+    editor.report();
+    editor.expect("🙂 cá a!", 6);
+    editor.press("6");
+    editor.report("🙂\u00a0ca!", 4);
+    editor.expect("🙂 cá a!", 6);
+    editor.report();
+    editor.expect("🙂 cá â!", 6);
+}
+
 void guardMoveThenPrefixBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1"});
@@ -824,6 +852,8 @@ constexpr std::array scenarios{
     Scenario{"guard-advancing-prefix", guardPrefixAdvances},
     Scenario{"guard-previous-spelling-replaced", guardPreviousSpellingReplaced, "Telex"},
     Scenario{"guard-chained-rewrite-replaced", guardChainedRewriteReplaced},
+    Scenario{"guard-chained-prior-replaced", guardChainedPriorReplaced},
+    Scenario{"guard-chained-prior-confirmed", guardChainedPriorConfirmed},
     Scenario{"guard-move-prefix-backspace", guardMoveThenPrefixBackspace},
     Scenario{"delayed-burst", delayedBurst},
     Scenario{"delayed-shape-then-tone", delayedShapeThenTone, "Telex"},
