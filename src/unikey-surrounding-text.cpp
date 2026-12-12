@@ -188,7 +188,8 @@ void UnikeyState::rebuildFromSurroundingText() {
     }
 }
 
-size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
+size_t UnikeyState::rebuildStateFromSurrounding(RebuildMode mode) {
+    const bool deleteSurrounding = mode == RebuildMode::Preedit;
     const auto &lastWord = editor_.history().fallback();
     const auto lastLength = editor_.history().fallbackLength();
     // Reset transient stale marker for this attempt.
@@ -276,11 +277,30 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
         return 0;
     }
 
+    if (!deleteSurrounding) {
+        // A suffix edit cannot safely recompose the rest of a word on
+        // the right. Telex letters can also start ordinary ASCII words.
+        if (end != text.end()) {
+            uint32_t next = 0;
+            utf8::getNextChar(end, text.end(), &next);
+            if (strokeDecoder()(next)) {
+                return 0;
+            }
+        }
+        if (mode == RebuildMode::TelexEdit &&
+            std::none_of(items.begin(), items.end(),
+                         [](const auto &stroke) { return stroke.rebuilt.has_value(); })) {
+            return 0;
+        }
+        const std::string_view spelling(&*segmentStart, std::distance(segmentStart, end));
+        return editor_.adoptSurrounding(spelling, std::move(items)) ? wordLength : 0;
+    }
+
     // Safety: if we have a last immediate-commit word, but the app's surrounding
     // text doesn't match it, the surrounding text is likely stale (e.g. Firefox
     // after commit). In that case, do NOT delete/rebuild from surrounding.
     // We'll try a safer fallback path in rebuildPreedit().
-    if (deleteSurrounding && !lastWord.empty()) {
+    if (!lastWord.empty()) {
         const std::string wordUtf8(&*segmentStart, std::distance(segmentStart, end));
         if (wordUtf8.empty()) {
             FCITX_UNIKEY_DEBUG()
@@ -375,12 +395,10 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
         items.begin(), items.end(), [](const auto &s) { return s.rebuilt.has_value(); });
     editor_.rebuild(std::move(items));
 
-    if (deleteSurrounding) {
-        FCITX_UNIKEY_DEBUG() << "[rebuildStateFromSurrounding] Deleting surrounding text: -"
-                             << wordLength << " " << wordLength;
-        deleteSurroundingTextTracked(-static_cast<int>(wordLength),
-                                     static_cast<int>(wordLength));
-    }
+    FCITX_UNIKEY_DEBUG() << "[rebuildStateFromSurrounding] Deleting surrounding text: -"
+                         << wordLength << " " << wordLength;
+    deleteSurroundingTextTracked(-static_cast<int>(wordLength),
+                                 static_cast<int>(wordLength));
     return wordLength;
 }
 
@@ -563,7 +581,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         return;
     }
 
-    size_t wordLen = rebuildStateFromSurrounding(true);
+    size_t wordLen = rebuildStateFromSurrounding(RebuildMode::Preedit);
     if (wordLen > 0) {
         // Successful rebuild: track success for potential recovery.
         surroundingSuccessCount_++;

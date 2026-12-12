@@ -43,7 +43,8 @@ public:
     void reset(bool preserveSelection = false);
 
     void rebuildFromSurroundingText();
-    size_t rebuildStateFromSurrounding(bool deleteSurrounding);
+    enum class RebuildMode { Preedit, VniEdit, TelexEdit };
+    size_t rebuildStateFromSurrounding(RebuildMode mode);
     size_t rebuildStateFromLastImmediateWord(bool deleteSurrounding, KeySym upcomingSym);
     void rebuildPreedit(KeySym upcomingSym);
 

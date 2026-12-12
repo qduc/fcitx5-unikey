@@ -15,6 +15,10 @@ class UnikeyComposer final : public viet::Composer {
 public:
     explicit UnikeyComposer(UnikeyInputMethod *im) : context_(im) {}
     static std::optional<viet::Stroke> strokeFor(uint32_t codepoint);
+    static bool isTelexToneKey(viet::Key key) {
+        return key < 128 && std::string_view("sfrxjzSFRXJZ").find(
+                                static_cast<char>(key)) != std::string_view::npos;
+    }
     void reset() override { context_.resetBuf(); }
     void apply(const viet::Stroke &stroke, std::string &text) override;
     bool literal(viet::Key key) const override;

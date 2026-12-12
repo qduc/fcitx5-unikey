@@ -368,51 +368,29 @@ void UnikeyState::execute(const viet::Edit &edit, size_t cursor) {
     }
 }
 
-// Immediate-commit re-edit after navigation.
-//
-// When the user moves the caret back into (or backspaces up to) a
-// previously-committed word and then presses a VNI tone/shape digit, there is no
-// active immediate session and the engine is at a word beginning: the word now
-// lives only in the application's surrounding text. Rebuild it into a fresh
-// immediate session (without deleting it yet) so the modifier key transforms it;
-// the normal edit planner path then deletes and rewrites it in place.
-//
-// Scoped deliberately to VNI digit modifiers: a digit at a word boundary is only
-// meaningful as a tone/shape key applied to the preceding Vietnamese word, so
-// rebuilding is strictly better than committing a literal digit. Plain letters
-// legitimately start a new word and are left untouched. When there is an active
-// session (forward typing), this does nothing, preserving the immediate-commit
-// invariant that mid-word typing never consults surrounding text.
+// At a word boundary the previous word may live only in the application.
+// Forward typing uses our existing strokes and never adopts an external word.
 bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
-    if (!immediateCommitMode() || *engine_->config().im != UkVni) {
+    if (!immediateCommitMode() || !canRewriteImmediateCommit() ||
+        editor_.history().active() || !atBeginning()) {
         return false;
     }
-    const bool isDigit = (sym >= FcitxKey_0 && sym <= FcitxKey_9);
-    if (!isDigit) {
-        return false;
-    }
-    if (editor_.history().active() || !atBeginning()) {
-        return false;
-    }
-    if (clientPolicy().preeditOnly ||
-        *engine_->config().oc != UkConv::XUTF8 ||
-        !ic_->capabilityFlags().test(CapabilityFlag::SurroundingText)) {
-        return false;
-    }
-
-    // Rebuild the preceding word from surrounding without deleting it; the diff
-    // commit deletes + rewrites once the modifier transforms the word.
-    const size_t wordLen = rebuildStateFromSurrounding(false);
-    if (wordLen == 0) {
+    const auto method = *engine_->config().im;
+    const bool vni = method == UkVni && sym >= FcitxKey_0 && sym <= FcitxKey_9;
+    const bool telex = (method == UkTelex || method == UkSimpleTelex ||
+                        method == UkSimpleTelex2) &&
+                       UnikeyComposer::isTelexToneKey(sym) &&
+                       !ic_->capabilityFlags().test(CapabilityFlag::Url);
+    if (!vni && !telex) {
         return false;
     }
 
-    // Establish the immediate session so edit planner treats the
-    // rebuilt word as the existing text to rewrite.
-    editor_.adoptWord();
-    FCITX_UNIKEY_DEBUG()
-        << "[reedit] Rebuilt preceding word \"" << editor_.preedit() << "\" ("
-        << wordLen << " chars) from surrounding for VNI modifier " << sym;
+    const auto mode = vni ? RebuildMode::VniEdit : RebuildMode::TelexEdit;
+    const size_t wordLen = rebuildStateFromSurrounding(mode);
+    if (!wordLen) {
+        return false;
+    }
+    FCITX_UNIKEY_DEBUG() << "[reedit] Adopted " << wordLen << " characters";
     return true;
 }
 

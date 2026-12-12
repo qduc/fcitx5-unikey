@@ -102,6 +102,7 @@ void printCases() {
     std::cout << " 44: Ignored deletion disables rewriting until reset\n";
     std::cout << " 45: Sensitive fields use preedit despite surrounding capability\n";
     std::cout << " 46: Keyboard selection survives a collapsed surrounding snapshot\n";
+    std::cout << " 47: Retone Vietnamese words in Telex without rewriting ASCII or partial words\n";
 }
 
 void announceCase(int id) {
@@ -1486,6 +1487,39 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
                 env.setSurrounding("má", 2);
                 env.expectThenType("mà", "2");
             }
+        }
+
+        if (shouldRunCase(selCopy, 47)) {
+            announceCase(47);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            cfg.setValueByPath("InputMethod", "Telex");
+            configureUnikey(unikey, cfg);
+            env.resetIC();
+            env.setSurrounding("giữ má; cuối", 6);
+            env.expectThenType("mà", "f");
+            env.resetIC();
+            env.setSurrounding("cá", 2);
+            env.type("Left");
+            env.type("Right");
+            env.setSurrounding("cá", 2);
+            env.expectThenType("cà", "f");
+            for (const auto *word : {"ca", "cát"}) {
+                env.resetIC();
+                env.setSurrounding(word, 2);
+                env.expectThenType("f", "f");
+            }
+            env.resetIC();
+            env.setSurrounding("má", 2);
+            env.type("Control+a");
+            env.expectThenType("f", "f");
+
+            cfg.setValueByPath("InputMethod", "VNI");
+            configureUnikey(unikey, cfg);
+            env.resetIC();
+            env.setSurrounding("ca1", 3);
+            env.expectThenType("2", "2");
         }
 
         instance->deactivate();
