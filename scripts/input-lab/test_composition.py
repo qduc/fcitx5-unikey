@@ -31,7 +31,7 @@ class ActivationTest(unittest.TestCase):
         self.focused_context.side_effect = context
         self.active_engine.side_effect = ["keyboard-us", "unikey"]
 
-        wait_for_activation(self.kb, "fcitx", probe_focus=True)
+        wait_for_activation(self.kb, "fcitx", app="gtk3", empty_setup=True)
 
         self.assertEqual(self.kb.press.call_args_list, [call(CODES["Right"])] * 2)
         self.switch_engine.assert_called_once_with(
@@ -40,18 +40,27 @@ class ActivationTest(unittest.TestCase):
     def test_missing_focus_still_times_out(self):
         self.focused_context.side_effect = RuntimeError("No focused context")
 
-        for probe_focus in (False, True):
-            with self.subTest(probe_focus=probe_focus):
+        cases = (("gtk3", True, "fcitx", 4), ("gtk4", True, "fcitx", 4),
+                 ("gtk3", False, "fcitx", 0), ("gtk3", True, "ibus", 0),
+                 ("qt5", True, "fcitx", 0))
+        for app, empty, module, expected in cases:
+            with self.subTest(app=app, empty=empty, module=module):
                 self.kb.reset_mock()
-                with self.assertRaisesRegex(RuntimeError, "focus and input method activation"):
-                    wait_for_activation(self.kb, "fcitx", probe_focus=probe_focus)
-                self.assertEqual(self.kb.press.call_count, 4 if probe_focus else 0)
+                with self.assertRaisesRegex(RuntimeError, "missing focused context"):
+                    wait_for_activation(self.kb, module, app=app, empty_setup=empty)
+                self.assertEqual(self.kb.press.call_count, expected)
                 self.switch_engine.assert_not_called()
+
+    def test_wrong_engine_still_times_out_without_a_probe(self):
+        self.active_engine.return_value = "keyboard-us"
+        with self.assertRaisesRegex(RuntimeError, "wrong active input method"):
+            wait_for_activation(self.kb, "fcitx", app="gtk3", empty_setup=True)
+        self.kb.press.assert_not_called()
 
     def test_focused_context_does_not_receive_the_probe(self):
         self.active_engine.return_value = "unikey"
 
-        wait_for_activation(self.kb, "fcitx", probe_focus=True)
+        wait_for_activation(self.kb, "fcitx", app="gtk4", empty_setup=True)
 
         self.kb.press.assert_not_called()
 

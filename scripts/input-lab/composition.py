@@ -63,15 +63,18 @@ def focused_context(kb, module):
                 flags=hex(int(flags, 16)), surrounding=bool(int(flags, 16) & SURROUNDING_TEXT))
 
 
-def wait_for_activation(kb, module, *, probe_focus):
+def wait_for_activation(kb, module, *, app, empty_setup):
+    probe_focus = empty_setup and not NATIVE and app in ("gtk3", "gtk4") and module == "fcitx"
     next_probe = monotonic()
+    has_focus = False
     # The widget can acquire GUI focus before its input context is connected.
     # D-Bus frontends may also start each widget in keyboard-us.
     def activated():
-        nonlocal next_probe
+        nonlocal next_probe, has_focus
         try:
             focused_context(kb, module)
         except RuntimeError:
+            has_focus = False
             if probe_focus and monotonic() >= next_probe:
                 # The D-Bus frontend can focus the context on the first key.
                 # Right leaves the empty field intact. Give a pending connection
@@ -79,11 +82,16 @@ def wait_for_activation(kb, module, *, probe_focus):
                 kb.press(CODES["Right"])
                 next_probe = monotonic() + 1
             return False
+        has_focus = True
         if not NATIVE and active_engine(kb) != "unikey":
             sp.run(["fcitx5-remote", "-s", "unikey"], check=True, timeout=2)
         return active_engine(kb) == (NATIVE or "unikey")
 
-    wait_for(activated, f"{module} focus and input method activation", 4)
+    try:
+        wait_for(activated, f"{module} focus and input method activation", 4)
+    except RuntimeError as error:
+        detail = "wrong active input method" if has_focus else "missing focused context"
+        raise RuntimeError(f"{error} ({detail})") from error
 
 
 def caret_position(state):
@@ -140,8 +148,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                          "Right key to restore the caret", 3)
         if NATIVE and switch and active_engine(kb) != NATIVE:
             select_engine(NATIVE)
-        probe_focus = switch and not NATIVE and not text and app == "gtk4" and module == "fcitx"
-        wait_for_activation(kb, module, probe_focus=probe_focus)
+        wait_for_activation(kb, module, app=app, empty_setup=switch and not text)
         if switch and app.startswith("gtk") and module == "fcitx":
             # GTK advertises surrounding text after a key reaches the connected
             # module. Right at the end cannot change the editor's contents.
