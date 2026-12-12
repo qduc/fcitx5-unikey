@@ -141,8 +141,9 @@ public:
         // Apply that modifier first so Backspace erases the visible letter.
         // With no queued word, the client owns native Backspace as usual.
         const bool queuedWord = !deferred_.empty() &&
-                                deferred_.back().event.type == viet::EventType::Text &&
-                                !composer_->boundary(deferred_.back().event.key);
+            (deferred_.back().event.type == viet::EventType::Backspace ||
+             (deferred_.back().event.type == viet::EventType::Text &&
+              !composer_->boundary(deferred_.back().event.key)));
         const bool canDefer = event.type == viet::EventType::Text ||
                               event.type == viet::EventType::Restore ||
                               (event.type == viet::EventType::Backspace && queuedWord);
@@ -192,6 +193,9 @@ public:
     void drainDeferred(IBusEngine *engine) {
         const auto queued = deferred_.size();
         while (!pending_ && !waitingForInitial_ && !deferred_.empty()) {
+            if (applyDeferredWord(engine)) {
+                continue;
+            }
             const auto input = deferred_.front();
             deferred_.pop_front();
             apply(engine, input.event, input.state);
@@ -503,6 +507,52 @@ public:
     }
 
 private:
+    // During a burst, each extra D-Bus round trip can enqueue more keys.
+    // Replay plain keys from the same word against a confirmed source and
+    // send one edit. Modified keys and word boundaries retain normal routing.
+    bool applyDeferredWord(IBusEngine *engine) {
+        if (deferred_.size() < 2 || !observed_ || editor_.composing() ||
+            !editor_.history().active() || preeditWordStarts_) {
+            return false;
+        }
+        const auto source = editor_.history().word();
+        const auto snapshot = observed_->snapshot();
+        if (!viet::confirmsWord(snapshot, source)) {
+            return false;
+        }
+        std::string keys;
+        for (const auto &[event, state] : deferred_) {
+            if (event.type == viet::EventType::Backspace) {
+                // Erasing the word may expose an earlier one. Only the
+                // client can confirm the new context for the next key.
+                keys += '\b';
+                break;
+            } else if (event.type == viet::EventType::Text &&
+                       !(state & (IBUS_SHIFT_MASK | IBUS_LOCK_MASK)) &&
+                       !composer_->boundary(event.key)) {
+                keys += static_cast<char>(event.key);
+            } else {
+                break;
+            }
+        }
+        if (keys.size() < 2) {
+            return false;
+        }
+        if (auto *unikey = dynamic_cast<fcitx::UnikeyComposer *>(composer_.get())) {
+            unikey->setCapsState(false, false);
+        }
+        const viet::Context context{{.appendSuffix = true, .delayedSurrounding = true},
+                                    snapshot, true, true};
+        auto edit = editor_.finishRewrite(context, source, {viet::Action::Commit, 0, {}}, keys);
+        if (!edit || !deliverTrackedEdits(engine, source, {*edit})) {
+            usePreedit("fallback=invalid-batch");
+            return false;
+        }
+        deferred_.erase(deferred_.begin(), deferred_.begin() + keys.size());
+        trace("delivery=word-burst");
+        return true;
+    }
+
     bool confirmsHorizontalMove(const SurroundingText &incoming) const {
         // A plain arrow can return to a prior source snapshot. The client
         // still has to report the same text and the expected caret movement.

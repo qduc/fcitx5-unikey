@@ -303,7 +303,7 @@ void testFallback(IBusBus *bus, const char *engine) {
         client.feedback(true);
         client.report("雪 ca", 4, 4);
         client.expectField("雪 cà", 4);
-        check(client.deletions() == 2, "Held keys wait for each replacement before applying");
+        check(client.deletions() == 1, "A confirmed source needs only one replacement for queued tones");
         client.focusOut();
     }
     {
@@ -661,6 +661,7 @@ void testDeferredWordInput(IBusBus *bus, const char *engine) {
     client.feedback(true);
     client.report("雪 can", 5, 5);
     client.expectField("雪 cá ", 5);
+    check(client.deletions() == 1, "The held tone and Backspace edit only the confirmed word once");
 
     // Even a very fast burst must stay ordered behind the pending edit.
     client.feedback(false);
@@ -669,7 +670,50 @@ void testDeferredWordInput(IBusBus *bus, const char *engine) {
     client.feedback(true);
     client.report("雪 cá c", 6, 6);
     client.expectField("雪 cá cà ấ cà ấ cà ấ ", 20);
+    // Shift+Space restores the original spelling. A batch must preserve
+    // the strokes and the modifier state at the end of the word.
+    client.feedback(false);
+    client.type("ca12");
+    client.key(IBUS_KEY_space, IBUS_SHIFT_MASK);
+    client.expectField("雪 cá cà ấ cà ấ cà ấ c", 21);
+    client.feedback(true);
+    client.report("雪 cá cà ấ cà ấ cà ấ c", 21, 21);
+    client.expectField("雪 cá cà ấ cà ấ cà ấ ca12 ", 25);
     client.focusOut();
+}
+
+void testDeferredBackspace(IBusBus *bus, const char *engine) {
+    // Once Backspace removes the entire new word, the next modifier
+    // applies to the existing text at the newly acknowledged caret.
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("ca", 2, 2, false);
+        client.key('N', IBUS_SHIFT_MASK);
+        client.key(IBUS_KEY_BackSpace);
+        client.key('1');
+        client.report("ca", 2, 2);
+        client.expectField("cá", 2);
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("雪 ", 2, 2);
+        client.type("ca");
+        client.expectField("雪 ca", 4);
+        client.feedback(false);
+        client.type("n1");
+        client.key(IBUS_KEY_BackSpace);
+        client.key(IBUS_KEY_BackSpace);
+        client.expectField("雪 can", 5);
+        client.feedback(true);
+        client.report("雪 can", 5, 5);
+        client.expectField("雪 c", 3);
+        client.focusOut();
+    }
 }
 
 void testCaretReturnsToPendingPosition(IBusBus *bus) {
@@ -821,6 +865,7 @@ int main() {
         testImmediate(bus, engine);
         testFallback(bus, engine);
         testDeferredWordInput(bus, engine);
+        testDeferredBackspace(bus, engine);
     }
     testTelexImmediate(bus);
     testCoordinateOffsets(bus);
