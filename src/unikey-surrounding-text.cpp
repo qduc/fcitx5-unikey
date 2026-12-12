@@ -170,6 +170,9 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
 } // namespace
 
 void UnikeyState::rebuildFromSurroundingText() {
+    if (isUnsupportedSurroundingApp()) {
+        return;
+    }
     if (mayRebuildStateFromSurroundingText_) {
         mayRebuildStateFromSurroundingText_ = false;
     } else {
@@ -566,12 +569,8 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         return;
     }
 
-    // For immediateCommit mode without modifySurroundingText, we need reliable
-    // surrounding text from the app. Skip for known problematic apps like Firefox.
-    // However, modifySurroundingText mode can work even with unreliable apps
-    // because it only rebuilds the preedit buffer from cursor position, not
-    // performing direct rewrites of committed text.
-    if (isUnsupportedSurroundingApp() && !*engine_->config().modifySurroundingText) {
+    // Keep preedit self-contained when the client ignores deletions.
+    if (isUnsupportedSurroundingApp()) {
         return;
     }
 

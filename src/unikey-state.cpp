@@ -170,7 +170,6 @@ UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
     : engine_(engine), uic_(engine->im()), ic_(ic) {}
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
-    // Ignore all key release.
     if (keyEvent.isRelease()) {
         // Do not clear lastShiftPressed_ here.
         //
@@ -187,6 +186,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // any surrounding-text rebuild attempts. rebuildPreedit() may mark
     // surrounding text as unreliable, but we still want the current keystroke
     // (that triggered the threshold) to behave consistently.
+    firefoxRefresh_.reset();
     bool allowImmediateCommitForThisKey = immediateCommitMode();
 
     // Special-case: when surrounding text has been marked unreliable, we
@@ -195,6 +195,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // lastImmediateWord_ history, without relying on the application's
     // surrounding snapshot.
     if (!allowImmediateCommitForThisKey && surroundingTextUnreliable_ &&
+        !isUnsupportedSurroundingApp() &&
         *this->engine_->config().immediateCommit &&
         (*this->engine_->config().im == UkVni) &&
         !lastImmediateWord_.empty()) {
@@ -233,14 +234,13 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
 }
 
 bool UnikeyState::isUnsupportedSurroundingApp() const {
-    // Chromium URL bars ignore deleteSurroundingText() while keeping an
-    // autocomplete suffix selected, turning rewrites like "ca" -> "cá" into
-    // "cacá".
-    if (isChromiumBased()) {
+    const auto prog = ic_->program();
+    // These clients can advertise surrounding text but ignore deletions,
+    // appending each rewritten word to the previous one.
+    if (prog == "com.microsoft.VSCode" || prog == "code" ||
+        prog == "org.kde.konsole" || prog == "konsole") {
         return true;
     }
-
-    const auto prog = ic_->program();
     // Treat various LibreOffice frontends as unsupported for surrounding-text
     // handling due to inconsistent surrounding snapshots.
     if (prog == "libreoffice" || prog == "LibreOffice" ||
@@ -344,10 +344,10 @@ void UnikeyState::clearImmediateCommitHistory() {
     surroundingFailureCount_ = 0;
     surroundingSuccessCount_ = 0;
 
+    firefoxRefresh_.reset();
     // Context changed (focus/reset): our cursor belief is no longer valid.
     // Re-anchor from the next surrounding-text reading.
     expectedCursor_ = -1;
-    pendingDocDelta_ = 0;
 }
 
 bool UnikeyState::restorePreeditToRawKeystrokesIfAvailable() {
@@ -468,7 +468,12 @@ bool UnikeyState::commitFirefoxPartialImmediateDiff(
     auto cursor = utf8::nextNChar(text.begin(), st.cursor());
     const std::string prefix(text.begin(), cursor);
     const std::string commonPrefix = oldWord.substr(0, commonBytes);
-    if (!endsWithBytes(prefix, oldWord) && !endsWithBytes(prefix, commonPrefix)) {
+    // A delayed report can also contain an intermediate form (e.g. vie
+    // for viêt). Replacing the entire word then risks deleting its neighbor.
+    const bool delayed = !text.empty() &&
+        expectedCursor_ > static_cast<int>(st.cursor());
+    if (!delayed && !endsWithBytes(prefix, oldWord) &&
+        !endsWithBytes(prefix, commonPrefix)) {
         return false;
     }
 
@@ -599,6 +604,28 @@ bool UnikeyState::deriveImmediateCommitSnapshotForVisibleText(
     return false;
 }
 
+// Firefox on Wayland can report the state preceding an IME edit until the
+// next commit. Request the current caret with an empty commit after a pause.
+// Cancel on the next key or focus change to avoid racing a burst of edits.
+void UnikeyState::scheduleFirefoxRefresh() {
+    if (!isFirefox() || !immediateCommitMode() ||
+        ic_->frontendName() != "wayland" ||
+        ic_->capabilityFlags().test(CapabilityFlag::Url)) {
+        return;
+    }
+    constexpr uint64_t pauseUsec = 45000;
+    firefoxRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
+        [this](EventSourceTime *, uint64_t) {
+            if (ic_->hasFocus() && hasImmediateCommitSession() &&
+                canRewriteImmediateCommit()) {
+                ic_->commitString("");
+            }
+            return true;
+        });
+    firefoxRefresh_->setOneShot();
+}
+
 // Commit text to the document while keeping our expected-cursor belief in sync.
 // Every insertion into the document goes through here so the cursor-move
 // detector can tell "the caret advanced because we typed" apart from "the caret
@@ -608,6 +635,7 @@ void UnikeyState::commitStringTracked(const std::string &str) {
     if (str.empty()) {
         return;
     }
+    scheduleFirefoxRefresh();
     auto len = utf8::lengthValidated(str);
     if (len == utf8::INVALID_LENGTH) {
         return;
@@ -615,7 +643,6 @@ void UnikeyState::commitStringTracked(const std::string &str) {
     if (expectedCursor_ >= 0) {
         expectedCursor_ += static_cast<int>(len);
     }
-    pendingDocDelta_ += static_cast<int>(len);
 }
 
 // Delete from the document while keeping our expected-cursor belief in sync.
@@ -623,6 +650,7 @@ void UnikeyState::commitStringTracked(const std::string &str) {
 // so the caret moves left by `size`.
 void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
     ic_->deleteSurroundingText(offset, size);
+    scheduleFirefoxRefresh();
     if (expectedCursor_ >= 0) {
         // offset is negative (region starts before the caret); the caret ends up
         // at caret + offset.
@@ -631,7 +659,6 @@ void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
             expectedCursor_ = 0;
         }
     }
-    pendingDocDelta_ += offset;
 }
 
 void UnikeyState::commitImmediateDiff(const std::string &oldWord,
@@ -644,7 +671,7 @@ void UnikeyState::commitImmediateDiff(const std::string &oldWord,
         return;
     }
 
-    if (isFirefox() && newWord.size() >= oldWord.size() &&
+    if ((isFirefox() || isChromiumBased()) && newWord.size() >= oldWord.size() &&
         newWord.compare(0, oldWord.size(), oldWord) == 0) {
         const std::string suffix = newWord.substr(oldWord.size());
         if (!suffix.empty()) {
@@ -670,8 +697,7 @@ void UnikeyState::commitImmediateDiff(const std::string &oldWord,
         // Autocomplete-style selection: the existing word prefix is outside the
         // selected suffix. Appends commit only the suffix (above), so the app
         // replaces the selected tail without duplicating the prefix. Only
-        // non-append transformations need to delete the prefix before committing
-        // the replacement; the commit itself replaces the selected suffix.
+        // non-append transformations also need to replace already typed text.
         const size_t selectionRewriteSize =
             immediateCommitSelectionRewriteSize(oldWord);
         if (selectionRewriteSize == 0) {
@@ -685,12 +711,36 @@ void UnikeyState::commitImmediateDiff(const std::string &oldWord,
             return;
         }
 
-        const size_t oldLen = utf8::lengthValidated(oldWord);
+        // Chromium ignores deleteSurroundingText while its omnibox has an
+        // inline completion. Only dismiss a verified forward selection at the
+        // end of a URL field, with the typed word right before it (checked
+        // above). Never infer a selection from text after the caret alone.
+        const auto &st = ic_->surroundingText();
+        if (isChromiumBased() &&
+            ic_->capabilityFlags().test(CapabilityFlag::Url) &&
+            st.anchor() == utf8::lengthValidated(st.text())) {
+            const auto common = commonUtf8PrefixChars(oldWord, newWord);
+            const auto remove = selectionRewriteSize - common;
+            expectedCursor_ = static_cast<int>(st.cursor() - remove);
+            // The first Backspace dismisses the suggestion. The rest remove
+            // only the changed suffix of the word, in visible characters.
+            for (size_t i = 0; i < 1 + remove; ++i) {
+                ic_->forwardKey(Key(FcitxKey_BackSpace));
+                ic_->forwardKey(Key(FcitxKey_BackSpace), true);
+            }
+            const auto suffix =
+                newWord.substr(commonUtf8PrefixByteLength(oldWord, newWord));
+            if (!suffix.empty()) {
+                commitStringTracked(suffix);
+            }
+            return;
+        }
+
         FCITX_UNIKEY_DEBUG()
             << "[commitImmediateDiff] selection-prefix rewrite old=\""
             << oldWord << "\" new=\"" << newWord
             << "\" deleteChars=" << selectionRewriteSize;
-        deleteSurroundingTextTracked(-static_cast<int>(oldLen),
+        deleteSurroundingTextTracked(-static_cast<int>(selectionRewriteSize),
                                      static_cast<int>(selectionRewriteSize));
         if (!newWord.empty()) {
             commitStringTracked(newWord);
@@ -823,6 +873,58 @@ void UnikeyState::updateImmediateCommitSessionFromPreedit(int forcePassThroughIn
     recordImmediateCommitSnapshot();
 }
 
+void UnikeyState::observeCursor() {
+    const auto &st = ic_->surroundingText();
+    if (!st.isValid() || hasActiveSelection(st)) {
+        return;
+    }
+
+    const int actual = static_cast<int>(st.cursor());
+    const bool firefox = isFirefox() && immediateCommitMode();
+    if (st.text().empty() && actual == 0) {
+        // Anchor a new field, but never reset a word on an empty placeholder.
+        if (firefox && expectedCursor_ < 0 && !hasImmediateCommitSession()) {
+            expectedCursor_ = 0;
+        }
+        return;
+    }
+
+    if (expectedCursor_ >= 0) {
+        const int delta = actual - expectedCursor_;
+        // A click one character back can look like lag. If the reported
+        // document already contains the complete active word at its expected
+        // position, the caret has actually moved into that word.
+        bool insideWord = false;
+        if (delta == -1 && !immediateCommitWord_.empty() &&
+            utf8::lengthValidated(st.text()) >= static_cast<size_t>(expectedCursor_)) {
+            const auto end = utf8::nextNChar(st.text().begin(), expectedCursor_);
+            insideWord = endsWithBytes(std::string(st.text().begin(), end),
+                                       immediateCommitWord_);
+        }
+        // Firefox may report the previous insertion or the intermediate
+        // deletion of a rewrite. Re-anchoring to that older cursor would make
+        // the next update look like a forward mouse move and lose the word.
+        if (firefox && !insideWord && delta < 0 &&
+            (-delta <= kCursorMoveBackwardTolerance ||
+             utf8::lengthValidated(st.text()) < static_cast<size_t>(expectedCursor_))) {
+            return;
+        }
+
+        const auto length = utf8::lengthValidated(preeditStr_);
+        const bool includesPreedit = length != utf8::INVALID_LENGTH &&
+            delta > 0 && static_cast<size_t>(delta) <= length;
+        if (insideWord || (delta > 0 && !includesPreedit) ||
+            delta < -kCursorMoveBackwardTolerance) {
+            if (!keyStrokes_.empty() || !preeditStr_.empty() ||
+                !lastImmediateWord_.empty() || hasImmediateCommitSession()) {
+                clearImmediateCommitHistory();
+                reset();
+            }
+        }
+    }
+    expectedCursor_ = actual;
+}
+
 /**
  * Processes a key event for Vietnamese input method composition.
  *
@@ -854,104 +956,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         sym = static_cast<KeySym>(FcitxKey_0 + (sym - FcitxKey_KP_0));
     }
 
-    FCITX_INFO() << "[preedit] Processing key " << sym
-                         << " Current preedit: \"" << preeditStr_ << "\"";
-    {
-        const auto &st = ic_->surroundingText();
-        if (st.isValid() && st.text().empty() && st.cursor() == 0 &&
-            st.anchor() == 0) {
-            // A "valid" snapshot that is completely empty with a zeroed
-            // cursor/anchor is, in practice, an unreliable placeholder (observed
-            // as Firefox's first keystroke after focus). Discard it: don't run
-            // detection and don't let it clobber our existing cursor belief.
-            FCITX_INFO() << "[preedit] surroundingText: empty text with cursor=0 "
-                            "anchor=0; treating as unreliable, discarding";
-        } else if (st.isValid()) {
-            const int actual = static_cast<int>(st.cursor());
-            const int anchor = static_cast<int>(st.anchor());
-            const bool hasSelection = hasActiveSelection(st);
-            auto preeditLen = utf8::lengthValidated(preeditStr_);
-            const int preeditChars =
-                preeditLen == utf8::INVALID_LENGTH ? -1
-                                                   : static_cast<int>(preeditLen);
-
-            FCITX_INFO() << "[preedit] surroundingText: text=\"" << st.text()
-                         << "\" cursor=" << actual << " anchor=" << anchor;
-
-            // Cursor-move detection (observation-only for now). expectedCursor_
-            // holds where our own commits/deletes left the caret at the end of
-            // the previous key event. If the app now reports a different cursor
-            // that our edits cannot explain, the caret likely moved without a
-            // key event (e.g. a mouse click).
-            if (hasSelection) {
-                FCITX_INFO() << "[cursor-move] selection active "
-                                "(actual!=anchor); skipping detection";
-            } else if (expectedCursor_ < 0) {
-                FCITX_INFO() << "[cursor-move] anchoring expectedCursor=" << actual
-                             << " (first reading) preeditChars=" << preeditChars;
-            } else {
-                const int delta = actual - expectedCursor_;
-                // A forward jump (actual > expected) cannot be produced by a
-                // stale/lagging snapshot (which only reports an older, smaller
-                // cursor), so it is a high-confidence move -- unless it is within
-                // the active preedit length, in which case it may just be an app
-                // that counts the preedit in its cursor. A backward delta is
-                // ambiguous with surrounding-text lag, so only a gap larger than
-                // the lag tolerance counts as a real move.
-                const bool explainableByPreedit =
-                    preeditChars >= 0 && delta > 0 && delta <= preeditChars;
-                bool moved = false;
-                if (delta > 0 && !explainableByPreedit) {
-                    moved = true;
-                } else if (delta < 0 &&
-                           (-delta) > kCursorMoveBackwardTolerance) {
-                    moved = true;
-                }
-                const char *verdict =
-                    delta == 0 ? "in-sync"
-                    : explainableByPreedit
-                        ? "maybe-preedit-included"
-                        : moved ? (delta > 0 ? "FORWARD-JUMP (invalidating)"
-                                             : "BACKWARD-MOVE (invalidating)")
-                                : "BACKWARD-DELTA (within lag tolerance)";
-                FCITX_INFO() << "[cursor-move] expected=" << expectedCursor_
-                             << " actual=" << actual << " delta=" << delta
-                             << " preeditChars=" << preeditChars
-                             << " lastImmediateWordChars="
-                             << lastImmediateWordCharCount_
-                             << " unreliable=" << surroundingTextUnreliable_
-                             << " supported=" << !isUnsupportedSurroundingApp()
-                             << " => " << verdict;
-
-                // The caret moved without a key event (e.g. a mouse click). Our
-                // composition state and immediate-commit rewrite history now
-                // point at the wrong location, so discard them: the current key
-                // will start a fresh word at the new caret position. Mirror the
-                // InputContextReset path used for focus changes.
-                if (moved) {
-                    const bool hadState =
-                        !keyStrokes_.empty() || !preeditStr_.empty() ||
-                        !lastImmediateWord_.empty() ||
-                        hasImmediateCommitSession();
-                    if (hadState) {
-                        FCITX_INFO() << "[cursor-move] discarding composition "
-                                        "state due to caret move";
-                        clearImmediateCommitHistory();
-                        reset();
-                    }
-                }
-            }
-
-            // Re-anchor to the app's (assumed fresh) cursor for this event, then
-            // let this event's tracked commits/deletes advance it again.
-            if (!hasSelection) {
-                expectedCursor_ = actual;
-            }
-        } else {
-            FCITX_INFO() << "[preedit] surroundingText: invalid/unavailable";
-        }
-    }
-    pendingDocDelta_ = 0;
+    observeCursor();
 
     // We try to detect Press and release of two different shift.
     // The sequence we want to detect is:
@@ -1002,15 +1007,17 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         return;
     }
     if (sym == FcitxKey_BackSpace) {
-        FCITX_INFO() << "[preedit] BackSpace pressed";
+        FCITX_UNIKEY_DEBUG() << "[preedit] BackSpace pressed";
         if (immediateCommitMode()) {
-            FCITX_INFO() << "[preedit] BackSpace in immediate commit mode";
+            FCITX_UNIKEY_DEBUG() << "[preedit] BackSpace in immediate commit mode";
             if (!canRewriteImmediateCommit()) {
+                expectedCursor_ = -1;
                 clearImmediateCommitSession();
                 reset();
                 return;
             }
             if (!hasImmediateCommitSession()) {
+                expectedCursor_ = -1;
                 reset();
                 return;
             }
@@ -1320,6 +1327,7 @@ void UnikeyState::handleIgnoredKey() {
     firefoxCursorOffsetFromEnd_ = 0;
 
     commit();
+    expectedCursor_ = -1;
 }
 
 void UnikeyState::commit() {

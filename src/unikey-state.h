@@ -10,6 +10,7 @@
 #include <fcitx/inputcontextproperty.h>
 #include <fcitx/event.h>
 #include <fcitx-utils/keysym.h>
+#include <fcitx-utils/event.h>
 #include <fcitx/surroundingtext.h>
 #include "unikeyinputcontext.h"
 #include "vnlexi.h"
@@ -102,16 +103,15 @@ private:
     // cannot explain, the caret most likely moved without a key event (e.g. a
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
+    std::unique_ptr<EventSourceTime> firefoxRefresh_;
+    void scheduleFirefoxRefresh();
+    void observeCursor();
     // A backward cursor delta is ambiguous with surrounding-text lag (a stale
     // snapshot reports an older, smaller cursor). Only treat a backward gap
     // larger than this many characters as a real caret move; smaller gaps are
     // absorbed as possible lag. Forward jumps need no tolerance — lag cannot
     // produce a larger-than-expected cursor.
     static constexpr int kCursorMoveBackwardTolerance = 1;
-    // Net characters our own commits/deletes added to the document during the
-    // current key event (positive = inserted, negative = deleted). Used only for
-    // logging so we can attribute a cursor delta to our edits vs. a real move.
-    int pendingDocDelta_ = 0;
     void commitStringTracked(const std::string &str);
     void deleteSurroundingTextTracked(int offset, int size);
 

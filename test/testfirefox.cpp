@@ -50,9 +50,10 @@ void printCases() {
     std::cout << "  9: Firefox Telex ASCII append commits suffix\n";
     std::cout << " 10: Firefox Telex tone rewrite commits suffix\n";
     std::cout << " 11: Firefox URL autocomplete selection rewrite\n";
-    std::cout << " 12: Chrome URL bar disables immediate commit rewrite\n";
+    std::cout << " 12: Chrome URL bar replaces selected completion\n";
     std::cout << " 13: Chrome URL bar survives missing selection metadata\n";
     std::cout << " 14: Firefox URL bar stale prefix uses partial rewrite\n";
+    std::cout << " 15: Firefox delayed edits retain VNI history through a tone change\n";
 }
 
 void announceCase(int id) {
@@ -486,17 +487,18 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             testfrontend->call<ITestFrontend::keyEvent>(uuidFirefox, Key("1"), false);
         }
 
-        // --- Case 12: Chrome URL bar must not use delete-surrounding rewrites ---
+        // --- Case 12: Chrome URL bar replaces selected completion ---
         if (shouldRunCase(selCopy, 12)) {
             announceCase(12);
-            FCITX_INFO() << "testfirefox: Case 12 - Chrome URL bar disables immediate commit rewrite";
+            FCITX_INFO() << "testfirefox: Case 12 - Chrome URL bar replaces selected completion";
 
             auto uuidChrome =
                 testfrontend->call<ITestFrontend::createInputContext>("google-chrome");
             auto *icChrome =
                 instance->inputContextManager().findByUUID(uuidChrome);
             FCITX_ASSERT(icChrome);
-            icChrome->setCapabilityFlags(CapabilityFlag::SurroundingText);
+            icChrome->setCapabilityFlags(
+                CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Url);
             configureUnikey(unikey, base);
 
             icChrome->reset();
@@ -505,20 +507,19 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
 
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("Control+space"), false);
 
-            // With ImmediateCommit configured globally, Chrome should still use
-            // preedit because Chromium URL bars ignore deleteSurroundingText().
-            // No commits should be produced until the composition is finalized.
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("c");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("c"), false);
             icChrome->surroundingText().setText("chatgpt.com", 1, 11);
             icChrome->updateSurroundingText();
 
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("a"), false);
             icChrome->surroundingText().setText("calendar.google.com", 2, 19);
             icChrome->updateSurroundingText();
 
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("á");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("1"), false);
 
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("cá");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("Return"), false);
         }
 
@@ -532,7 +533,8 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             auto *icChrome =
                 instance->inputContextManager().findByUUID(uuidChrome);
             FCITX_ASSERT(icChrome);
-            icChrome->setCapabilityFlags(CapabilityFlag::SurroundingText);
+            icChrome->setCapabilityFlags(
+                CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Url);
             configureUnikey(unikey, base);
 
             icChrome->reset();
@@ -541,20 +543,21 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
 
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("Control+space"), false);
 
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("c");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("c"), false);
             // The text contains an autocomplete suffix, but cursor==anchor makes
-            // it look like there is no selection. Chromium is still unsupported
-            // for surrounding rewrites, so preedit composition must continue.
+            // it look like there is no selection. No selection means no extra Backspace.
             icChrome->surroundingText().setText("chatgpt.com", 1, 1);
             icChrome->updateSurroundingText();
 
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("a"), false);
             icChrome->surroundingText().setText("calendar.google.com", 2, 2);
             icChrome->updateSurroundingText();
 
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("cá");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("1"), false);
 
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("cá");
             testfrontend->call<ITestFrontend::keyEvent>(uuidChrome, Key("Return"), false);
         }
 
@@ -597,6 +600,33 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
 
             testfrontend->call<ITestFrontend::pushCommitExpectation>("á");
             testfrontend->call<ITestFrontend::keyEvent>(uuidFirefox, Key("1"), false);
+        }
+
+        if (shouldRunCase(selCopy, 15)) {
+            announceCase(15);
+            auto id = testfrontend->call<ITestFrontend::createInputContext>("org.mozilla.firefox");
+            auto *ic = instance->inputContextManager().findByUUID(id);
+            FCITX_ASSERT(ic);
+            ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
+            configureUnikey(unikey, base);
+            testfrontend->call<ITestFrontend::keyEvent>(id, Key("Control+space"), false);
+
+            auto step = [&](const char *text, int cursor, const char *key,
+                            const char *commit) {
+                ic->surroundingText().setText(text, cursor, cursor);
+                ic->updateSurroundingText();
+                testfrontend->call<ITestFrontend::pushCommitExpectation>(commit);
+                testfrontend->call<ITestFrontend::keyEvent>(id, Key(key), false);
+            };
+            step("", 0, "t", "t");
+            step("t", 1, "i", "i");
+            step("ti", 2, "e", "e");
+            // The insertion of e is still missing, then the text catches
+            // up. The second stale report is the deletion during e -> ê.
+            step("ti", 2, "6", "ê");
+            step("tie", 3, "n", "n");
+            step("tie", 2, "g", "g");
+            step("tiêng", 5, "1", "ếng");
         }
 
         instance->deactivate();
@@ -644,5 +674,6 @@ int main(int argc, char **argv) {
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
     scheduleEvent(&dispatcher, &instance, sel);
+    instance.exec();
     return 0;
 }
