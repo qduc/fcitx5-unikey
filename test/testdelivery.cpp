@@ -822,6 +822,25 @@ void passwordReset(TestEditor &editor) {
     immediateControl(editor);
 }
 
+void gtk4Selection(TestEditor &editor) {
+    editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
+                              CapabilityFlag::Preedit);
+    editor.report();
+    editor.press("Control+a");
+    editor.press({"a", "6", "1"});
+    const auto &panel = editor.inputPanel();
+    if (editor.frontendName() == "ibus") {
+        FCITX_ASSERT(panel.clientPreedit().empty());
+        FCITX_ASSERT(panel.preedit().toString() == "ấ");
+    } else {
+        FCITX_ASSERT(panel.clientPreedit().toString() == "ấ");
+    }
+    editor.press("space");
+    editor.expect("ấ ", 2);
+    editor.press("x");
+    FCITX_ASSERT(panel.clientPreedit().toString() == "x");
+}
+
 void gtkFirefox(TestEditor &editor) {
     const auto caps = CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Preedit;
     editor.setCapabilityFlags(caps);
@@ -864,6 +883,8 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
+    Scenario{"gtk4-ibus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "ibus"},
+    Scenario{"gtk4-dbus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "dbus"},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},

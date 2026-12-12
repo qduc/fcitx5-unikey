@@ -437,6 +437,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
           switch_on_replacement=True, checkpoints=(*navigation_steps, (second, "cà")))
     literal = second if immediate else second + " "
     trial("replace-selection", literal, literal, initial="má", selected=True)
+    if "replace-selection-word" in requested:
+        trial("replace-selection-word", "ấ ", shaped + " ", initial="má", selected=True)
     for name, first in (("restore-keystrokes", "ShiftLeft"), ("restore-right-shift", "ShiftRight")):
         trial(name, acute + " ", " ", checkpoints=(([*acute, first, "ShiftRight"], acute),))
     trial("restore-after-punctuation", "xin," + acute + " ", " ",

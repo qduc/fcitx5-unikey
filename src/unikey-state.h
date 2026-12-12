@@ -97,6 +97,7 @@ private:
     KeySym lastShiftPressed_ = FcitxKey_None;
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
+    bool panelForSelection_ = false;
     bool surroundingCurrent_ = true;
     bool passwordWithoutHint_ = false;
 

@@ -907,6 +907,14 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         if (!selectionPending_ && tryReeditImmediateFromSurrounding(sym)) {
             allowImmediateCommitForThisKey = true;
         }
+        // GtkText clears the selection on preedit-start. Over the IBus
+        // bridge this can reset the input context and commit the first
+        // character at the wrong caret. Keep just this composition in
+        // Fcitx's panel so the widget replaces its selection in one commit.
+        if (!allowImmediateCommitForThisKey && (selectionPending_ || hasActiveSelection()) &&
+            ic_->frontendName() == "ibus" && ic_->program().starts_with("gtk4-im:")) {
+            panelForSelection_ = true;
+        }
         selectionPending_ = false;
         const bool rawSpace = state.test(KeyState::Shift) || rawAsciiRebuiltFromSurrounding_;
         rawAsciiRebuiltFromSurrounding_ = false;
@@ -943,9 +951,11 @@ void UnikeyState::updatePreedit() {
 
     inputPanel.reset();
 
-    if (!editor_.preedit().empty()) {
+    if (editor_.preedit().empty()) {
+        panelForSelection_ = false;
+    } else {
         const auto useClientPreedit =
-            ic_->capabilityFlags().test(CapabilityFlag::Preedit);
+            !panelForSelection_ && ic_->capabilityFlags().test(CapabilityFlag::Preedit);
         TextFormatFlags formatFlags = TextFormatFlag::NoFlag;
         size_t cursor = editor_.preedit().size();
         if (useClientPreedit) {

@@ -294,6 +294,21 @@ editor also reports the actual loaded toolkit or input module. The runner
 rejects an unexpected platform or a requested plugin that failed to load.
 When using a plugin search path, put the desired input module first.
 
+The standard `replace-selection` case selects `má` and types a literal
+tone key. Add `--operation replace-selection-word` to a filtered run to
+replace the selection with a composed `ấ` and a space. This checks that
+starting preedit does not reset or split the replacement. For example,
+
+```sh
+scripts/test-input-lab.sh --vni --preedit --gtk 4.0 --module ibus --field input \
+  --operation replace-selection --operation replace-selection-word
+```
+
+During GTK4 Fcitx module setup the lab can retry activation once per
+second within the initial four-second deadline. Retries require an empty,
+ordinary field and a missing focus report. The lab never retries typed
+input to turn a failed assertion into a pass.
+
 After sending keys, composition trials allow 200 ms for delivery and then
 require at least three live reports spanning 80 ms without changes to the
 text, caret, selection, preedit or event count. The check is independent
