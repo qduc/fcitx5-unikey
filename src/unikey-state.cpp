@@ -284,16 +284,10 @@ void UnikeyState::surroundingChanged(bool current) {
             // committing preedit. Only resume direct input at a caret
             // following our actual replacement (including its delimiter).
             const auto st = editSnapshot();
-            const auto n = utf8::length(replacementCommit_);
-            if (st.valid && !st.selected && st.cursor >= n && st.cursor <= utf8::length(st.text)) {
-                const auto start = viet::utf8::byteOffset(st.text, st.cursor - n);
-                const auto end = viet::utf8::byteOffset(st.text, st.cursor);
-                if (viet::utf8::sameTextWithNormalizedSpaces(
-                        st.text.substr(start, end - start), replacementCommit_)) {
-                    replacementCommit_.clear();
-                    expectedCursor_ = static_cast<int>(st.cursor);
-                    provisionalCursor_ = false;
-                }
+            if (viet::confirmsReplacement(st, replacementCommit_)) {
+                replacementCommit_.clear();
+                expectedCursor_ = static_cast<int>(st.cursor);
+                provisionalCursor_ = false;
             }
         }
         if (editor_.history().active() && !pending_) {

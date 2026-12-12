@@ -306,7 +306,8 @@ scripts/test-input-lab.sh --vni --preedit --gtk 4.0 --module ibus --field input 
 
 The optional `--operation replace-selection-continue` replaces a longer
 selection and immediately composes a second word. It checks for stale
-caret reports across the first commit.
+caret reports across the first commit. `--operation replace-selection-consonant`
+starts `sắc` with `s`, which Telex can also interpret as a tone key.
 
 The optional `--operation shifted-punctuation` sends physical Shift
 chords for `!` and `?` immediately after tone and shape keys. Use

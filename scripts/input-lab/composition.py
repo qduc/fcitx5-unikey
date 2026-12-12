@@ -447,6 +447,10 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     if "replace-selection-continue" in requested:
         trial("replace-selection-continue", "ấ cá ", f"{shaped} {acute} ",
               initial="đầu má cuối", selected=True)
+    if "replace-selection-consonant" in requested:
+        # Telex s is both the start of this word and a tone key.
+        keys = "sawcs " if args.method == "telex" else "sa8c1 "
+        trial("replace-selection-consonant", "sắc ", keys, initial="má", selected=True)
     for name, first in (("restore-keystrokes", "ShiftLeft"), ("restore-right-shift", "ShiftRight")):
         trial(name, acute + " ", " ", checkpoints=(([*acute, first, "ShiftRight"], acute),))
     trial("restore-after-punctuation", "xin," + acute + " ", " ",

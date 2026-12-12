@@ -157,6 +157,7 @@ public:
             return apply(engine, event, state);
         }
         if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
+            !replacementCommit_ &&
             !editor_.composing() && !afterPreeditBoundary_ && canObserve(engine) &&
             (!preeditWordStarts_ || reeditKey(event.key))) {
             // Some clients only sample the current widget on request after
@@ -263,6 +264,11 @@ public:
         afterPreeditBoundary_ = preeditWordStarts_ && !appliedImmediate && result.consumed &&
                                 event.type == viet::EventType::Text && composer_->boundary(event.key);
         if (!appliedImmediate && !result.edits.empty()) {
+            if (replacementCommit_) {
+                // A native arrow can immediately move away from a flushed
+                // preedit. Its pre-arrow caret cannot authorize a rewrite.
+                *replacementCommit_ = result.consumed ? result.edits.back().insert : std::string{};
+            }
             // A standalone boundary after punctuation has no live preedit.
             // Firefox resets its IM after a bare commit and that reset can
             // cancel the beginning of the following word. Deliver this
@@ -320,6 +326,7 @@ public:
 
     void reset(IBusEngine *engine, bool rejectLateFeedback = false) {
         trace("lifecycle=reset");
+        replacementCommit_.reset();
         lastShift_ = 0;
         nativeBackspace_ = false;
         discardDeferred();
@@ -420,6 +427,13 @@ public:
             return false;
         }
         SurroundingText incoming{bytes, cursor, anchor};
+        if (replacementCommit_) {
+            if (editor_.composing() ||
+                !viet::confirmsReplacement(incoming.snapshot(), *replacementCommit_)) {
+                return false;
+            }
+            replacementCommit_.reset();
+        }
         if (preeditWordStarts_ && editor_.composing()) {
             // This may include only part of the visible preedit. It is
             // not a source for committed-word editing.
@@ -544,8 +558,10 @@ public:
                 // Keep the first letter with the rest of its composition.
                 // A native key can trigger an IM reset while the next
                 // tone or shape key is already being processed.
-                if (!reeditKey(keyval) && !composer_->boundary(keyval)) {
+                if ((!reeditKey(keyval) || (preeditWordStarts_ && telex_)) &&
+                    !composer_->boundary(keyval)) {
                     clearSurrounding(true);
+                    replacementCommit_.emplace();
                     return apply(engine, {viet::EventType::Text,
                                           static_cast<viet::Key>(keyval)}, state);
                 }
@@ -843,6 +859,9 @@ private:
     bool preeditForFocus_ = false;
     bool waitingForInitial_ = false;
     bool selectionGesture_ = false;
+    // Empty during a replacement preedit or after native navigation.
+    // A committed delimiter and its word can establish a fresh caret.
+    std::optional<std::string> replacementCommit_;
     bool nativeBackspace_ = false;
     bool preeditWordStarts_ = false;
     bool afterPreeditBoundary_ = false;

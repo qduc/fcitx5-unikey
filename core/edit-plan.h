@@ -40,6 +40,10 @@ struct Snapshot {
 // Validate the source of a pending rewrite against newly observed text.
 bool confirmsWord(const Snapshot &snapshot, std::string_view word);
 
+// After a selection is replaced the original cursor is no longer an
+// anchor. Resume direct input only at the end of a reported commit.
+bool confirmsReplacement(const Snapshot &snapshot, std::string_view commit);
+
 enum class CursorChange { Ignore, Anchor, Moved };
 
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,

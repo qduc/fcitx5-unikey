@@ -261,6 +261,32 @@ void testImmediate(IBusBus *bus, const char *engine) {
     second.focusOut();
 }
 
+void testSelectionFeedback(IBusBus *bus, const char *engine) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, engine);
+    client.field("má", 2, 2);
+    client.key(IBUS_KEY_a, IBUS_CONTROL_MASK, false);
+    client.reset();
+    client.move(2, 0);
+    client.type("a61");
+    client.expectSelection("má", 2, 0, "ấ");
+    client.report("má", 2, 2);
+    client.feedback(false);
+    client.key(IBUS_KEY_space);
+    client.expectField("ấ ", 2);
+    client.report("má", 2, 2);
+    client.type("2 ");
+    client.expectField("ấ 2 ", 4);
+    check(client.deletions() == 0, "A late report cannot delete the replacement's space");
+    client.feedback(true);
+    client.report("ấ 2 ", 4, 4);
+    client.type("ca1");
+    client.expectField("ấ 2 cá", 6);
+    check(client.deletions() == 1, "A confirmed replacement restores direct editing");
+    client.focusOut();
+}
+
 void testFallback(IBusBus *bus, const char *engine) {
     {
         Client client(bus);
@@ -716,6 +742,30 @@ void testFirefoxPreeditBoundaries(IBusBus *bus) {
     client.focusOut();
 }
 
+void testFirefoxSelectionArrow(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("x má!", 4, 4);
+    client.key(IBUS_KEY_Left, IBUS_SHIFT_MASK, false);
+    client.move(3, 4);
+    client.key(IBUS_KEY_Left, IBUS_SHIFT_MASK, false);
+    client.reset();
+    client.move(2, 4);
+    client.type("a61");
+    client.expectSelection("x má!", 2, 4, "ấ");
+    client.feedback(false);
+    client.key(IBUS_KEY_Left, 0, false);
+    client.expectField("x ấ!", 3);
+    client.field("x ấ!", 2, 2, false);
+    client.report("x má!", 4, 4);
+    client.report("x ấ!", 3, 3);
+    client.type("2 ");
+    client.expectField("x 2 ấ!", 4);
+    check(client.deletions() == 0, "Old selection and pre-arrow caret are unsafe rewrite sources");
+    client.focusOut();
+}
+
 void testFirefoxPreeditAndRetone(IBusBus *bus) {
     for (const auto *engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate",
                                "fcitx5-unikey-telex-immediate"}) {
@@ -1047,6 +1097,7 @@ int main() {
     for (auto engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate"}) {
         std::cerr << "Testing " << engine << '\n';
         testImmediate(bus, engine);
+        testSelectionFeedback(bus, engine);
         testFallback(bus, engine);
         testDeferredWordInput(bus, engine);
         testDeferredBackspace(bus, engine);
@@ -1065,6 +1116,7 @@ int main() {
     testFirefoxConfirmedArrowAfterPreedit(bus);
     testFirefoxNewDocumentAfterAck(bus);
     testFirefoxPreeditBoundaries(bus);
+    testFirefoxSelectionArrow(bus);
     testFirefoxPreeditAndRetone(bus);
     testFirefoxPreeditSpaceFeedback(bus);
 #endif

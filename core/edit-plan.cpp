@@ -20,6 +20,20 @@ bool confirmsWord(const Snapshot &st, std::string_view word) {
            st.text.substr(0, utf8::byteOffset(st.text, st.cursor)).ends_with(word);
 }
 
+bool confirmsReplacement(const Snapshot &st, std::string_view commit) {
+    if (commit.empty() || !st.valid || !st.surrounding || st.selected || st.cursor != st.anchor) {
+        return false;
+    }
+    const auto size = utf8::lengthValidated(st.text);
+    const auto count = utf8::lengthValidated(commit);
+    if (size == utf8::INVALID_LENGTH || count > st.cursor || st.cursor > size) {
+        return false;
+    }
+    const auto start = utf8::byteOffset(st.text, st.cursor - count);
+    const auto end = utf8::byteOffset(st.text, st.cursor);
+    return utf8::sameTextWithNormalizedSpaces(st.text.substr(start, end - start), commit);
+}
+
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
                             bool activeSession, std::string_view word,
                             std::string_view preedit, bool provisionalAnchor) {
