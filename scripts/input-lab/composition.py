@@ -146,14 +146,14 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             else:
                 kb.press(CODES[key])
 
-    def sample(text, cursor=None):
+    def sample(text, cursor=None, *, checkpoint=False):
         settle()
         state = states()[-1]
         # Chromium renders ordinary spaces in contenteditable as NBSP where
         # HTML whitespace would otherwise collapse. Keep the raw text in the report.
         actual = state["text"]
         caret = caret_position(state)
-        if state.get("preedit") and immediate:
+        if state.get("preedit") and (immediate or not checkpoint):
             return False
         if state.get("preedit") and not immediate:
             actual = actual[:caret] + state["preedit"] + actual[caret:]
@@ -224,7 +224,10 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         write("setup", None, dict(status="error", reason=str(error)))
         return True
 
-    immediate = configured and caps["surrounding"]
+    reedit = configured and caps["surrounding"]
+    hybrid = reedit and "policy=preedit-retone" in caps.get("probe", [])
+    immediate = reedit and not hybrid
+    mode = "preedit-retone" if hybrid else "immediate" if immediate else "preedit"
 
     if field in PROTECTED:
         acute, key = ("cas", "f") if args.method == "telex" else ("ca1", "2")
@@ -297,14 +300,14 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         if requested and operation not in requested:
             return
         state = dict(context=caps, runtime=server.report["runtime"],
-                     mode="immediate" if immediate else "preedit",
+                     mode=mode,
                      expected_cursor=len(expected) if final_cursor is None else final_cursor,
                      keys=[key for sequence, *_ in checkpoints for key in sequence] + list(keys))
         if selected:
             state["keys"].insert(0, "SelectAll")
-        if navigation and not immediate:
+        if navigation and not reedit:
             write(operation, expected, dict(state, status="skipped",
-                  reason="retoning committed text requires immediate mode and surrounding text"))
+                  reason="retoning committed text requires an enabled surrounding-text path"))
             return
 
         history = []
@@ -321,7 +324,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             ok = True
             for keys_before_sample, *expected_sample in checkpoints:
                 press(keys_before_sample)
-                ok = sample(*expected_sample) and ok
+                ok = sample(*expected_sample, checkpoint=True) and ok
             if selected:
                 press(["SelectAll"])
                 settle()
@@ -337,10 +340,15 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             state["active_im"] = active_engine(kb)
             if NATIVE:
                 state["engine_trace"] = engine_trace(offset)
+                if hybrid and (operation.startswith("retone-") or
+                               (operation == "modifier-inside-word" and args.method == "vni")):
+                    ok = "mode=immediate" in state["engine_trace"] and ok
             composing = any(event["event"] == "compositionstart" for event in states())
             if operation == "commit-boundary" or operation.startswith("restore-"):
                 committed = any(event["event"] == "compositionend" for event in states())
-                ok = (not composing if immediate else composing and committed) and ok
+                # The old field is gone when checking the second Shift gesture.
+                preedit = not immediate and operation != "restore-after-field-replacement"
+                ok = (composing and committed if preedit else not composing) and ok
             ok = ok and state["active_im"] == (NATIVE or "unikey")
             state.update(status="pass" if ok else "mismatch")
         except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
@@ -371,7 +379,7 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     trial("retone-unicode-prefix", "giữ 🙂 mà", second, initial="giữ 🙂 má", navigation=True)
     if field == "textarea":
         trial("retone-multiline", "giữ\nmà", second, initial="giữ\nmá", navigation=True)
-    if immediate:
+    if reedit:
         trial("commit-boundary", "cá ", " ", checkpoints=(("c", "c"), ("a", "ca"), (acute[-1], "cá")))
     else:
         trial("commit-boundary", "cá ", acute + " ")
@@ -393,12 +401,12 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         trial(name, acute + " ", " ", checkpoints=(([*acute, first, "ShiftRight"], acute),))
     trial("restore-after-punctuation", "xin," + acute + " ", " ",
           checkpoints=(([*"xin,", *acute, "ShiftRight", "ShiftRight"], "xin," + acute),))
-    if immediate:
+    if reedit:
         trial("restore-after-field-replacement", "mẹ", ["ShiftRight", "ShiftRight"],
               replacement="mẹ", checkpoints=((acute, "cá"),))
         trial("retone-after-field-replacement", "mà", second, replacement="má",
               checkpoints=((acute, "cá"),))
-    else:
+    if not immediate:
         trial("preedit-after-field-replacement", "máchào ", hello + " ", replacement="má",
               checkpoints=((acute, "cá"),))
     for missing in sorted(requested - available):

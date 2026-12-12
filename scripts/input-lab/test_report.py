@@ -15,6 +15,8 @@ def trials(mode="immediate", field="input"):
         operations = BASIC | navigation | {"preedit-after-field-replacement"}
     else:
         operations = BASIC | navigation | REPLACEMENT
+        if mode == "preedit-retone":
+            operations |= {"preedit-after-field-replacement"}
     return [dict(mode=mode, field=field, repeat=1, requested_repeats=1, operation=name,
                  status="skipped" if mode == "preedit" and name in navigation else "pass")
             for name in operations]
@@ -34,6 +36,16 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(assess([dict(row, field="textarea") for row in cases]), "Unverified")
         self.assertEqual(assess([dict(row, requested_repeats=2) for row in cases]), "Unverified")
         cases[0]["status"] = "skipped"
+        self.assertEqual(assess(cases), "Unverified")
+
+    def test_preedit_with_committed_text_editing(self):
+        cases = trials("preedit-retone", "textarea")
+        self.assertEqual(assess(cases), "Preedit + retone")
+        for operation in ("preedit-after-field-replacement", "retone-multiline",
+                          "restore-after-field-replacement", "retone-after-field-replacement"):
+            incomplete = [row for row in cases if row["operation"] != operation]
+            self.assertEqual(assess(incomplete), "Unverified")
+        cases[0]["mode"] = "immediate"
         self.assertEqual(assess(cases), "Unverified")
 
     def test_repeated_failure_outweighs_setup_error(self):

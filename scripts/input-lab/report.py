@@ -35,6 +35,9 @@ def assess(rows):
         navigation = NAVIGATION | ({"retone-multiline"} if field == "textarea" else set())
         if modes == {"immediate"}:
             required, skipped, label = BASIC | navigation | REPLACEMENT, set(), "Full"
+        elif modes == {"preedit-retone"}:
+            required = BASIC | navigation | REPLACEMENT | {"preedit-after-field-replacement"}
+            skipped, label = set(), "Preedit + retone"
         elif modes == {"preedit"}:
             required = BASIC | {"preedit-after-field-replacement"}
             skipped, label = navigation, "Preedit only"
