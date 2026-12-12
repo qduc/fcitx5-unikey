@@ -48,7 +48,8 @@ ClientPolicy policyFor(std::string_view prog) {
     // handling due to inconsistent surrounding snapshots.
     if (prog == "libreoffice" || prog == "LibreOffice" ||
         prog == "soffice" || prog == "soffice.bin" ||
-        prog == "libreoffice-writer" || prog == "org.libreoffice.LibreOffice") {
+        prog == "libreoffice-writer" || prog == "libreoffice-startcenter" ||
+        prog == "org.libreoffice.LibreOffice") {
         return {.preeditOnly = true};
     }
 

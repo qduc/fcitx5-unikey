@@ -209,7 +209,7 @@ int main() {
     const auto chrome = policyFor("com.google.Chrome");
     const auto firefox = policyFor("org.mozilla.firefox");
     const auto generic = policyFor("unknown");
-    for (auto app : {"code", "org.kde.konsole", "soffice.bin"}) {
+    for (auto app : {"code", "org.kde.konsole", "soffice.bin", "libreoffice-startcenter"}) {
         check(policyFor(app).preeditOnly, app);
     }
 
