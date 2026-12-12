@@ -161,6 +161,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         for key in keys:
             if key == "SelectAll":
                 kb.press(KEYS["a"], ctrl=True)
+            elif key == "SelectLeft":
+                kb.press(CODES["Left"], shift=True)
             elif key in SHIFTED:
                 kb.press(SHIFTED[key], shift=True)
             else:
@@ -262,7 +264,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                         ("org.mozilla.firefox", "firefox")) or
                        (module == "ibus" and caps["program"] in
                         ("gtk3-im:org.mozilla.firefox", "gtk3-im:firefox")))
-        hybrid = reedit and gtk_firefox and flags & PREEDIT and not flags & URL
+        wayland_electron = module == "wayland" and caps["program"] in ("electron", "Electron")
+        hybrid = reedit and (gtk_firefox or wayland_electron) and flags & PREEDIT and not flags & URL
     immediate = reedit and not hybrid
     mode = "preedit-retone" if hybrid else "immediate" if immediate else "preedit"
 
@@ -463,6 +466,15 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     if not immediate:
         trial("preedit-after-field-replacement", "máchào ", hello + " ", replacement="má",
               checkpoints=((acute, "cá"),))
+        # A shortcut during the first word must not overtake its prefix.
+        # Backspace here cancels the new letter, never the original á.
+        for name, keys, expected, cursor in (
+                ("left-after-field-replacement", ["m", "Left"], "mám", 2),
+                ("backspace-after-field-replacement", ["m", "BackSpace", "Left"], "má", 1),
+                ("select-after-field-replacement", ["m", "SelectLeft", "Right"], "mám", 3)):
+            if name in requested:
+                trial(name, expected, keys, replacement="má", final_cursor=cursor,
+                      checkpoints=((acute, "cá"),))
     for missing in sorted(requested - available):
         write(missing, None, dict(status="error", reason="operation unavailable for this editor mode"))
     return failed

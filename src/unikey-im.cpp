@@ -223,15 +223,6 @@ void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
     if (state->passwordField()) {
         return;
     }
-    if (!keyEvent.isRelease()) {
-        state->observeDelivery();
-    }
-    state->selectComposer();
-    // Immediate editing replays internal strokes. It validates any
-    // surrounding edits separately from preedit recovery.
-    if (!state->immediateCommitMode()) {
-        state->rebuildFromSurroundingText();
-    }
     state->keyEvent(keyEvent);
 }
 
@@ -240,6 +231,10 @@ void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
 void UnikeyEngine::reset(const InputMethodEntry & /*entry*/,
                          InputContextEvent &event) {
     auto *state = event.inputContext()->propertyFor(&factory_);
+    if (event.type() == EventType::InputContextReset ||
+        event.type() == EventType::InputContextFocusOut) {
+        state->noteClientReset();
+    }
     // GTK resets the IM as part of selecting text. Preserve only the hint
     // to avoid re-editing, never the contents or the old composition.
     state->reset(event.type() == EventType::InputContextReset);

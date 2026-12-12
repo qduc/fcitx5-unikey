@@ -68,11 +68,14 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
            prog == "com.opera.Opera") {
         // Ozone can coalesce reports across multiple keystrokes.
         return {.appendSuffix = true, .delayedSurrounding = waylandText,
-                .verifyRewrites = waylandText,
+                .verifyRewrites = waylandText, .guardAfterReset = waylandText,
                 .dismissUrlCompletion = true};
     }
     if (waylandText && (prog == "Electron" || prog == "electron")) {
-        return {.appendSuffix = true, .delayedSurrounding = true, .verifyRewrites = true};
+        // Electron can also lose a bare first commit on a newly opened
+        // window. Use client preedit for new words and retone directly.
+        return {.appendSuffix = true, .delayedSurrounding = true,
+                .verifyRewrites = true, .guardAfterReset = true, .preeditNewWords = true};
     }
     // GTK Firefox can reset its input context on each commit, losing
     // the strokes needed to change a tone or restore the typed keys.

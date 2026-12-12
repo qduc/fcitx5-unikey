@@ -208,15 +208,19 @@ int main() {
     const auto chrome = policyFor("com.google.Chrome");
     const auto ozone = policyFor("com.google.Chrome", ClientRoute::WaylandText);
     check(ozone.delayedSurrounding && !ozone.refreshAfterPause && !ozone.preeditNewWords &&
+              ozone.guardAfterReset && !chrome.guardAfterReset &&
               !chrome.delayedSurrounding && chrome.dismissUrlCompletion,
           "Wayland web editors wait for reports without changing the URL protocol");
     for (auto name : {"electron", "Electron"}) {
         const auto electron = policyFor(name, ClientRoute::WaylandText);
         check(electron.delayedSurrounding && !electron.preeditOnly && !electron.refreshAfterPause &&
-                  !policyFor(name).delayedSurrounding,
+                  electron.guardAfterReset && electron.preeditNewWords &&
+                  !policyFor(name).guardAfterReset && !policyFor(name).delayedSurrounding,
               "Electron waits for surrounding text on Wayland");
     }
-    check(!policyFor("my-electron", ClientRoute::WaylandText).delayedSurrounding,
+    check(!policyFor("my-electron", ClientRoute::WaylandText).delayedSurrounding &&
+              !policyFor("my-electron", ClientRoute::WaylandText).guardAfterReset &&
+              !policyFor("firefox", ClientRoute::WaylandText).guardAfterReset,
           "do not infer Electron capabilities from part of an application name");
     const auto firefox = policyFor("org.mozilla.firefox");
     check(!firefox.preeditNewWords &&

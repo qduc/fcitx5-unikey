@@ -30,10 +30,9 @@ public:
     UnikeyState(UnikeyEngine *engine, InputContext *ic);
     ~UnikeyState() = default;
 
-    void selectComposer();
     void keyEvent(KeyEvent &keyEvent);
+    void noteClientReset();
     void clearImmediateCommitHistory();
-    void observeDelivery();
     void resetDelivery() { feedback_.reset(); }
     void checkPendingRewrite(bool final = false);
     void surroundingChanged(bool current);
@@ -102,6 +101,19 @@ private:
     std::string replacementCommit_;
     bool surroundingCurrent_ = true;
     bool passwordWithoutHint_ = false;
+    void selectComposer();
+    void observeDelivery();
+    // Only during the brief interval in which Ozone discards IM commits.
+    struct EarlyInput {
+        std::vector<Key> keys;
+        std::optional<SurroundingText> source;
+        std::unique_ptr<EventSourceTime> timer;
+    };
+    uint64_t commitsAllowedAt_ = 0;
+    std::optional<EarlyInput> earlyInput_;
+    bool deferEarlyKey(KeyEvent &event);
+    void deliverEarlyInput();
+    void interruptEarlyInput(KeyStates modifiers);
 
     // --- Experimental: mouse-driven cursor-move detection ---
     // Our running belief of where the document caret is. It is anchored from the

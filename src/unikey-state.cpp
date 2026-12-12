@@ -17,6 +17,7 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/text.h>
 #include <algorithm>
+#include <utility>
 
 namespace fcitx {
 namespace {
@@ -31,6 +32,10 @@ KeySym normalizedKey(KeySym sym) {
         return static_cast<KeySym>(FcitxKey_0 + (sym - FcitxKey_KP_0));
     }
     return sym;
+}
+
+KeyStates textModifiers(const Key &key) {
+    return key.states() & ~KeyStates{KeyState::NumLock, KeyState::CapsLock, KeyState::Repeat};
 }
 
 bool isModifier(UkInputMethod method, viet::Key key) {
@@ -64,7 +69,117 @@ void UnikeyState::selectComposer() {
     }
 }
 
+void UnikeyState::noteClientReset() {
+    // Chromium's InputMethodAuraLinux suppresses asynchronous commits
+    // and preedit for 100 ms after resetting a composition. A surrounding
+    // deletion can still take effect, so hold the *key*, never half an edit.
+    constexpr uint64_t ignoreCommitsUsec = 100000;
+    if (!ic_->inputPanel().clientPreedit().empty() && clientPolicy().guardAfterReset) {
+        commitsAllowedAt_ = now(CLOCK_MONOTONIC) + ignoreCommitsUsec;
+    }
+}
+
+bool UnikeyState::deferEarlyKey(KeyEvent &event) {
+    if (!commitsAllowedAt_ || event.isRelease()) {
+        return false;
+    }
+    if (!earlyInput_ && now(CLOCK_MONOTONIC) >= commitsAllowedAt_) {
+        commitsAllowedAt_ = 0;
+        return false;
+    }
+    if (!clientPolicy().guardAfterReset || !ic_->hasFocus() ||
+        ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
+        earlyInput_.reset();
+        return false;
+    }
+    const auto &raw = event.rawKey();
+    const auto key = normalizedKey(raw.sym());
+    const auto modifiers = textModifiers(raw);
+    const bool printable = key >= FcitxKey_space && key <= FcitxKey_asciitilde &&
+                           (!modifiers || modifiers == KeyState::Shift);
+    const bool shift = key == FcitxKey_Shift_L || key == FcitxKey_Shift_R;
+    const bool editingPrefix = earlyInput_ && (shift || (key == FcitxKey_BackSpace && !modifiers));
+    if ((!printable && !editingPrefix) || (earlyInput_ && earlyInput_->keys.size() >= 64)) {
+        // A shortcut or navigation must not overtake the typed prefix.
+        if (earlyInput_) {
+            interruptEarlyInput(raw.states());
+        }
+        return false;
+    }
+    if (!earlyInput_) {
+        earlyInput_.emplace();
+        if (editSnapshot().valid) {
+            earlyInput_->source = ic_->surroundingText();
+        }
+        earlyInput_->timer = engine_->instance()->eventLoop().addTimeEvent(
+            CLOCK_MONOTONIC, commitsAllowedAt_, 1000, [this](EventSourceTime *, uint64_t) {
+                commitsAllowedAt_ = 0;
+                deliverEarlyInput();
+                return true;
+            });
+        earlyInput_->timer->setOneShot();
+    }
+    earlyInput_->keys.push_back(raw);
+    if (!shift) {
+        event.filterAndAccept();
+    }
+    return true;
+}
+
+void UnikeyState::interruptEarlyInput(KeyStates modifiers) {
+    auto input = std::exchange(earlyInput_, std::nullopt);
+    // Keep a literal prefix ahead of the shortcut. Never forward a
+    // Backspace which depends on a client applying an earlier insertion.
+    std::vector<Key> prefix;
+    for (const auto &key : input->keys) {
+        if (key.sym() == FcitxKey_BackSpace) {
+            if (!prefix.empty()) {
+                prefix.pop_back();
+            }
+        } else if (key.sym() != FcitxKey_Shift_L && key.sym() != FcitxKey_Shift_R) {
+            prefix.push_back(key);
+        }
+    }
+    // Wayland uses current modifiers when forwarding a physical keycode.
+    // Avoid triggering a shortcut or changing the typed case.
+    for (const auto &key : prefix) {
+        if (modifiers != key.states()) {
+            ic_->commitString(std::string(1, static_cast<char>(normalizedKey(key.sym()))));
+        } else {
+            ic_->forwardKey(key);
+        }
+    }
+}
+
+void UnikeyState::deliverEarlyInput() {
+    // Keep the timer alive through its callback. An edit may cause another
+    // reset, which starts a new interval and cancels the rest of this batch.
+    auto input = std::exchange(earlyInput_, std::nullopt);
+    for (const auto &key : input->keys) {
+        if (commitsAllowedAt_ || !ic_->hasFocus() || passwordField() ||
+            !clientPolicy().guardAfterReset ||
+            ic_->capabilityFlags().test(CapabilityFlag::Sensitive)) {
+            break;
+        }
+        KeyEvent held(ic_, key);
+        keyEvent(held);
+        if (!held.accepted() && key.sym() != FcitxKey_Shift_L && key.sym() != FcitxKey_Shift_R) {
+            ic_->forwardKey(key);
+        }
+    }
+}
+
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
+    if (deferEarlyKey(keyEvent)) {
+        return;
+    }
+    if (!keyEvent.isRelease()) {
+        observeDelivery();
+    }
+    selectComposer();
+    if (!immediateCommitMode()) {
+        rebuildFromSurroundingText();
+    }
     // Do not let a fast subsequent keystroke overtake an unconfirmed
     // rewrite. Keep the original deadline and flush before any shortcut,
     // navigation or other unhandled input.
@@ -83,9 +198,9 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
         }
         const auto key = normalizedKey(raw.sym());
         const bool text = key >= FcitxKey_space && key <= FcitxKey_asciitilde;
-        const bool hold = !raw.states() ? text || key == FcitxKey_BackSpace
-                                       : raw.states() == KeyState::Shift && text &&
-                                             key != FcitxKey_space;
+        const auto modifiers = textModifiers(raw);
+        const bool hold = !modifiers ? text || key == FcitxKey_BackSpace
+                                     : modifiers == KeyState::Shift && text && key != FcitxKey_space;
         const auto st = editSnapshot();
         const bool inside = caretInsidePendingWord(st);
         if (hold && (inside || !pendingSourceChanged(st))) {
@@ -207,6 +322,7 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset(bool preserveSelection) {
+    earlyInput_.reset();
     replacementCommit_.clear();
     if (!preserveSelection) {
         selectionPending_ = false;
@@ -263,6 +379,9 @@ bool UnikeyState::passwordField() const {
 }
 
 void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags) {
+    if (flags.test(CapabilityFlag::Url)) {
+        earlyInput_.reset();
+    }
     // Electron 43 can disable and enable text-input-v3 on the first
     // password keystroke, dropping content_type. The same Fcitx context
     // then has only transport flags until the next explicit field hint.
@@ -287,6 +406,31 @@ void UnikeyState::surroundingChanged(bool current) {
     current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
     surroundingCurrent_ = current;
     mayRebuildStateFromSurroundingText_ = current;
+    if (earlyInput_) {
+        // Mouse moves and in-place field changes can happen without reset.
+        const auto st = editSnapshot();
+        const auto &source = earlyInput_->source;
+        if (!current || (source && (!st.valid || source->text() != st.text))) {
+            earlyInput_.reset();
+        } else if (source && (source->cursor() != st.cursor || source->anchor() != st.anchor)) {
+            // An initial caret correction may arrive after the first letter.
+            // Only an ordinary new word can follow it, never a retone or edit.
+            const auto letters = [this](const Key &key) {
+                const auto sym = key.sym();
+                return ((sym >= FcitxKey_a && sym <= FcitxKey_z) ||
+                        (sym >= FcitxKey_A && sym <= FcitxKey_Z)) &&
+                       !telexToneKey(*engine_->config().im, sym);
+            };
+            if (st.selected || source->cursor() != source->anchor() ||
+                !std::all_of(earlyInput_->keys.begin(), earlyInput_->keys.end(), letters)) {
+                earlyInput_.reset();
+            } else {
+                earlyInput_->source = ic_->surroundingText();
+            }
+        } else if (!source && st.valid) {
+            earlyInput_->source = ic_->surroundingText();
+        }
+    }
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
                          << " valid=" << (current && ic_->surroundingText().isValid());
     if (current) {
@@ -695,7 +839,8 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         result.edits.front().remove == 0 && result.edits.front().insert.size() == 1 &&
         static_cast<unsigned char>(result.edits.front().insert.front()) == event.key;
     if (boundaryPreedit) {
-        // A bare boundary commit can cause Firefox GTK to reset the next preedit.
+        // A bare boundary commit can reset Firefox GTK's next preedit or
+        // disappear between two preedits on Electron Wayland.
         Text preedit(result.edits.front().insert, TextFormatFlag::DontCommit);
         preedit.setCursor(1);
         ic_->inputPanel().setClientPreedit(std::move(preedit));

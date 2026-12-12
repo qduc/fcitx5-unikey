@@ -6,6 +6,7 @@
 
 #include "testconfig.h"
 #include "testdir.h"
+#include <fcitx-utils/event.h>
 #include <fcitx-utils/eventdispatcher.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
@@ -50,7 +51,10 @@ public:
     const char *frontend() const override { return frontend_; }
 
     void press(const std::string &name) {
-        const Key key(name);
+        press(Key(name));
+    }
+
+    void press(const Key &key) {
         KeyEvent event(this, key, false);
         if (!keyEvent(event)) {
             applyKey(key);
@@ -76,6 +80,7 @@ public:
 
     void report() { report(document_, caret_); }
     std::function<void()> nextRefresh;
+    std::function<void(TestEditor &)> afterGuard;
     std::string preeditAtCommit;
 
     void expect(std::string_view document, size_t caret) const {
@@ -151,7 +156,95 @@ void ozoneDelayedReport(TestEditor &editor) {
     // An empty commit can itself disrupt a Chromium edit. Wait for
     // asynchronous updates without asking for Firefox-style refreshes.
     editor.nextRefresh = [] { FCITX_ASSERT(false) << "Unexpected empty commit"; };
+    // Ordinary focus and a reset without open composition need no delay.
+    editor.reset();
     delayedReport(editor);
+}
+
+void interruptComposition(TestEditor &editor) {
+    editor.setCapabilityFlags({CapabilityFlag::Preedit, CapabilityFlag::SurroundingText,
+                               CapabilityFlag::ClientUnfocusCommit});
+    editor.report();
+    editor.press({"Control+a", "c"});
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "c");
+    editor.reset();
+    editor.setCapabilityFlags(CapabilityFlag::SurroundingText);
+    editor.setDocument("", 0);
+}
+
+void ozoneFieldChange(TestEditor &editor) {
+    interruptComposition(editor);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press("2");
+    editor.expect("má", 2);
+    // An in-place field change can retain the original cursor offset.
+    editor.setDocument("cá", 2);
+    editor.report();
+    editor.press("2");
+    editor.setDocument("cá", 1);
+    editor.report();
+    editor.setDocument("cá", 2);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("cá", 2); };
+}
+
+void ozoneFocusChange(TestEditor &editor) {
+    interruptComposition(editor);
+    editor.report();
+    editor.press({"c", "a"});
+    editor.focusOut();
+    editor.focusIn();
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("", 0); };
+}
+
+void ozoneReset(TestEditor &editor) {
+    editor.setCapabilityFlags({CapabilityFlag::Preedit, CapabilityFlag::SurroundingText,
+                               CapabilityFlag::ClientUnfocusCommit});
+    editor.report();
+    editor.press({"c", "a"});
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "ca");
+    editor.focusOut();
+    editor.focusIn();
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press(Key(FcitxKey_2, KeyState::NumLock));
+    editor.expect("má", 2);
+    editor.afterGuard = [](TestEditor &field) { field.expect("mà", 2); };
+}
+
+void ozoneCorrectedCaret(TestEditor &editor) {
+    interruptComposition(editor);
+    editor.setDocument("abc", 3);
+    editor.report("abc", 2);
+    editor.press("m");
+    editor.expect("abc", 3);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("abcm", 4); };
+}
+
+void ozoneEditing(TestEditor &editor) {
+    interruptComposition(editor);
+    editor.setCapabilityFlags({CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
+    editor.report();
+    // The test frontend can intercept a standalone left Shift.
+    editor.press({"c", "a", "1", "BackSpace", "space", "c", "a", "1",
+                  "Shift_R", "Shift_R", "space"});
+    editor.expect("", 0);
+    editor.afterGuard = [](TestEditor &field) { field.expect("c ca1 ", 6); };
+}
+
+void ozoneInterrupt(TestEditor &editor) {
+    interruptComposition(editor);
+    editor.setDocument("abc", 3);
+    editor.report();
+    editor.press({"m", "BackSpace", "Left"});
+    editor.expect("abc", 2);
+    editor.report();
+    editor.press({"c", "a", "Left"});
+    editor.expect("abcac", 3);
+    editor.afterGuard = [](TestEditor &field) { field.expect("abcac", 3); };
 }
 
 void delayedDirectAppend(TestEditor &editor) {
@@ -902,9 +995,12 @@ void immediateControl(TestEditor &editor) {
 }
 
 void passwordReset(TestEditor &editor) {
+    interruptComposition(editor);
     const CapabilityFlags bare{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit,
                                CapabilityFlag::ClientUnfocusCommit,
                                CapabilityFlag::SurroundingText};
+    editor.press("x");
+    editor.expect("", 0);
     editor.setCapabilityFlags(bare | CapabilityFlag::Password | CapabilityFlag::Sensitive);
     editor.press("c");
     // Electron 43 re-enables text-input-v3 after the first password key.
@@ -922,9 +1018,22 @@ void passwordReset(TestEditor &editor) {
     // Don't inherit a previous field's snapshot as the hint returns.
     editor.setDocument("ex", 2);
     editor.press({"2", "space"});
-    editor.expect("ex2 ", 4);
-    editor.setDocument("", 0);
-    immediateControl(editor);
+    editor.expect("ex", 2);
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("ex2 ", 4);
+        field.setDocument("", 0);
+        field.report();
+        field.press({"c", "a", "1"});
+        field.expect("", 0);
+        FCITX_ASSERT(field.inputPanel().clientPreedit().toString() == "cá");
+        field.press("space");
+        field.expect("cá ", 3);
+        field.press("Left");
+        field.setDocument("má", 2);
+        field.report();
+        field.press("2");
+        field.expect("mà", 2);
+    };
 }
 
 void composeReplacement(TestEditor &editor) {
@@ -1056,6 +1165,12 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
+    Scenario{"ozone-field-change", ozoneFieldChange, "VNI", "chromium"},
+    Scenario{"ozone-focus-change", ozoneFocusChange, "VNI", "chromium"},
+    Scenario{"ozone-reset", ozoneReset, "VNI", "electron"},
+    Scenario{"ozone-corrected-caret", ozoneCorrectedCaret, "VNI", "chromium"},
+    Scenario{"ozone-editing", ozoneEditing, "VNI", "Electron"},
+    Scenario{"ozone-interrupt", ozoneInterrupt, "VNI", "chromium"},
     Scenario{"compose-replacement", composeReplacement},
     Scenario{"telex-replacement", telexReplacement, "Telex"},
     Scenario{"gtk4-ibus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "ibus"},
@@ -1199,6 +1314,7 @@ int main(int argc, char **argv) {
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
     std::unique_ptr<TestEditor> editor;
+    std::unique_ptr<EventSourceTime> verifyTimer;
     auto finish = [&] {
         editor.reset();
         dispatcher.detach();
@@ -1210,7 +1326,16 @@ int main(int argc, char **argv) {
         configure(instance, *scenario);
         editor = std::make_unique<TestEditor>(instance, scenario->program, scenario->frontend);
         scenario->run(*editor);
-        if (scenario->run == delayedBurst) {
+        if (editor->afterGuard) {
+            verifyTimer = instance.eventLoop().addTimeEvent(
+                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 150000, 1000,
+                [&](EventSourceTime *, uint64_t) {
+                    editor->afterGuard(*editor);
+                    finish();
+                    return true;
+                });
+            verifyTimer->setOneShot();
+        } else if (scenario->run == delayedBurst) {
             delayedReport = [&] {
                 if (++refreshes < 4) {
                     editor->nextRefresh = delayedReport;

@@ -17,6 +17,7 @@ struct ClientPolicy {
     bool appendSuffix = false;
     bool delayedSurrounding = false;
     bool verifyRewrites = false;
+    bool guardAfterReset = false;
     bool refreshAfterPause = false;
     bool dismissUrlCompletion = false;
     bool preeditNewWords = false;
