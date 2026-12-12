@@ -870,6 +870,15 @@ void unconfirmedLiteral(TestEditor &editor) {
     editor.expect("má2n", 4);
 }
 
+void switchWhileWaiting(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.expect("ca", 2);
+    editor.press("Control+space");
+    editor.expect("ca1n", 4);
+    FCITX_ASSERT(!editor.deletions);
+}
+
 void replacedWhileWaiting(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "n"});
@@ -1059,6 +1068,13 @@ void nativeBackspaceFieldChange(TestEditor &editor) {
     editor.setDocument("xin mẹ", 6);
     editor.report();
     editor.afterGuard = [](TestEditor &field) { field.expect("xin mẹ", 6); };
+}
+
+void nativeBackspaceSwitch(TestEditor &editor) {
+    editor.setDocument("x", 1);
+    editor.report();
+    editor.press({"BackSpace", "b", "Control+space"});
+    editor.afterGuard = [](TestEditor &field) { field.expect("b", 1); };
 }
 
 void nativeBackspaceReset(TestEditor &editor) {
@@ -1264,6 +1280,144 @@ void vsCodeRetone(TestEditor &editor) {
         editor.press({"2", "space"});
         editor.expect("má2 ", 4);
     }
+}
+
+void vsCodeInterveningSpace(TestEditor &editor) {
+    editor.setDocument("má cá", 2);
+    editor.report();
+    editor.press({"Right", "Right", "Right"});
+    editor.report("má cá", 2);
+    editor.press({"space", "2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá 2 ", 8);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeCoalescedEmoji(TestEditor &editor) {
+    editor.setDocument("giữ 🙂 má; cuối", 14);
+    editor.report();
+    editor.press("Home");
+    editor.report();
+    for (int i = 0; i < 8; ++i) {
+        editor.press("Right");
+    }
+    editor.press({"2", "space"});
+    for (auto pos : {1, 2, 4, 5, 6, 7, 8}) {
+        editor.report("giữ 🙂 má; cuối", pos);
+    }
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("giữ 🙂 mà ; cuối", 9);
+    };
+}
+
+void vsCodeStaleBoundary(TestEditor &editor) {
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"space", "2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má 2 ", 5);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeStaleBoundaryEcho(TestEditor &editor, bool earlyEcho) {
+    editor.setDocument("má cá", 2);
+    editor.report();
+    editor.press({"Right", "Right", "Right"});
+    if (earlyEcho) {
+        editor.report("má cá", 2);
+    }
+    editor.press("space");
+    editor.report("má cá", 2);
+    editor.press({"2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá 2 ", 8);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodePhantomAtOrigin(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.report("c", 0);
+    editor.press({"Left", "Right", "2", "x", "space"});
+    editor.report("cáac", 2);
+    editor.report("các", 1);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("cá2x ", 5);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeOneRetonePerReport(TestEditor &editor) {
+    editor.setDocument("má", 1);
+    editor.report();
+    editor.press({"Right", "2", "space", "1", "space"});
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("mà 1 ", 5);
+        FCITX_ASSERT(field.deletions == 1);
+    };
+}
+
+void vsCodeNativeBackspace(TestEditor &editor) {
+    editor.setDocument("má cá", 5);
+    editor.report();
+    editor.press({"BackSpace", "2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má c2 ", 6);
+        // TestEditor counts the native Backspace as a deletion too.
+        FCITX_ASSERT(field.deletions == 1);
+    };
+}
+
+void vsCodeRestoredAfterUpdate(TestEditor &editor) {
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press("space");
+    editor.setDocument("má cá", 5);
+    editor.report();
+    editor.press({"2", "space"});
+    editor.expect("má cà ", 6);
+}
+
+void vsCodeSwitch(TestEditor &editor) {
+    editor.setDocument("má", 1);
+    editor.report();
+    editor.press({"Right", "2", "x", "space", "Control+space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má2x ", 5);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeCoalescedGrapheme(TestEditor &editor) {
+    // A grapheme can consume two code points in one Right. Matching a
+    // later predicted position alone cannot prove every move was applied.
+    editor.setDocument("a\u0301 má cá", 0);
+    editor.report();
+    editor.press({"Right", "Right", "Right", "Right", "Right"});
+    editor.setDocument("a\u0301 má cá", 6);
+    editor.press({"2", "space"});
+    for (auto pos : {2, 3, 4, 5}) {
+        editor.report("a\u0301 má cá", pos);
+    }
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("a\u0301 má 2 cá", 8);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void passwordDropsPreedit(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.expect("", 0);
+    editor.setCapabilityFlags(CapabilityFlag::Password);
+    editor.expect("", 0);
+    editor.press({"x", "space"});
+    editor.expect("x ", 2);
 }
 
 void vsCodeDelayedNavigation(TestEditor &editor) {
@@ -1795,11 +1949,13 @@ constexpr std::array scenarios{
     Scenario{"previous-spelling-caret", previousSpellingWithLaggingCaret, "Telex"},
     Scenario{"delayed-raw-restore", delayedRawRestore},
     Scenario{"unconfirmed-literal", unconfirmedLiteral},
+    Scenario{"switch-while-waiting", switchWhileWaiting},
     Scenario{"replaced-while-waiting", replacedWhileWaiting},
     Scenario{"replaced-after-literal", replacedAfterLiteral},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},
     Scenario{"native-backspace-space", nativeBackspaceSpace},
+    Scenario{"native-backspace-switch", nativeBackspaceSwitch},
     Scenario{"native-backspace-letter", nativeBackspaceLetter},
     Scenario{"native-backspace-burst", nativeBackspaceBurst},
     Scenario{"native-backspace-text-first", [](auto &editor) { nativeBackspaceSplit(editor, true); }},
@@ -1827,6 +1983,23 @@ constexpr std::array scenarios{
     Scenario{"wayland-same-width", waylandSameWidth, "VNI", "editor"},
     Scenario{"changed-before-backspace", changedBeforeBackspace, "VNI", "editor"},
     Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-intervening-space", vsCodeInterveningSpace, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-coalesced-emoji", vsCodeCoalescedEmoji, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-stale-boundary", vsCodeStaleBoundary, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-stale-boundary-echo", [](auto &editor) {
+        vsCodeStaleBoundaryEcho(editor, true);
+    }, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-late-echo", [](auto &editor) {
+        vsCodeStaleBoundaryEcho(editor, false);
+    }, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-phantom-origin", vsCodePhantomAtOrigin, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-consumed", vsCodeOneRetonePerReport, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-native-backspace", vsCodeNativeBackspace, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-fresh", vsCodeRestoredAfterUpdate, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-switch", vsCodeSwitch, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-coalesced-grapheme", vsCodeCoalescedGrapheme, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-switch-password", passwordDropsPreedit, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"password-drops-preedit", passwordDropsPreedit, "VNI", "org.example.Editor", Mode::PlainPreedit},
     Scenario{"vscode-nav", vsCodeDelayedNavigation, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
     Scenario{"vscode-home", vsCodeDelayedHome, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
     Scenario{"vscode-emoji", vsCodeDelayedEmoji, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},

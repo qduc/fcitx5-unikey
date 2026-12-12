@@ -124,6 +124,8 @@ private:
         bool observe(const viet::Snapshot &snapshot);
     };
     bool markedPreeditEnabled() const;
+    void consumeMarkedSnapshot(const MarkedNavigation *move = nullptr);
+    std::optional<std::string> consumedMarkedText_;
     std::optional<MarkedNavigation> nextMarkedNavigation(KeySym sym);
     void observeMarkedNavigation();
     // A client reset or a pending native edit can hold up IM commits.
@@ -140,7 +142,7 @@ private:
     void beginEarlyInput();
     bool deferEarlyKey(KeyEvent &event);
     void deliverEarlyInput();
-    void interruptEarlyInput(KeyStates modifiers);
+    void interruptEarlyInput(std::optional<KeyStates> modifiers);
 
     // --- Experimental: mouse-driven cursor-move detection ---
     // Our running belief of where the document caret is. It is anchored from the

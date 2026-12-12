@@ -1,12 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "unikey-state.h"
+#include "unikey-utils.h"
 #include "utf8.h"
 #include <fcitx-utils/utf8.h>
 #include <fcitx/inputcontext.h>
+#include <algorithm>
 #include <utility>
 
 namespace fcitx {
+
+void UnikeyState::consumeMarkedSnapshot(const MarkedNavigation *move) {
+    // After a native edit or preedit transfer the old text can no longer
+    // authorize a deletion, even if the client repeats the report.
+    if (markedPreeditEnabled()) {
+        const auto &st = ic_->surroundingText();
+        if (move && move->sourceKnown) {
+            consumedMarkedText_ = move->text;
+        } else if (surroundingCurrent_ && st.isValid()) {
+            consumedMarkedText_ = st.text();
+        }
+        surroundingCurrent_ = false;
+    }
+}
 
 void UnikeyState::MarkedNavigation::append(KeySym sym) {
     if (carets.empty() || carets.size() > 64) {
@@ -28,6 +44,40 @@ void UnikeyState::MarkedNavigation::append(KeySym sym) {
     } else {
         carets.clear();
     }
+}
+
+// VS Code sometimes reports several consecutive arrows together. Only
+// skip intermediate positions across simple characters and require a
+// separate report for the final step. A single arrow can cross an entire
+// grapheme or an indentation block.
+static size_t reportedSteps(const std::vector<size_t> &path, size_t cursor,
+                            std::string_view text) {
+    if (path.size() > 1 && path[1] == cursor) {
+        return 1;
+    }
+    const auto from = path.front();
+    const auto low = std::min(from, cursor);
+    const auto high = std::max(from, cursor);
+    const auto steps = high - low;
+    if (steps < 2 || steps >= path.size() - 1 || (from > cursor && !cursor)) {
+        return 0;
+    }
+    for (size_t i = 1; i <= steps + 1; ++i) {
+        if (path[i] != (from < cursor ? from + i : from - i)) {
+            return 0;
+        }
+    }
+    auto it = utf8::nextNChar(text.begin(), low);
+    bool space = false;
+    for (size_t i = low; i < high; ++i) {
+        uint32_t ch = 0;
+        it = utf8::getNextChar(it, text.end(), &ch);
+        if ((space && ch == ' ') || ((ch < 32 || ch > 126) && !isVnChar(ch))) {
+            return 0;
+        }
+        space = ch == ' ';
+    }
+    return steps;
 }
 
 bool UnikeyState::MarkedNavigation::observe(const viet::Snapshot &st) {
@@ -59,12 +109,15 @@ bool UnikeyState::MarkedNavigation::observe(const viet::Snapshot &st) {
         // Only accept *additional* bytes at the end of our own commit
         // during a confirmed Left, with Right still to be verified on
         // the same full text. A disappearing fragment means literal input.
-        if (prior && carets.size() >= 3 && st.cursor == carets[1] &&
-            st.cursor + 1 == carets[0] && carets[2] == carets[0] &&
-            st.text.size() > text.size() &&
+        if (prior && st.text.size() > text.size() &&
             st.text.size() - text.size() <= text.size() - prior->text().size() &&
             st.text.ends_with(std::string_view(text).substr(committedEnd)) &&
             viet::utf8::lengthValidated(st.text) != viet::utf8::INVALID_LENGTH) {
+            if (carets.size() < 3 || st.cursor != carets[1] ||
+                st.cursor + 1 != carets[0] || carets[2] != carets[0]) {
+                carets.clear();
+                return true;
+            }
             text = st.text;
         } else if (st.text.size() == committedEnd) {
             text = st.text;
@@ -77,11 +130,11 @@ bool UnikeyState::MarkedNavigation::observe(const viet::Snapshot &st) {
     if (carets.empty() || st.cursor == carets.front()) {
         return true;
     }
-    if (carets.size() > 1 && st.cursor == carets[1]) {
-        carets.erase(carets.begin());
+    if (const auto steps = reportedSteps(carets, st.cursor, text)) {
+        carets.erase(carets.begin(), carets.begin() + steps);
         prior.reset();
     } else {
-        // Missing, coalesced or reordered moves do not authorize deletion.
+        // Unexplained jumps or reordered moves do not authorize deletion.
         // Preserve typed keys and let the timeout deliver them as preedit.
         carets.clear();
     }

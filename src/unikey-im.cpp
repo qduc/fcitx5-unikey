@@ -209,7 +209,11 @@ void UnikeyEngine::activate(const InputMethodEntry & /*entry*/,
 
 void UnikeyEngine::deactivate(const InputMethodEntry &entry,
                               InputContextEvent &event) {
-    if (event.type() == EventType::InputContextSwitchInputMethod) {
+    // Fcitx deactivates the engine before installing new password flags.
+    // Only an actual IM switch may commit into the still-focused field.
+    if (event.type() == EventType::InputContextSwitchInputMethod &&
+        static_cast<InputContextSwitchInputMethodEvent &>(event).reason() !=
+            InputMethodSwitchedReason::CapabilityChanged) {
         auto *state = event.inputContext()->propertyFor(&factory_);
         state->commit();
     }

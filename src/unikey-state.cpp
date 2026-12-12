@@ -135,9 +135,12 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
             return false;
         }
         // Ordinary typing never needs to wait for the caret.
-        if (modifiers || !canRetoneMarkedPreedit(key) ||
-            earlyInput_->navigation->confirmed()) {
+        const bool confirmed = earlyInput_->navigation->confirmed();
+        if (modifiers || !canRetoneMarkedPreedit(key) || confirmed) {
             commitsAllowedAt_ = 0;
+            if (!confirmed) {
+                consumeMarkedSnapshot(&*earlyInput_->navigation);
+            }
             earlyInput_.reset();
             return false;
         }
@@ -176,10 +179,11 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     return true;
 }
 
-void UnikeyState::interruptEarlyInput(KeyStates modifiers) {
+void UnikeyState::interruptEarlyInput(std::optional<KeyStates> modifiers) {
     auto input = std::exchange(earlyInput_, std::nullopt);
     if (input->navigation) {
         commitsAllowedAt_ = 0;
+        consumeMarkedSnapshot(&*input->navigation);
         surroundingChanged(false);
     }
     // Keep a literal prefix ahead of the shortcut. Never forward a
@@ -197,7 +201,7 @@ void UnikeyState::interruptEarlyInput(KeyStates modifiers) {
     // Wayland uses current modifiers when forwarding a physical keycode.
     // Avoid triggering a shortcut or changing the typed case.
     for (const auto &key : prefix) {
-        if (modifiers != key.states()) {
+        if (!modifiers || *modifiers != key.states()) {
             ic_->commitString(std::string(1, static_cast<char>(normalizedKey(key.sym()))));
         } else {
             ic_->forwardKey(key);
@@ -213,6 +217,9 @@ void UnikeyState::deliverEarlyInput() {
         // A timeout can release new keys, but the old word may have
         // moved or been deleted. Never retone an unconfirmed echo.
         expectedCursor_ = -1;
+        if (input->navigation) {
+            consumeMarkedSnapshot(&*input->navigation);
+        }
         surroundingChanged(false);
     }
     if (input->keys.empty()) {
@@ -316,6 +323,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
         const auto sym = normalizedKey(keyEvent.rawKey().sym());
         if (canRetoneMarkedPreedit(sym)) {
             if (rebuildStateFromSurrounding(RebuildMode::MarkedPreedit)) {
+                consumeMarkedSnapshot();
                 updatePreedit();
             }
         } else {
@@ -392,6 +400,7 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset(std::optional<EventType> cause) {
+    consumedMarkedText_.reset();
     if ((earlyInput_ && earlyInput_->navigation) ||
         (nativeBackspace_ && !clientPolicy().guardAfterReset)) {
         commitsAllowedAt_ = 0;
@@ -473,6 +482,9 @@ bool UnikeyState::passwordField() const {
 }
 
 void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags) {
+    if (consumedMarkedText_ && !markedPreeditEnabled()) {
+        consumedMarkedText_.reset();
+    }
     if (earlyInput_ && earlyInput_->navigation && !markedPreeditEnabled()) {
         commitsAllowedAt_ = 0;
         earlyInput_.reset();
@@ -577,6 +589,13 @@ void UnikeyState::observeInitialPrefix() {
 
 void UnikeyState::surroundingChanged(bool current) {
     current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
+    if (current && consumedMarkedText_) {
+        const auto &st = ic_->surroundingText();
+        if (!st.isValid() || st.text() == *consumedMarkedText_) {
+            return;
+        }
+        consumedMarkedText_.reset();
+    }
     surroundingCurrent_ = current;
     mayRebuildStateFromSurroundingText_ = current;
     if (earlyInput_ && earlyInput_->navigation) {
@@ -1343,6 +1362,9 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                         ? nextMarkedNavigation(textModifiers(raw) ? FcitxKey_None : sym)
                         : std::nullopt;
         handleIgnoredKey();
+        if (sym == FcitxKey_Delete || sym == FcitxKey_KP_Delete) {
+            consumeMarkedSnapshot();
+        }
         if (navigation || sym == FcitxKey_Delete || sym == FcitxKey_KP_Delete) {
             surroundingChanged(false);
         }
@@ -1365,6 +1387,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             keyEvent.filterAndAccept();
         } else {
             nativeBackspace_ = true;
+            consumeMarkedSnapshot();
             if (allowImmediateCommitForThisKey) {
                 const auto st = editSnapshot();
                 expectedCursor_ = -1;
@@ -1434,6 +1457,9 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                      allowImmediateCommitForThisKey)) {
             keyEvent.filterAndAccept();
         }
+        if (!editor_.composing()) {
+            consumeMarkedSnapshot();
+        }
         return;
     }
 
@@ -1449,6 +1475,17 @@ void UnikeyState::handleIgnoredKey() {
 }
 
 void UnikeyState::commit() {
+    // An IM switch can arrive before the client confirms a native edit,
+    // caret move or rewrite. Resolve accepted keys before resetting state.
+    if (ic_->hasFocus() && !passwordField() &&
+        !ic_->capabilityFlags().test(CapabilityFlag::Sensitive)) {
+        if (earlyInput_) {
+            interruptEarlyInput(std::nullopt);
+        }
+        if (pending_) {
+            checkPendingRewrite(true);
+        }
+    }
     if (clientPolicy().delayedSurrounding && immediateCommitMode()) {
         editor_.remember(isWordBreakSym);
     }
