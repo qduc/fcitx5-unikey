@@ -5,6 +5,7 @@ set_target_properties(unikey-composition PROPERTIES POSITION_INDEPENDENT_CODE ON
 set( fcitx_unikey_sources
     unikey-im.cpp
     unikey-state.cpp
+    unikey-navigation.cpp
     unikey-surrounding-text.cpp
     )
 

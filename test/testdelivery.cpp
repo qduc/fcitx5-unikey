@@ -85,6 +85,7 @@ public:
     std::function<void(TestEditor &)> duringGuard;
     std::function<void(TestEditor &)> afterGuard;
     std::string preeditAtCommit;
+    unsigned deletions = 0;
 
     void expect(std::string_view document, size_t caret) const {
         FCITX_ASSERT(document_ == document && caret_ == caret)
@@ -98,8 +99,15 @@ private:
         if (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9) {
             sym = static_cast<KeySym>(FcitxKey_0 + sym - FcitxKey_KP_0);
         }
-        if (sym == FcitxKey_Left && caret_ > 0) {
+        if (sym == FcitxKey_Home) {
+            const auto prefix = document_.substr(0, byteOffset(caret_));
+            caret_ = utf8::length(prefix.substr(0, prefix.rfind('\n') + 1));
+        } else if (sym == FcitxKey_End) {
+            caret_ = utf8::length(document_.substr(0, document_.find('\n', byteOffset(caret_))));
+        } else if (sym == FcitxKey_Left && caret_ > 0) {
             --caret_;
+        } else if (sym == FcitxKey_Right && caret_ < utf8::length(document_)) {
+            ++caret_;
         } else if (sym == FcitxKey_BackSpace && caret_ > 0) {
             deleteSurroundingTextImpl(-1, 1);
         } else if (!key.states() && sym >= FcitxKey_space &&
@@ -123,6 +131,7 @@ private:
     }
 
     void deleteSurroundingTextImpl(int offset, unsigned int count) override {
+        ++deletions;
         const auto start = static_cast<std::ptrdiff_t>(caret_) + offset;
         FCITX_ASSERT(start >= 0 &&
                      static_cast<size_t>(start) + count <= utf8::length(document_));
@@ -1257,6 +1266,201 @@ void vsCodeRetone(TestEditor &editor) {
     }
 }
 
+void vsCodeDelayedNavigation(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    // The VS Code Wayland trace includes stale preedit fragments *after*
+    // the caret. They never appear in the saved document.
+    editor.report("c", 0);
+    editor.press("Left");
+    editor.report("c", 0);
+    editor.press({"Right", "2", "space"});
+    editor.report("c", 0);
+    editor.expect("cá", 2);
+    editor.duringGuard = [](TestEditor &field) {
+        field.report("các", 2);
+        field.report("cáac", 1);
+        FCITX_ASSERT(!field.deletions);
+        field.report("cáac", 2);
+    };
+    editor.afterGuard = [](TestEditor &field) { field.expect("cà ", 3); };
+}
+
+void vsCodeDelayedEmoji(TestEditor &editor) {
+    editor.setDocument("giữ 🙂 má; cuối", 5);
+    editor.report();
+    editor.press({"Right", "Right", "Right", "2", "space"});
+    editor.expect("giữ 🙂 má; cuối", 8);
+    editor.duringGuard = [](TestEditor &field) {
+        field.report("giữ 🙂 má; cuối", 6);
+        field.report("giữ 🙂 má; cuối", 7);
+        field.report();
+    };
+    editor.afterGuard = [](TestEditor &field) { field.expect("giữ 🙂 mà ; cuối", 9); };
+}
+
+void vsCodeDelayedHome(TestEditor &editor) {
+    editor.setDocument("má cá", 5);
+    // A selection made during setup can outlive the End that collapsed it.
+    editor.surroundingText().setText("má cá", 5, 0);
+    editor.updateSurroundingText();
+    editor.press("Home");
+    editor.updateSurroundingText();
+    // KWin can repeat the last position between each pair of keys.
+    editor.report("má cá", 5);
+    editor.press("Right");
+    editor.report("má cá", 5);
+    editor.press("Right");
+    editor.report("má cá", 5);
+    editor.press({"2", "space"});
+    editor.expect("má cá", 2);
+    editor.duringGuard = [](TestEditor &field) {
+        field.report("má cá", 0);
+        field.report("má cá", 1);
+        field.report();
+    };
+    editor.afterGuard = [](TestEditor &field) { field.expect("mà  cá", 3); };
+}
+
+void vsCodeIntermediateCaret(TestEditor &editor) {
+    editor.setDocument("má cá", 1);
+    editor.report();
+    editor.press({"Right", "Right", "Right", "Right"});
+    // The report for the first Right arrives before the tone. Retoning
+    // this word would overwrite cá using the spelling of má.
+    editor.report("má cá", 2);
+    editor.press({"2", "space"});
+    editor.expect("má cá", 5);
+    editor.afterGuard = [](TestEditor &field) { field.expect("má cá2 ", 7); };
+}
+
+void vsCodeUnknownOrigin(TestEditor &editor) {
+    editor.setDocument("má cá", 1);
+    editor.reset();
+    editor.press({"Right", "Right", "Right", "Right"});
+    // The first report may arrive after the tone was already held.
+    editor.press({"2", "space"});
+    editor.report("má cá", 2);
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá2 ", 7);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeSamePrefix(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.report("ac", 0);
+    editor.press({"Left", "Right", "2", "space"});
+    // A different document can share the just-committed prefix.
+    editor.setDocument("cá mới", 2);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("cá mới", 2);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeCoalesced(TestEditor &editor) {
+    editor.setDocument("má cá", 0);
+    editor.report();
+    editor.press({"Right", "Right", "Right", "Right", "Right"});
+    editor.report("má cá", 2);
+    editor.press({"2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá2 ", 7);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeEdge(TestEditor &editor) {
+    editor.setDocument("má cá", 1);
+    editor.report();
+    editor.press({"Right", "Right", "Right", "Right", "Right"});
+    editor.report("má cá", 2);
+    editor.press({"2", "space"});
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá2 ", 7);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeReordered(TestEditor &editor) {
+    editor.setDocument("má cá", 0);
+    editor.report();
+    editor.press({"End", "2", "space"});
+    editor.report();
+    // An intermediate position arrives after the apparent final report
+    // but before the queued keys have been delivered.
+    editor.report("má cá", 2);
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má cá2 ", 7);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeLocalEnd(TestEditor &editor) {
+    editor.setDocument("má\ncá", 0);
+    editor.report();
+    editor.press({"End", "2", "space"});
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("má2 \ncá", 4);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeTransientSuffix(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.report("ac", 0);
+    editor.press({"Left", "Right", "2", "space"});
+    editor.report("cáac", 1);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("cá2 ", 4);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodePrivateTransition(TestEditor &editor) {
+    for (bool confirmed : {false, true}) {
+        editor.setDocument("má", 1);
+        editor.report();
+        editor.press({"Right", "2", "space"});
+        if (confirmed) {
+            editor.report();
+        }
+        editor.setCapabilityFlags(CapabilityFlag::Password);
+        editor.setCapabilityFlags(CapabilityFlag::SurroundingText);
+        editor.expect("má", 2);
+        editor.report();
+    }
+    editor.press({"x", "space"});
+    editor.expect("máx ", 4);
+    editor.afterGuard = [](TestEditor &field) {
+        field.expect("máx ", 4);
+        FCITX_ASSERT(!field.deletions);
+    };
+}
+
+void vsCodeNavigationInterrupted(TestEditor &editor) {
+    editor.setDocument("má", 1);
+    editor.report();
+    editor.press({"Right", "2", "space"});
+    editor.focusOut();
+    editor.focusIn();
+    editor.setDocument("cá", 2);
+    editor.report();
+    editor.press({"Left", "Right", "2", "space"});
+    editor.expect("cá", 2);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"Left", "Right", "x", "space"});
+    editor.expect("máx ", 4);
+    editor.afterGuard = [](TestEditor &field) { field.expect("máx ", 4); };
+}
+
 void preeditOnly(TestEditor &editor) {
     vsCodePreedit(editor);
     editor.setDocument("má", 2);
@@ -1623,6 +1827,19 @@ constexpr std::array scenarios{
     Scenario{"wayland-same-width", waylandSameWidth, "VNI", "editor"},
     Scenario{"changed-before-backspace", changedBeforeBackspace, "VNI", "editor"},
     Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-nav", vsCodeDelayedNavigation, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-home", vsCodeDelayedHome, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-emoji", vsCodeDelayedEmoji, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-intermediate", vsCodeIntermediateCaret, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-unknown", vsCodeUnknownOrigin, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-prefix", vsCodeSamePrefix, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-interrupted", vsCodeNavigationInterrupted, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-coalesced", vsCodeCoalesced, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-edge", vsCodeEdge, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-reordered", vsCodeReordered, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-local-end", vsCodeLocalEnd, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-transient", vsCodeTransientSuffix, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-private", vsCodePrivateTransition, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
     Scenario{"vscode-default", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::Preedit},
     Scenario{"vscode-immediate", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::VSCodeImmediate},
     Scenario{"vscode-other-id", preeditOnly, "VNI", "code", Mode::VSCodeRetone},
@@ -1715,7 +1932,8 @@ int main(int argc, char **argv) {
         }
         if (editor->afterGuard) {
             const bool timeout = scenario->run == nativeBackspaceUnreported ||
-                                 scenario->run == nativeBackspaceStaleTone;
+                                 scenario->run == nativeBackspaceStaleTone ||
+                                 scenario->mode == Mode::VSCodeRetone;
             const auto wait = timeout ? 250000 : 150000;
             verifyTimer = instance.eventLoop().addTimeEvent(
                 CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + wait, 1000,

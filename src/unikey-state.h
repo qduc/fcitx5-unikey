@@ -108,10 +108,29 @@ private:
     bool passwordWithoutHint_ = false;
     void selectComposer();
     void observeDelivery();
+    // An unmodified arrow stays native. Each move must be reported on
+    // the same text before VS Code can retone the word at the new caret.
+    struct MarkedNavigation {
+        std::string text;
+        bool sourceKnown = false;
+        std::vector<size_t> carets;
+        std::optional<SurroundingText> prior;
+        size_t committedEnd = 0;
+
+        // Multiple positions mean we are waiting for native movements.
+        // An empty path means only literal delivery is safe.
+        bool confirmed() const { return carets.size() == 1; }
+        void append(KeySym sym);
+        bool observe(const viet::Snapshot &snapshot);
+    };
+    bool markedPreeditEnabled() const;
+    std::optional<MarkedNavigation> nextMarkedNavigation(KeySym sym);
+    void observeMarkedNavigation();
     // A client reset or a pending native edit can hold up IM commits.
     struct EarlyInput {
         std::vector<Key> keys;
         size_t nativeBackspaces = 0;
+        std::optional<MarkedNavigation> navigation;
         std::optional<SurroundingText> source;
         std::unique_ptr<EventSourceTime> timer;
     };

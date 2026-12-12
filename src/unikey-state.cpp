@@ -38,6 +38,11 @@ KeyStates textModifiers(const Key &key) {
     return key.states() & ~KeyStates{KeyState::NumLock, KeyState::CapsLock, KeyState::Repeat};
 }
 
+bool horizontalNavigation(KeySym sym) {
+    return sym == FcitxKey_Left || sym == FcitxKey_Right ||
+           sym == FcitxKey_Home || sym == FcitxKey_End;
+}
+
 bool isModifier(UkInputMethod method, viet::Key key) {
     return (method == UkVni && key >= '0' && key <= '9') || telexToneKey(method, key);
 }
@@ -81,10 +86,11 @@ void UnikeyState::noteClientReset() {
 
 bool UnikeyState::canDeferInput() const {
     const auto policy = clientPolicy();
-    return policy.guardAfterReset || (policy.guardAfterBackspace && immediateCommitMode());
+    return policy.guardAfterReset || (policy.guardAfterBackspace && immediateCommitMode()) ||
+           markedPreeditEnabled();
 }
 
-static constexpr uint64_t nativeDeletionTimeout = 180000;
+static constexpr uint64_t nativeEditTimeout = 180000;
 
 void UnikeyState::beginEarlyInput() {
     earlyInput_.emplace();
@@ -112,6 +118,9 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     }
     if (!canDeferInput() || !ic_->hasFocus() ||
         ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
+        if (earlyInput_ && earlyInput_->navigation) {
+            commitsAllowedAt_ = 0;
+        }
         earlyInput_.reset();
         return false;
     }
@@ -121,6 +130,18 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     const bool printable = key >= FcitxKey_space && key <= FcitxKey_asciitilde &&
                            (!modifiers || modifiers == KeyState::Shift);
     const bool shift = key == FcitxKey_Shift_L || key == FcitxKey_Shift_R;
+    if (!buffered && earlyInput_ && earlyInput_->navigation) {
+        if (shift || (!modifiers && horizontalNavigation(key))) {
+            return false;
+        }
+        // Ordinary typing never needs to wait for the caret.
+        if (modifiers || !canRetoneMarkedPreedit(key) ||
+            earlyInput_->navigation->confirmed()) {
+            commitsAllowedAt_ = 0;
+            earlyInput_.reset();
+            return false;
+        }
+    }
     if (nativeBackspace_ && !buffered && key == FcitxKey_space && !modifiers) {
         earlyInput_.reset();
         return false;
@@ -130,7 +151,7 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
         // Leave repeated Backspaces native and count the outstanding
         // deletions. The first report cannot release a later letter.
         ++earlyInput_->nativeBackspaces;
-        commitsAllowedAt_ = now(CLOCK_MONOTONIC) + nativeDeletionTimeout;
+        commitsAllowedAt_ = now(CLOCK_MONOTONIC) + nativeEditTimeout;
         earlyInput_->timer->setTime(commitsAllowedAt_);
         return true;
     }
@@ -157,6 +178,10 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
 
 void UnikeyState::interruptEarlyInput(KeyStates modifiers) {
     auto input = std::exchange(earlyInput_, std::nullopt);
+    if (input->navigation) {
+        commitsAllowedAt_ = 0;
+        surroundingChanged(false);
+    }
     // Keep a literal prefix ahead of the shortcut. Never forward a
     // Backspace which depends on a client applying an earlier insertion.
     std::vector<Key> prefix;
@@ -184,9 +209,9 @@ void UnikeyState::deliverEarlyInput() {
     // Keep the timer alive through its callback. An Ozone reset cancels
     // this batch. Another native Backspace queues the remaining keys again.
     auto input = std::exchange(earlyInput_, std::nullopt);
-    if (input->nativeBackspaces) {
-        // A timeout can release new keys, but the old word may already
-        // have been deleted. Never retone it from an unconfirmed echo.
+    if (input->nativeBackspaces || (input->navigation && !input->navigation->confirmed())) {
+        // A timeout can release new keys, but the old word may have
+        // moved or been deleted. Never retone an unconfirmed echo.
         expectedCursor_ = -1;
         surroundingChanged(false);
     }
@@ -303,7 +328,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
 // VS Code appends ordinary immediate rewrites. The native Wayland editor
 // can instead transfer a marked word into preedit on a tone keystroke.
 // Never relax the application's immediate-mode or privacy restrictions.
-bool UnikeyState::canRetoneMarkedPreedit(KeySym sym) const {
+bool UnikeyState::markedPreeditEnabled() const {
     const auto &config = engine_->config();
     const auto flags = ic_->capabilityFlags();
     return *config.vsCodeSurroundingEditing && *config.modifySurroundingText &&
@@ -312,7 +337,12 @@ bool UnikeyState::canRetoneMarkedPreedit(KeySym sym) const {
            flags.test(CapabilityFlag::SurroundingText) &&
            !flags.testAny(CapabilityFlag::PasswordOrSensitive) &&
            !flags.test(CapabilityFlag::Terminal) && !flags.test(CapabilityFlag::Url) &&
-           !forcePreedit() && !feedback_.preeditOnly() && !editor_.composing() && atBeginning() &&
+           !forcePreedit() && !feedback_.preeditOnly();
+}
+
+bool UnikeyState::canRetoneMarkedPreedit(KeySym sym) const {
+    const auto &config = engine_->config();
+    return markedPreeditEnabled() && !editor_.composing() && atBeginning() &&
            ((*config.im == UkVni && sym >= FcitxKey_0 && sym <= FcitxKey_5) ||
             telexToneKey(*config.im, sym));
 }
@@ -362,10 +392,11 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset(std::optional<EventType> cause) {
-    earlyInput_.reset();
-    if (nativeBackspace_ && !clientPolicy().guardAfterReset) {
+    if ((earlyInput_ && earlyInput_->navigation) ||
+        (nativeBackspace_ && !clientPolicy().guardAfterReset)) {
         commitsAllowedAt_ = 0;
     }
+    earlyInput_.reset();
     nativeBackspace_ = false;
     replacementCommit_.clear();
     // Moving from a page field to the address bar can disable and re-enable
@@ -442,6 +473,10 @@ bool UnikeyState::passwordField() const {
 }
 
 void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags) {
+    if (earlyInput_ && earlyInput_->navigation && !markedPreeditEnabled()) {
+        commitsAllowedAt_ = 0;
+        earlyInput_.reset();
+    }
     if (flags.test(CapabilityFlag::Url)) {
         earlyInput_.reset();
     }
@@ -544,7 +579,9 @@ void UnikeyState::surroundingChanged(bool current) {
     current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
     surroundingCurrent_ = current;
     mayRebuildStateFromSurroundingText_ = current;
-    if (earlyInput_) {
+    if (earlyInput_ && earlyInput_->navigation) {
+        observeMarkedNavigation();
+    } else if (earlyInput_) {
         // Mouse moves and in-place field changes can happen without reset.
         const auto st = editSnapshot();
         const auto &source = earlyInput_->source;
@@ -1302,9 +1339,17 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         (sym >= FcitxKey_KP_Home && sym <= FcitxKey_KP_Delete)) {
         // Any navigation, control key, or shortcut (like Ctrl+A) breaks the
         // immediate editing context. handleIgnoredKey() will clear the state.
+        auto move = navigation && !selectionPending_
+                        ? nextMarkedNavigation(textModifiers(raw) ? FcitxKey_None : sym)
+                        : std::nullopt;
         handleIgnoredKey();
         if (navigation || sym == FcitxKey_Delete || sym == FcitxKey_KP_Delete) {
             surroundingChanged(false);
+        }
+        if (move) {
+            commitsAllowedAt_ = now(CLOCK_MONOTONIC) + nativeEditTimeout;
+            beginEarlyInput();
+            earlyInput_->navigation = std::move(move);
         }
         return;
     }
@@ -1329,7 +1374,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                     // native key. Watch the original selection or caret until
                     // its deletion arrives. Bound the wait for missing reports.
                     const bool track = st.valid && (st.cursor || st.anchor);
-                    commitsAllowedAt_ = now(CLOCK_MONOTONIC) + (track ? nativeDeletionTimeout : 45000);
+                    commitsAllowedAt_ = now(CLOCK_MONOTONIC) + (track ? nativeEditTimeout : 45000);
                     if (track) {
                         beginEarlyInput();
                         earlyInput_->source = ic_->surroundingText();

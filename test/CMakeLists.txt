@@ -61,6 +61,9 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           guard-chained-prior-replaced guard-chained-prior-confirmed
                           guard-chained-prior-prefix guard-same-word-new-context guard-same-word-new-suffix
                           guard-move-prefix-backspace delayed-burst delayed-shape-then-tone
+                          vscode-nav vscode-home vscode-emoji vscode-intermediate vscode-interrupted
+                          vscode-coalesced vscode-edge vscode-reordered vscode-unknown vscode-prefix
+                          vscode-local-end vscode-transient vscode-private
                           vscode-retone vscode-default vscode-immediate vscode-other-id
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code
                           overlapping-tones shortened-word-delayed-boundary guard-shortened-word-delayed-boundary
