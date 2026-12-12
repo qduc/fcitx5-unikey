@@ -183,10 +183,20 @@ def x_server(logs, name, command):
             process = sp.Popen([*command, "-displayfd", "1", "-auth", auth, "-nolisten", "tcp"],
                                stdout=sp.PIPE, stderr=log, start_new_session=True, env=env)
         try:
-            with process.stdout as ready:
-                if not select.select([ready], [], [], 8)[0]:
+            # The server can write the number and its terminating newline
+            # separately. Closing the pipe after the digits can kill Xwayland
+            # with "Cannot write display number" before the first connection.
+            deadline = time.monotonic() + 8
+            number = b""
+            while len(number) < 16 and not number.endswith(b"\n"):
+                remaining = max(0, deadline - time.monotonic())
+                if not select.select([process.stdout], [], [], remaining)[0]:
                     raise RuntimeError(f"{name} startup timed out. See {log.name}")
-                number = os.read(ready.fileno(), 16).strip()
+                chunk = os.read(process.stdout.fileno(), 16)
+                if not chunk:
+                    break
+                number += chunk
+            number = number.strip()
             if not number.isdigit():
                 raise RuntimeError(f"{name} did not report a display. See {log.name}")
             display = ":" + number.decode("ascii")
@@ -200,6 +210,7 @@ def x_server(logs, name, command):
                 yield display
         finally:
             stop(process)
+            process.stdout.close()
 
 
 @contextmanager
@@ -258,7 +269,7 @@ def private_x11(logs):
 @contextmanager
 def xwayland(logs, kb):
     require_private_bus(kb.bus)
-    with x_server(logs, "xwayland", ["Xwayland", "-shm"]) as display:
+    with x_server(logs, "xwayland", ["Xwayland", "-shm", "-noreset"]) as display:
         xkb = XKeyboard(display)
         xkb.ibus = getattr(kb, "ibus", None)
         try:
