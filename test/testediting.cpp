@@ -262,6 +262,15 @@ int main() {
     expect(planEdit(firefox, delayed, "chao", "chào"), Action::Commit, 2, "ào",
            "current partial rewrite policy for a late report");
     check(!confirmsWord(delayed, "chao"), "short report cannot authorize a rewrite");
+    Snapshot middle{"ch cuối", 2, 2, 4, true, false, true, false};
+    check(classifyCursor(middle, true, true, "chao", "") == CursorChange::Ignore,
+          "right-hand text should not hide a delayed prefix");
+    middle.text = "chao cuối";
+    check(classifyCursor(middle, true, true, "chao", "") == CursorChange::Moved,
+          "a complete word still reveals a move even with a suffix");
+    middle.text = "ma cuối";
+    check(classifyCursor(middle, true, true, "chao", "") == CursorChange::Moved,
+          "an unrelated prefix cannot explain a delayed caret");
     Snapshot shorter{"xin chao", 8, 8, 67, true, false, true, false};
     check(classifyCursor(shorter, true, true, "chao", "", true) == CursorChange::Anchor,
           "re-anchor an exact word after the previous field was cleared");

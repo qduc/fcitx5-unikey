@@ -136,6 +136,15 @@ void delayedReport(WaylandEditor &editor) {
     editor.expect("cán cà", 6);
 }
 
+void delayedBeforeSuffix(WaylandEditor &editor) {
+    editor.setDocument(" cuối", 0);
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.expect("ca cuối", 2);
+    editor.report();
+    editor.expect("cá cuối", 2);
+}
+
 void reorderedReport(WaylandEditor &editor) {
     editor.report();
     editor.press({"c", "a"});
@@ -211,6 +220,7 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"delayed-report", delayedReport},
+    Scenario{"delayed-before-suffix", delayedBeforeSuffix},
     Scenario{"reordered-report", reorderedReport},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},

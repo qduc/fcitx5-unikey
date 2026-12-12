@@ -112,6 +112,18 @@ void delayedRewrite() {
         {Action::Commit, 2, "án"}, "\b ");
     check(joined && joined->remove == 2 && joined->insert == "á ",
           "Backspace edits the visible result of the buffered tone");
+
+    host.send({EventType::Reset});
+    host.type("ca12");
+    Context older{policyFor("firefox"), {"ca", 2, 2, 2, true, false, true, false},
+                  true, true, "ca"};
+    check(!host.editor.finishRewrite(older, "cá", {Action::Commit, 1, "à"}, "n"),
+          "an earlier spelling needs a recognized modifier");
+    check(!host.editor.finishRewrite(older, "cá", {Action::Commit, 2, "mà"}, "n", true),
+          "never change an unrelated prefix over a reordered report");
+    joined = host.editor.finishRewrite(older, "cá", {Action::Commit, 1, "à"}, "n", true);
+    check(joined && joined->remove == 2 && joined->insert == "càn",
+          "replay buffered keys against either side of a same-width edit");
 }
 
 void existingWords() {

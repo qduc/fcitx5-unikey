@@ -138,9 +138,10 @@ void Editor::erasePreedit() {
 
 std::optional<Edit> Editor::finishRewrite(const Context &context,
                                           std::string_view source, const Edit &held,
-                                          std::string_view following) {
+                                          std::string_view following, bool modifier) {
+    const bool confirmed = confirmsWord(context.snapshot, source);
     if (!context.immediate() || !context.requireConfirmedSource ||
-        !confirmsWord(context.snapshot, source)) {
+        (!confirmed && !confirmsWord(context.snapshot, context.previousSource))) {
         return std::nullopt;
     }
 
@@ -157,18 +158,31 @@ std::optional<Edit> Editor::finishRewrite(const Context &context,
         target += edit.insert;
         return true;
     };
-    if (!apply(held)) {
+    if (!apply(held) ||
+        (!confirmed && !reconcileRewrite(context.snapshot, context.previousSource,
+                                         source, target, modifier))) {
         return std::nullopt;
     }
+    // A buffered space commits the active word. If Backspace removes that
+    // boundary, restore its strokes just as a fresh surrounding report would.
+    std::vector<std::pair<size_t, EditSession>> boundaries;
     for (unsigned char key : following) {
+        if (key == ' ' && session_.active()) {
+            boundaries.emplace_back(target.size(), session_);
+        }
         const auto n = utf8::lengthValidated(target);
         const Snapshot local{target, n, n, static_cast<int>(n), true, false, true, false};
         const Event event = key == '\b' ? Event{EventType::Backspace}
                                         : Event{EventType::Text, key};
         const auto result = handle(event, {context.policy, local, true, true});
-        // The client would normally handle Backspace after a space.
-        if (!result.consumed && key == '\b' && !target.empty()) {
+        // Never reach behind the confirmed source. Extra Backspaces at
+        // its start must not cancel valid edits already made to the word.
+        if (!result.consumed && key == '\b') {
             target = withoutLast(target);
+            if (!boundaries.empty() && boundaries.back().first == target.size()) {
+                session_ = std::move(boundaries.back().second);
+                boundaries.pop_back();
+            }
             continue;
         }
         bool valid = result.consumed;
@@ -180,6 +194,11 @@ std::optional<Edit> Editor::finishRewrite(const Context &context,
             resetComposition();
             return std::nullopt;
         }
+    }
+    if (!confirmed) {
+        // The client may already display either spelling. Both have the
+        // same width, but a suffix common to just one is unsafe to keep.
+        return Edit{Action::Commit, utf8::lengthValidated(source), std::move(target)};
     }
     return planEdit(context.policy, context.snapshot, std::string(source), target);
 }

@@ -57,12 +57,22 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
             !word.empty() && st.cursor == length && st.text.ends_with(word)) {
             return CursorChange::Anchor;
         }
-        // A one-character retreat looks like lag unless the full word
-        // already exists at the expected position.
-        if (delta == -1 && !word.empty() && !shortReport) {
+        // Right-hand text can make an old report long enough to contain
+        // the expected position. Distinguish a caret inside the complete
+        // word from a report that only contains its first few characters.
+        if (!word.empty() && !shortReport) {
             const auto end = utf8::byteOffset(st.text, st.expectedCursor);
             if (st.text.substr(0, end).ends_with(word)) {
                 return CursorChange::Moved;
+            }
+            if (tolerateDelay && activeSession && delta < -1) {
+                const auto missing = static_cast<size_t>(-delta);
+                const auto n = utf8::lengthValidated(word);
+                if (n != utf8::INVALID_LENGTH && missing <= n &&
+                    st.text.substr(0, utf8::byteOffset(st.text, st.cursor))
+                        .ends_with(word.substr(0, utf8::byteOffset(word, n - missing)))) {
+                    return CursorChange::Ignore;
+                }
             }
         }
         if (tolerateDelay && (delta == -1 || shortReport)) {

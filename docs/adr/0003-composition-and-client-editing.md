@@ -75,22 +75,31 @@ preedit when surrounding text is unavailable.
 
 For ordinary Firefox Wayland fields, hold the entire rewrite until
 the reported word ends at the expected caret with no selection. Request
-fresh text on release and use a bounded deadline. If the report ends
-exactly one character short of the word, one plain VNI letter or Space
-can join the pending rewrite. Replan from the original source and keep
-the original deadline. No deletion has been sent at this point.
+fresh text on release. Buffer up to 512 printable keys or Backspaces
+under the first key's deadline. Replay them against a private copy of the
+confirmed source. A Backspace that removes a buffered space restores the
+preceding word's strokes. Stop at the start of the source, even if the
+user kept pressing Backspace. Send the combined change as one edit.
 
 Firefox can report `ca` even after the DOM displays `cá`. Track the
-verified source of the last replacement only while the client continues
-to report it. For raw undo, the same suffix edit must yield `ca1` from
+verified source of the last replacement across intervening short reports.
+Require an exact match at the predicted caret to use it. For raw undo,
+the same suffix edit must yield `ca1` from
 either spelling and preserve the entire reported spelling in the result.
-A consecutive VNI digit can instead replace the divergent suffix with
+A consecutive VNI digit or Telex tone key can replace the divergent suffix with
 a new spelling of equal character count, such as `a → â → ấ`. Require
 the result to retain the prefix shared by both possible spellings.
-A different report, selection, caret move or context reset invalidates
-the old source. A timer never establishes the source. If no safe edit
+A conflicting report at the expected position, selection, caret move or
+context reset invalidates the old source. Navigation and widget resets retire
+the old snapshot until the frontend supplies new text. A timer never
+establishes the source. If no safe edit
 is available, leave the word in place and retain printable input literally
-while the original context is active.
+while the original context and caret are active.
+
+The [delivery tests](../../test/testdelivery.cpp) drive real Fcitx key
+events against a document whose caret and reported text can advance
+independently. This covers stale widget data, reordered reports, keyboard
+and pointer navigation, keypad input and delayed editing before a suffix.
 
 ### Ignored deletion
 

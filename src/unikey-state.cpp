@@ -24,6 +24,17 @@ bool telexToneKey(UkInputMethod method, viet::Key key) {
            UnikeyComposer::isTelexToneKey(key);
 }
 
+KeySym normalizedKey(KeySym sym) {
+    if (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9) {
+        return static_cast<KeySym>(FcitxKey_0 + (sym - FcitxKey_KP_0));
+    }
+    return sym;
+}
+
+bool isModifier(UkInputMethod method, viet::Key key) {
+    return (method == UkVni && key >= '0' && key <= '9') || telexToneKey(method, key);
+}
+
 } // namespace
 
 UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
@@ -59,7 +70,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     if (pending_ && pending_->edit && pending_->literal.size() < maxHeldKeys &&
         !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
         ic_->hasFocus() && verifyRewrites() && !hasActiveSelection()) {
-        const auto key = keyEvent.rawKey().sym();
+        const auto key = normalizedKey(keyEvent.rawKey().sym());
         if ((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
             key == FcitxKey_BackSpace) {
             pending_->literal += key == FcitxKey_BackSpace ? '\b' : static_cast<char>(key);
@@ -168,6 +179,7 @@ void UnikeyState::clearImmediateCommitHistory() {
     // Context changed (focus/reset): our cursor belief is no longer valid.
     // Re-anchor from the next surrounding-text reading.
     expectedCursor_ = -1;
+    provisionalCursor_ = false;
 }
 
 bool UnikeyState::hasActiveSelection(const SurroundingText &st) {
@@ -208,18 +220,40 @@ void UnikeyState::checkPendingRewrite(bool final) {
     if (provisionalCursor_ && viet::confirmsWord(st, editor_.history().word())) {
         provisionalCursor_ = false;
     }
-    if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_)) {
+    if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_) &&
+        viet::classifyCursor(st, true, true, previousSource_, {}) != viet::CursorChange::Ignore) {
         previousSource_.clear();
     }
     if (!pending_) {
         return;
     }
     const bool active = ic_->hasFocus() && verifyRewrites() && !st.selected;
+    // A pending edit belongs to the old caret. A real move also rules out
+    // committing any literal fallback at the new location.
+    if (active && viet::classifyCursor(st, true, true, pending_->before, {}) ==
+                      viet::CursorChange::Moved) {
+        clearImmediateCommitHistory();
+        return;
+    }
     FCITX_UNIKEY_DEBUG() << "[pending] final=" << final << " active=" << active
                          << " cursor=" << st.cursor << " expected=" << st.expectedCursor
                          << " source=" << pending_->before
                          << " matches=" << viet::confirmsWord(st, pending_->before);
     const bool confirmed = active && viet::confirmsWord(st, pending_->before);
+    if (!confirmed && active && pending_->edit && !previousSource_.empty() &&
+        viet::confirmsWord(st, previousSource_)) {
+        const auto &keys = pending_->literal;
+        auto edit = editor_.finishRewrite({clientPolicy(), st, true, true, previousSource_},
+                                           pending_->before, *pending_->edit,
+                                           std::string_view(keys).substr(1),
+                                           isModifier(*engine_->config().im, keys.front()));
+        if (edit) {
+            pending_.reset();
+            previousSource_.clear();
+            execute(*edit, st.cursor);
+            return;
+        }
+    }
     if (!confirmed && !final && active) {
         return;
     }
@@ -364,15 +398,14 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
-            const auto method = *engine_->config().im;
-            const bool modifier = (method == UkVni && event.key >= '0' && event.key <= '9') ||
-                                  telexToneKey(method, event.key);
+            const bool modifier = isModifier(*engine_->config().im, event.key);
             if (auto replacement = viet::reconcileRewrite(
                     snapshot, previous, before, editor_.history().word(), modifier)) {
                 execute(*replacement, snapshot.cursor);
                 continue;
             }
             pending_ = PendingRewrite{before, edit, std::string(1, static_cast<char>(event.key))};
+            previousSource_ = std::move(previous);
             scheduleSurroundingRefresh();
             ic_->commitString("");
         } else {
@@ -500,14 +533,8 @@ void UnikeyState::observeCursor() {
  *        This is used for applications with limited preedit support.
  */
 void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey) {
-    auto sym = keyEvent.rawKey().sym();
+    const auto sym = normalizedKey(keyEvent.rawKey().sym());
     auto state = keyEvent.rawKey().states();
-
-    // for VNI input method (tone/shape keys are digits) and also matches user
-    // expectations: KP_1 should behave like '1'.
-    if (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9) {
-        sym = static_cast<KeySym>(FcitxKey_0 + (sym - FcitxKey_KP_0));
-    }
 
     // Ordinary preedit is owned by the input context until commit or reset.
     // A delayed cursor update for the last commit can arrive mid-composition.
@@ -562,6 +589,9 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         // Any navigation, control key, or shortcut (like Ctrl+A) breaks the
         // immediate editing context. handleIgnoredKey() will clear the state.
         handleIgnoredKey();
+        if (navigation || sym == FcitxKey_Delete || sym == FcitxKey_KP_Delete) {
+            surroundingChanged(false);
+        }
         return;
     }
     if (state.test(KeyState::Super)) {
@@ -576,6 +606,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             keyEvent.filterAndAccept();
         } else if (allowImmediateCommitForThisKey) {
             expectedCursor_ = -1;
+            surroundingChanged(false);
         }
         return;
     }

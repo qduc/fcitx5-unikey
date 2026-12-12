@@ -62,7 +62,8 @@ public:
     // Replay a short burst only after the host confirms the held edit's
     // source. The final replacement cannot delete beyond that source.
     std::optional<Edit> finishRewrite(const Context &context, std::string_view source,
-                                      const Edit &held, std::string_view following);
+                                      const Edit &held, std::string_view following,
+                                      bool modifier = false);
     const std::string &preedit() const { return text_; }
     bool composing() const { return !keys_.empty() || !text_.empty(); }
     const EditSession &history() const { return session_; }
