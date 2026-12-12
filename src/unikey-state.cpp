@@ -163,7 +163,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // any surrounding-text rebuild attempts. rebuildPreedit() may mark
     // surrounding text as unreliable, but we still want the current keystroke
     // (that triggered the threshold) to behave consistently.
-    firefoxRefresh_.reset();
+    surroundingRefresh_.reset();
     bool allowImmediateCommitForThisKey = immediateCommitMode();
 
     // Special-case: when surrounding text has been marked unreliable, we
@@ -261,7 +261,7 @@ void UnikeyState::clearImmediateCommitHistory() {
     surroundingFailureCount_ = 0;
     surroundingSuccessCount_ = 0;
 
-    firefoxRefresh_.reset();
+    surroundingRefresh_.reset();
     // Context changed (focus/reset): our cursor belief is no longer valid.
     // Re-anchor from the next surrounding-text reading.
     expectedCursor_ = -1;
@@ -333,14 +333,14 @@ editing::EditSession::Replay UnikeyState::replayComposition() {
 // Firefox on Wayland can report the state preceding an IME edit until the
 // next commit. Request the current caret with an empty commit after a pause.
 // Cancel on the next key or focus change to avoid racing a burst of edits.
-void UnikeyState::scheduleFirefoxRefresh() {
-    if (!clientPolicy().delayedSurrounding || !immediateCommitMode() ||
+void UnikeyState::scheduleSurroundingRefresh() {
+    if (!clientPolicy().refreshAfterPause || !immediateCommitMode() ||
         ic_->frontendName() != "wayland" ||
         ic_->capabilityFlags().test(CapabilityFlag::Url)) {
         return;
     }
     constexpr uint64_t pauseUsec = 45000;
-    firefoxRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
+    surroundingRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
         [this](EventSourceTime *, uint64_t) {
             if (ic_->hasFocus() && session_.active() &&
@@ -349,7 +349,7 @@ void UnikeyState::scheduleFirefoxRefresh() {
             }
             return true;
         });
-    firefoxRefresh_->setOneShot();
+    surroundingRefresh_->setOneShot();
 }
 
 // Commit text to the document while keeping our expected-cursor belief in sync.
@@ -361,7 +361,7 @@ void UnikeyState::commitStringTracked(const std::string &str) {
     if (str.empty()) {
         return;
     }
-    scheduleFirefoxRefresh();
+    scheduleSurroundingRefresh();
     auto len = utf8::lengthValidated(str);
     if (len == utf8::INVALID_LENGTH) {
         return;
@@ -376,7 +376,7 @@ void UnikeyState::commitStringTracked(const std::string &str) {
 // so the caret moves left by `size`.
 void UnikeyState::deleteSurroundingTextTracked(int offset, int size) {
     ic_->deleteSurroundingText(offset, size);
-    scheduleFirefoxRefresh();
+    scheduleSurroundingRefresh();
     if (expectedCursor_ >= 0) {
         // offset is negative (region starts before the caret); the caret ends up
         // at caret + offset.
@@ -392,6 +392,11 @@ void UnikeyState::commitImmediateDiff(const std::string &oldWord,
                                       KeySym fallbackSym) {
     const auto snapshot = editSnapshot();
     const auto edit = editing::planEdit(clientPolicy(), snapshot, oldWord, newWord);
+    FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
+                         << " cursor=" << snapshot.cursor
+                         << " expected=" << snapshot.expectedCursor
+                         << " before=" << oldWord << " after=" << newWord
+                         << " remove=" << edit.remove << " insert=" << edit.insert;
     if (edit.action == editing::Action::Decline) {
         FCITX_UNIKEY_DEBUG() << "[commitImmediateDiff] declined rewrite sym="
                              << fallbackSym;

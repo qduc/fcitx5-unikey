@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "edit-plan.h"
 #include "edit-session.h"
+#include <fcitx-utils/utf8.h>
 #include <cstdlib>
 #include <iostream>
 
@@ -53,16 +54,86 @@ void testSession() {
     check(session.fallback().empty(), "reject multiword recovery");
 }
 
+// Separate the application's buffer, the last delivered snapshot and
+// the IME's prediction. The client may apply a delete relative to either
+// caret, even when the same report and request crossed the boundary.
+struct SimulatedClient {
+    std::string actual = "chao";
+    size_t caret = 4;
+    std::string intended = "chao";
+    Snapshot reported{"cha", 3, 3, 4, true, false, true, false};
+
+    CursorChange observe() const {
+        return classifyCursor(reported, true, true, intended, "");
+    }
+
+    std::string apply(size_t deletionCursor, const std::string &after) {
+        const auto edit = planEdit(policyFor("firefox"), reported, intended, after);
+        check(edit.action == Action::Commit && edit.remove <= deletionCursor &&
+                  deletionCursor <= caret, "valid simulated edit");
+        intended = after;
+        auto at = [this](size_t pos) {
+            return fcitx::utf8::nextNChar(actual.begin(), pos);
+        };
+        actual.erase(at(deletionCursor - edit.remove), at(deletionCursor));
+        caret = deletionCursor - edit.remove;
+        const auto intermediate = actual;
+        actual.insert(at(caret), edit.insert.begin(), edit.insert.end());
+        caret += fcitx::utf8::lengthValidated(edit.insert);
+        return intermediate;
+    }
+};
+
+void testReportOrder() {
+    SimulatedClient late;
+    check(late.observe() == CursorChange::Ignore, "late insertion report");
+    auto staleDelete = late;
+    check(late.apply(late.caret, "chào") == "ch" && late.actual == late.intended,
+          "late report alone need not corrupt the word");
+    check(staleDelete.apply(staleDelete.reported.cursor, "chào") == "co" &&
+              staleDelete.actual == "càoo" && staleDelete.caret == 3,
+          "stale deletion endpoint reproduces the Firefox event sequence");
+
+    SimulatedClient shape{"tie", 3, "tie",
+                          {"ti", 2, 2, 3, true, false, true, false}};
+    check(shape.apply(shape.reported.cursor, "tiê") == "te" &&
+              shape.actual == "têe" && shape.caret == 2,
+          "stale endpoint also explains the missing i in tiếng");
+
+    SimulatedClient reordered;
+    reordered.reported = {"chao", 4, 4, 4, true, false, true, false};
+    check(reordered.observe() == CursorChange::Anchor, "current report first");
+    reordered.reported = {"cha", 3, 3, 4, true, false, true, false};
+    check(reordered.observe() == CursorChange::Ignore, "older report arrives last");
+    reordered.apply(reordered.caret, "chào");
+    check(reordered.actual == reordered.intended, "reordered reports with live caret");
+
+    SimulatedClient missing;
+    missing.reported = {"", 0, 0, 4, false, false, true, false};
+    check(missing.observe() == CursorChange::Ignore, "no client update");
+    missing.apply(missing.caret, "chào");
+    check(missing.actual == missing.intended, "missing report with live caret");
+
+    SimulatedClient moved;
+    moved.caret = 3;
+    moved.reported.text = moved.actual;
+    check(moved.observe() == CursorChange::Moved, "real move invalidates old word");
+}
+
 } // namespace
 
 int main() {
     testSession();
+    testReportOrder();
     const auto chrome = policyFor("com.google.Chrome");
     const auto firefox = policyFor("org.mozilla.firefox");
     const auto generic = policyFor("unknown");
     for (auto app : {"code", "org.kde.konsole", "soffice.bin"}) {
         check(policyFor(app).preeditOnly, app);
     }
+
+    check(firefox.refreshAfterPause && !chrome.refreshAfterPause &&
+              !generic.refreshAfterPause, "empty refresh is Firefox-specific");
 
     Snapshot field{"má", 2, 2, 2, true, false, true, false};
     expect(planEdit(generic, field, "má", "mà"), Action::Commit, 2, "mà",

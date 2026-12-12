@@ -50,7 +50,7 @@ public:
     // Transient flag set by rebuildStateFromSurrounding(): true if the rebuild
     // failed because surrounding text appears stale/truncated compared to the
     // last immediate-commit word. Used to decide whether it's appropriate to
-    // use the session_.fallback() fallback.
+    // use the previous committed word.
     bool lastSurroundingRebuildWasStale_ = false;
 
     // If surrounding text from the application is unreliable (e.g. Firefox
@@ -89,8 +89,8 @@ private:
     // cannot explain, the caret most likely moved without a key event (e.g. a
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
-    std::unique_ptr<EventSourceTime> firefoxRefresh_;
-    void scheduleFirefoxRefresh();
+    std::unique_ptr<EventSourceTime> surroundingRefresh_;
+    void scheduleSurroundingRefresh();
     void observeCursor();
     editing::Snapshot editSnapshot() const;
     void commitStringTracked(const std::string &str);
@@ -113,7 +113,7 @@ private:
     // raw word ("ca1 "); if the next key edits the word, clear this flag and
     // continue normal converted composition.
     // Set only by rebuildStateFromSurrounding(), not by the internal
-    // session_.fallback() fallback.
+    // previous word fallback.
     bool rawAsciiRebuiltFromSurrounding_ = false;
 
     // Set by Shift+Shift restoration in immediate-commit mode. The visible

@@ -36,7 +36,8 @@ ClientPolicy policyFor(std::string_view prog) {
     }
     if (prog == "firefox" || prog == "org.mozilla.firefox" ||
             prog == "firefox-bin" || prog == "Firefox") {
-        return {.appendSuffix = true, .delayedSurrounding = true};
+        return {.appendSuffix = true, .delayedSurrounding = true,
+                .refreshAfterPause = true};
     }
     return {};
 }

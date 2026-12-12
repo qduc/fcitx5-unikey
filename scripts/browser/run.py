@@ -310,6 +310,7 @@ results = []
 
 
 def main():
+    trace = home / "trace-fcitx"
     kwin = launch(
         "kwin",
         [
@@ -321,7 +322,7 @@ def main():
             "--socket",
             "unikey-test",
             "--inputmethod",
-            "/usr/bin/fcitx5",
+            str(trace) if trace.exists() else "/usr/bin/fcitx5",
         ],
     )
     try:

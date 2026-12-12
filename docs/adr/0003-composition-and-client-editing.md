@@ -32,21 +32,28 @@ slice UTF-8 strings. Snapshot text is borrowed and must never be retained
 across a client call. A predicted cursor is an estimate, not confirmation
 that the application applied an edit.
 
-## Remaining migration
+## Session lifetime
 
-The current UnikeyState still owns stroke history, replay, word recovery
-and the predicted cursor. It also schedules the Wayland refresh. Move
-session transitions into editing as they gain independent tests. Keep
-timer and synthetic key execution in the Fcitx adapter. Give refresh
-scheduling its own compatibility setting before enabling delayed reports
-for another client.
+Each input context owns an [EditSession](../../src/edit-session.h).
+It keeps the immediate word, physical and rebuilt strokes, Backspace
+snapshots and the fallback word. The adapter supplies a replay callback
+that feeds UniKey. A snapshot is usable only if replay produces the exact
+requested prefix. The adapter still owns standard preedit, the predicted
+cursor, reliability counters and timer.
 
-Start with the [Firefox failure](../ngosen.md). The current planner can
-still request a two-character deletion when the latest report ends in
-`cha`. A client applying it at position three would remove `ha` instead
-of `ao`. A simulated client should distinguish the actual text, last
-reported text and intended text and exercise both delivery orders. Verify
-that focus changes cancel pending work before introducing deferred edits.
+Resetting the composition buffer between keys preserves the session.
+Finishing a word clears its replay history. Losing focus or resetting the
+input context also discards recovery text, cancels the refresh and clears
+the cursor prediction. A new field can have exactly the same caret offset.
+
+## Synchronization
+
+The [simulated client](../../test/testediting.cpp) exercises late, reordered
+and missing reports. The same edit can succeed at the live caret and
+reproduce the [Firefox failure](../ngosen.md) at the reported caret.
+A delayed report alone cannot identify which will happen. Keep the
+Wayland empty commit behind its own client setting. Any future deferred
+edit must also be canceled when focus changes.
 
 Run `ctest --test-dir build -R testediting` for isolated decisions and
 the full suite for composition and context behavior. Keep native browser

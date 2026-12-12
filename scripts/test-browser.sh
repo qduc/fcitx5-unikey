@@ -26,6 +26,10 @@ Name=unikey
 0=Default
 EOF
 printf 'InputMethod=VNI\nImmediateCommit=True\nMacro=False\nProcessWAtBegin=False\nModifySurroundingText=True\nSpellCheck=True\nAutoNonVnRestore=True\n' >"$home/.config/fcitx5/conf/unikey.conf"
+if [[ ${TRACE_EDITS:-0} == 1 ]]; then
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/fcitx5 --verbose unikey=5' >"$home/trace-fcitx"
+  chmod +x "$home/trace-fcitx"
+fi
 status=0
 env -i PASSAGE_REPEATS="${PASSAGE_REPEATS:-20}" PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$home" XDG_RUNTIME_DIR="$home" \
   FCITX_ADDON_DIRS="$build/bin:/usr/lib64/fcitx5" LIBGL_ALWAYS_SOFTWARE=1 \

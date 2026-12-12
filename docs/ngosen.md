@@ -58,3 +58,24 @@ Keep the intermittent failure open. Reproduce with
 page events with the surrounding text, cursor and deletion request at
 the tone key. A delayed report ending in `cha` while the field contains
 `chao` is a useful case for a simulated client.
+
+## Session extraction and Firefox traces
+
+After the session extraction and focus fix, the two-browser run passed
+45/46 checks. In Firefox the second `tiếng` became `tếng`. The page
+reported `tie` at 32, `te` at 30, then `têe` at 31. The trailing `e`
+remained after the caret. The [simulated client](../test/testediting.cpp)
+reproduces this and the earlier `chao` sequence by ending the deletion
+at the previous caret and inserting at the start of the deleted range.
+
+Use `TRACE_EDITS=1 scripts/test-browser.sh firefox` for an isolated trace.
+Match the ordered `[edit]` records in `kwin.log` with the page input events
+in `firefox.json` in the printed log directory. Traces include typed text.
+Both 20 and 100 repeats passed 23/23 checks with tracing. In both runs
+the second `tie` in the long passage had reported cursor 31 and predicted
+cursor 32. The request removed one character and inserted `ê` successfully.
+
+The failed run recorded page events only. A one-character discrepancy
+also occurs in successful runs, so it cannot by itself justify suppressing
+a rewrite. Capture a failing trace and compare the deletion endpoint
+used by the client before changing forward typing or introducing a wait.
