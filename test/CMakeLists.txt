@@ -56,6 +56,7 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code
                           overlapping-tones shortened-word-delayed-boundary guard-shortened-word-delayed-boundary
                           shortened-word-repeated-report delayed-folded-boundary previous-spelling-caret delayed-raw-restore unconfirmed-literal
+                          buffered-space guard-buffered-space delayed-buffered-space
                           replaced-while-waiting replaced-after-literal
                           firefox-wayland-location firefox-dbus firefox-ibus firefox-stale-preedit electron-password)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})

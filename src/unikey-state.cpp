@@ -541,14 +541,16 @@ bool UnikeyState::WordContext::matchesEarlierPrefix(const viet::Snapshot &st, in
            st.cursor <= earlierStart + utf8::length(*reported);
 }
 
-// Project the active word from an edit with a synchronized source. A
-// buffered rewrite can finish one word and start another in one commit.
+// A buffered rewrite can finish one word and start another in one
+// commit. If it ends at a delimiter, keep the projected boundary too.
+// A stale report of "cáf" has the same caret as the corrected "cà ".
 void UnikeyState::rememberWordContext(const viet::Snapshot &st, const viet::Edit &edit) {
     wordContext_.reset();
     const auto &word = editor_.history().word();
     // Firefox can change the completion after the caret on every commit.
     // The typed source and caret are still checked before a rewrite.
-    if (firefoxLocation_ == FirefoxLocation::Word || word.empty() ||
+    if (firefoxLocation_ == FirefoxLocation::Word ||
+        (word.empty() && (previousSource_.empty() || edit.insert.empty())) ||
         edit.action != viet::Action::Commit || !st.valid || st.selected ||
         st.expectedCursor < 0 || st.cursor != static_cast<size_t>(st.expectedCursor) ||
         edit.remove > st.cursor) {

@@ -652,7 +652,8 @@ void overlappingTones(TestEditor &editor) {
 
 enum class BoundaryReport { Fresh, Replaced, Delayed };
 
-void shortenedWordBeforeDelayedBoundary(TestEditor &editor, BoundaryReport report) {
+void shortenedWordBeforeDelayedBoundary(TestEditor &editor, BoundaryReport report,
+                                        bool bufferedSpace = false) {
     editor.report();
     editor.press({"c", "a"});
     editor.report();
@@ -660,12 +661,22 @@ void shortenedWordBeforeDelayedBoundary(TestEditor &editor, BoundaryReport repor
     editor.press("f");
     editor.report("ca", 2);
     editor.expect("cáf", 3);
+    // Space can arrive while Firefox still reports the first spelling.
+    // The pending rewrite then commits the corrected word and space together.
+    if (bufferedSpace) {
+        editor.press("space");
+    }
     editor.report();
-    editor.expect("cà", 2);
+    if (bufferedSpace) {
+        editor.expect("cà ", 3);
+    } else {
+        editor.expect("cà", 2);
+        editor.press("space");
+    }
 
     // The stale three-character report shares the caret position of
     // the corrected two-character word plus a space.
-    editor.press({"space", "a"});
+    editor.press("a");
     editor.expect("cà a", 4);
     if (report == BoundaryReport::Replaced) {
         // A new field at the same offset must not inherit the typed a.
@@ -1259,6 +1270,15 @@ constexpr std::array scenarios{
         shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Delayed);
     }, "Telex"},
     Scenario{"delayed-folded-boundary", delayedFoldedBoundary, "Telex"},
+    Scenario{"buffered-space", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Fresh, true);
+    }, "Telex"},
+    Scenario{"guard-buffered-space", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Replaced, true);
+    }, "Telex"},
+    Scenario{"delayed-buffered-space", [](auto &editor) {
+        shortenedWordBeforeDelayedBoundary(editor, BoundaryReport::Delayed, true);
+    }, "Telex"},
     Scenario{"previous-spelling-caret", previousSpellingWithLaggingCaret, "Telex"},
     Scenario{"delayed-raw-restore", delayedRawRestore},
     Scenario{"unconfirmed-literal", unconfirmedLiteral},
