@@ -45,6 +45,32 @@ The DOM recorded an insertion of `ca` followed by an insertion of `cá` with
 no intervening deletion. The protocol and editor reports are needed together
 to distinguish missing deletions from wrong edits in a specific application.
 
+## Password hint loss in Electron
+
+Electron 43.8.13 on the native Wayland route sent
+`set_content_type(192, 8)` for an empty password input. After the first
+character, the same focused widget disabled and enabled text-input-v3
+without sending its content type again. The same Fcitx context dropped
+from `0x100000007a` to `0x72`. New keystrokes could enter composition,
+even with immediate commits disabled. Electron 39.2.4 retained the hint
+in the same test.
+
+The Fcitx addon keeps password input literal across that transition on
+Wayland for `electron` and `Electron`. It ignores surrounding text until
+the context supplies a field hint again. A public editor that never
+supplies another hint can stay in literal mode. Branded applications
+can expose different program names and need separate verification.
+
+```sh
+ELECTRON=/absolute/path/to/electron scripts/test-input-lab.sh --vni \
+  --app electron --module wayland --field password --repeat 4
+```
+
+Repeat with `--preedit` for the other mode. Both modes passed the four
+protected-field operations across all three composer choices. The lab
+uses disposable synthetic text. `TRACE_WAYLAND=1` also enables raw
+protocol logs for Chromium and Electron and can include field data.
+
 ## Reproduce with a private VS Code editor
 
 The runner needs a built UniKey addon, VS Code, and the same KWin and Fcitx

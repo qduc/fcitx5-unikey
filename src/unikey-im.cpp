@@ -182,17 +182,8 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
         EventType::InputContextCapabilityChanged,
         EventWatcherPhase::PreInputMethod, [this](Event &event) {
             auto &change = static_cast<CapabilityChangedEvent &>(event);
-            const auto old = change.oldFlags();
-            const auto flags = change.newFlags();
-            if (old.test(CapabilityFlag::Password) == flags.test(CapabilityFlag::Password) &&
-                old.test(CapabilityFlag::Sensitive) == flags.test(CapabilityFlag::Sensitive)) {
-                return;
-            }
-            auto *state = change.inputContext()->propertyFor(&factory_);
-            state->surroundingChanged(false);
-            state->resetDelivery();
-            state->clearImmediateCommitHistory();
-            state->reset();
+            change.inputContext()->propertyFor(&factory_)->capabilitiesChanged(
+                change.oldFlags(), change.newFlags());
         }));
 
     reloadConfig();
@@ -228,10 +219,10 @@ void UnikeyEngine::deactivate(const InputMethodEntry &entry,
 void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
                             KeyEvent &keyEvent) {
     auto *ic = keyEvent.inputContext();
-    if (ic->capabilityFlags().test(CapabilityFlag::Password)) {
+    auto *state = ic->propertyFor(&factory_);
+    if (state->passwordField()) {
         return;
     }
-    auto *state = ic->propertyFor(&factory_);
     if (!keyEvent.isRelease()) {
         state->observeDelivery();
     }

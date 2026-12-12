@@ -9,6 +9,7 @@
 
 #include <fcitx/inputcontextproperty.h>
 #include <fcitx/event.h>
+#include <fcitx-utils/capabilityflags.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/event.h>
 #include <fcitx/surroundingtext.h>
@@ -34,6 +35,8 @@ public:
     void resetDelivery() { feedback_.reset(); }
     void checkPendingRewrite(bool final = false);
     void surroundingChanged(bool current);
+    void capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags);
+    bool passwordField() const;
     void preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey);
     void handleIgnoredKey();
     void commit();
@@ -93,6 +96,7 @@ private:
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
     bool surroundingCurrent_ = true;
+    bool passwordWithoutHint_ = false;
 
     // --- Experimental: mouse-driven cursor-move detection ---
     // Our running belief of where the document caret is. It is anchored from the

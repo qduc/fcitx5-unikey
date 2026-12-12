@@ -127,7 +127,8 @@ def browser(logs, app, module):
         server.trial = None
         url = f"http://127.0.0.1:{server.server_port}{path}"
         args = command(app, module, url)
-        if app in ("firefox", "webkit") and os.environ.get("TRACE_WAYLAND") == "1":
+        if (os.environ.get("TRACE_WAYLAND") == "1" and
+                (app in ("firefox", "webkit") or module == "wayland")):
             args = ["env", "WAYLAND_DEBUG=client", *args]
         proc = launch(logs, f"{app}-{module}", args)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,))

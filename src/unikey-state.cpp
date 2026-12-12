@@ -225,8 +225,33 @@ bool UnikeyState::hasActiveSelection() const {
     return surroundingCurrent_ && hasActiveSelection(ic_->surroundingText());
 }
 
+bool UnikeyState::passwordField() const {
+    return passwordWithoutHint_ || ic_->capabilityFlags().test(CapabilityFlag::Password);
+}
+
+void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags) {
+    // Electron 43 can disable and enable text-input-v3 on the first
+    // password keystroke, dropping content_type. The same Fcitx context
+    // then has only transport flags until the next explicit field hint.
+    const CapabilityFlags transport{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit,
+                                    CapabilityFlag::ClientUnfocusCommit,
+                                    CapabilityFlag::SurroundingText};
+    const bool wasWithoutHint = passwordWithoutHint_;
+    passwordWithoutHint_ = (wasWithoutHint || old.test(CapabilityFlag::Password)) &&
+                           !(flags & ~transport) && ic_->frontendName() == "wayland" &&
+                           (ic_->program() == "electron" || ic_->program() == "Electron");
+    if (passwordWithoutHint_ == wasWithoutHint &&
+        (old & CapabilityFlag::PasswordOrSensitive) == (flags & CapabilityFlag::PasswordOrSensitive)) {
+        return;
+    }
+    surroundingChanged(false);
+    resetDelivery();
+    clearImmediateCommitHistory();
+    reset();
+}
+
 void UnikeyState::surroundingChanged(bool current) {
-    current = current && !ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive);
+    current = current && !passwordField() && !ic_->capabilityFlags().test(CapabilityFlag::Sensitive);
     surroundingCurrent_ = current;
     mayRebuildStateFromSurroundingText_ = current;
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current

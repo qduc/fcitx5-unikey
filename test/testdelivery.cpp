@@ -414,6 +414,32 @@ void immediateControl(TestEditor &editor) {
     editor.expect("cá", 2);
 }
 
+void passwordReset(TestEditor &editor) {
+    const CapabilityFlags bare{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit,
+                               CapabilityFlag::ClientUnfocusCommit,
+                               CapabilityFlag::SurroundingText};
+    editor.setCapabilityFlags(bare | CapabilityFlag::Password | CapabilityFlag::Sensitive);
+    editor.press("c");
+    // Electron 43 re-enables text-input-v3 after the first password key.
+    // No new content_type accompanies that enable.
+    editor.reset();
+    editor.setCapabilityFlags(bare);
+    editor.report();
+    editor.press({"a", "1", "space"});
+    editor.expect("ca1 ", 4);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().empty());
+
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.setCapabilityFlags(bare | CapabilityFlag::UppercaseWords);
+    // Don't inherit a previous field's snapshot as the hint returns.
+    editor.setDocument("ex", 2);
+    editor.press({"2", "space"});
+    editor.expect("ex2 ", 4);
+    editor.setDocument("", 0);
+    immediateControl(editor);
+}
+
 void gtkFirefox(TestEditor &editor) {
     const auto caps = CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Preedit;
     editor.setCapabilityFlags(caps);
@@ -455,6 +481,7 @@ struct Scenario {
 };
 
 constexpr std::array scenarios{
+    Scenario{"electron-password", passwordReset, "VNI", "electron"},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},
