@@ -115,6 +115,18 @@ PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
   dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py --editable-focus
 ```
 
+To use the same runtime in the input lab, set `LAB_WEBKIT_LIBRARY_DIR` to
+the absolute directory containing the private `libwebkit2gtk-4.1.so.0`.
+The launcher applies the library search path only to the WebKit client.
+`versions.txt` records the requested directory, and the WebKit client log
+records the loaded library. The client exits if another library was loaded.
+
+```sh
+LAB_WEBKIT_LIBRARY_DIR="$WEBKIT_BUILD/prefix/lib" LAB_WEBKIT_ADAPTER=trace \
+  scripts/test-input-lab.sh --vni --preedit --app webkit --display x11 \
+  --module fcitx --field input --operation preedit-after-field-replacement
+```
+
 ## App-managed preedit
 
 An application that owns editable focus changes can use

@@ -20,7 +20,13 @@ HERE = Path(__file__).resolve().parent
 def command(app, module, url):
     if app == "webkit":
         backend = "x11" if os.environ.get("LAB_DISPLAY") in ("x11", "xwayland") else "wayland"
-        return ["env", f"GDK_BACKEND={backend}", sys.executable, "-Bu", HERE / "webkit.py", url]
+        environment = [f"GDK_BACKEND={backend}"]
+        if library_dir := os.environ.get("LAB_WEBKIT_LIBRARY_DIR"):
+            library = Path(library_dir) / "libwebkit2gtk-4.1.so.0"
+            if not library.is_absolute() or not library.is_file():
+                raise RuntimeError("LAB_WEBKIT_LIBRARY_DIR must be absolute and contain libwebkit2gtk-4.1.so.0")
+            environment.append(f"LD_LIBRARY_PATH={library.parent}")
+        return ["env", *environment, sys.executable, "-Bu", HERE / "webkit.py", url]
 
     profile = Path.home() / f"{app}-{module}"
     profile.mkdir(exist_ok=True)

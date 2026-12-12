@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import gi
+from native import loaded_library
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
@@ -17,6 +18,16 @@ def main(url):
     address = urlsplit(url)
     if address.scheme != "http" or address.hostname != "127.0.0.1" or address.port is None:
         raise ValueError("The WebKitGTK fixture requires a loopback editor URL")
+
+    version = f"{WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}"
+    library = loaded_library("libwebkit2gtk-4.1.so")
+    if library_dir := os.environ.get("LAB_WEBKIT_LIBRARY_DIR"):
+        expected = Path(library_dir) / "libwebkit2gtk-4.1.so.0"
+        if not library or not Path(library).samefile(expected):
+            raise RuntimeError(f"Requested WebKitGTK library {expected}, loaded {library}")
+    display = Gdk.Display.get_default().__gtype__.name
+    print(f"WebKitGTK {version} via {display}")
+    print(f"WebKitGTK library {library}")
 
     context = WebKit2.WebContext.new_ephemeral()
     proxy = WebKit2.NetworkProxySettings.new("http://127.0.0.1:1", ["127.0.0.1"])
@@ -55,9 +66,6 @@ def main(url):
     view.connect("decide-policy", restrict_navigation)
     view.connect("load-failed", lambda _view, _event, _uri, error: fail(error.message))
     view.connect("web-process-terminated", lambda _view, reason: fail(reason.value_nick))
-    display = Gdk.Display.get_default().__gtype__.name
-    version = f"{WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}"
-    print(f"WebKitGTK {version} via {display}")
     window.show_all()
     view.grab_focus()
     view.load_uri(url)

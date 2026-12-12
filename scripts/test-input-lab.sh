@@ -26,6 +26,7 @@ for option in "$@"; do
 done
 composer=${VNI_COMPOSER:-unikey}
 client_env=(LAB_WEBKIT_ADAPTER="${LAB_WEBKIT_ADAPTER:-0}"
+            LAB_WEBKIT_LIBRARY_DIR="${LAB_WEBKIT_LIBRARY_DIR:-}"
             LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
             LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
             LAB_QT_IBUS_PORTAL="${LAB_QT_IBUS_PORTAL:-0}"
@@ -45,6 +46,7 @@ record_build() {
         sha256sum "$artifact"
         printf 'LAB_GTK4_MODULE_PATH=%s\n' "${LAB_GTK4_MODULE_PATH:-}"
         printf 'LAB_GTK4_LIBRARY_DIR=%s\n' "${LAB_GTK4_LIBRARY_DIR:-}"
+        printf 'LAB_WEBKIT_LIBRARY_DIR=%s\n' "${LAB_WEBKIT_LIBRARY_DIR:-}"
         printf 'LAB_QT_IBUS_PORTAL=%s LAB_WEBKIT_ADAPTER=%s\n' \
             "${LAB_QT_IBUS_PORTAL:-0}" "${LAB_WEBKIT_ADAPTER:-0}"
         printf 'LAB_QT5_PLUGINS=%s LAB_QT6_PLUGINS=%s LAB_FCITX_IBUS_DIR=%s\n' \
@@ -148,6 +150,8 @@ CONF
 } > "$logs/versions.txt"
 if [[ $im == unikey ]]; then
     record_build "$addon_dir/libunikey.so" "$@"
+elif [[ -n ${LAB_WEBKIT_LIBRARY_DIR:-} ]]; then
+    record_build "$home/libinputprobe.so" "$@"
 fi
 if [[ -n ${LAB_FCITX_IBUS_DIR:-} ]]; then
     addon_dir="$addon_dir:$(realpath -e "$LAB_FCITX_IBUS_DIR")"
