@@ -33,18 +33,26 @@ add_dependencies(testdelivery unikey copy-addon copy-im)
 foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           boundary-backspace keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
+                          prefix-before-caret contenteditable-space
                           changed-word-append changed-word-backspace
                           changed-before-confirmation stale-after-switch
                           fresh-after-switch delayed-same-width changed-before-backspace
                           delayed-caret caret-move-and-type confirmed-caret-move
+                          typing-during-caret-delay replace-after-caret-delay
+                          caret-move-and-backspace changed-context changed-context-after-move
+                          replacement-then-old-report caret-delay-timeout caret-delay-then-prefix
+                          guard-reordered-different-caret guard-prefix-with-suffix replacement-before-word
+                          guard-normalized-prefix guard-advancing-prefix
+                          guard-previous-spelling-replaced guard-chained-rewrite-replaced
+                          guard-move-prefix-backspace delayed-burst delayed-shape-then-tone
                           vscode-retone vscode-default vscode-immediate vscode-other-id
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code
-                          overlapping-tones delayed-raw-restore unconfirmed-literal
+                          overlapping-tones previous-spelling-caret delayed-raw-restore unconfirmed-literal
                           replaced-while-waiting replaced-after-literal
                           firefox-dbus firefox-ibus electron-password)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
 endforeach()
-set_tests_properties(testdelivery-reordered-report PROPERTIES TIMEOUT 5)
+set_tests_properties(testdelivery-reordered-report testdelivery-delayed-burst PROPERTIES TIMEOUT 5)
 
 add_executable(testkeyhandling testkeyhandling.cpp)
 target_link_libraries(testkeyhandling Fcitx5::Core Fcitx5::Module::TestFrontend)

@@ -154,6 +154,29 @@ void delayedBeforeSuffix(TestEditor &editor) {
     editor.expect("cá cuối", 2);
 }
 
+void prefixBeforeCaret(TestEditor &editor) {
+    editor.setDocument("🙂 !", 2);
+    editor.report();
+    editor.press({"c", "h", "a", "o"});
+    // A partial insertion has been reported but the caret still points
+    // at the beginning of the word. The suffix is just "!".
+    editor.report("🙂 ch!", 2);
+    editor.press("2");
+    editor.report();
+    editor.expect("🙂 chào!", 6);
+}
+
+void contentEditableSpace(TestEditor &editor) {
+    editor.setDocument("xin ", 4);
+    editor.report("xin\u00a0", 4);
+    editor.press({"c", "h", "a", "o", "2", "space", "t"});
+    // Firefox changes a trailing NBSP back to a space when text follows.
+    editor.report("xin chao", 5);
+    editor.press("i");
+    editor.report();
+    editor.expect("xin chào ti", 11);
+}
+
 void delayedCaret(TestEditor &editor) {
     editor.report();
     editor.press({"c", "h", "a", "o", "2", "space", "t", "i", "e", "6", "n"});
@@ -169,6 +192,29 @@ void delayedCaret(TestEditor &editor) {
     editor.expect("chào tiếng ", 11);
 }
 
+void typingDuringCaretDelay(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space", "t"});
+    editor.report("chao", 1);
+    editor.press("i");
+    editor.expect("chao", 4);
+    editor.report();
+    editor.press({"e", "6", "n", "g", "1", "space"});
+    editor.report();
+    editor.expect("chào tiếng ", 11);
+}
+
+void replaceAfterCaretDelay(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.report("ca", 1);
+    editor.press("x");
+    editor.setDocument("!!", 1);
+    editor.report();
+    editor.press("Tab");
+    editor.expect("!!", 1);
+}
+
 void caretMoveAndType(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "n"});
@@ -176,7 +222,185 @@ void caretMoveAndType(TestEditor &editor) {
     editor.report();
     editor.press("x");
     editor.report();
+    editor.press("Tab");
     editor.expect("cxa", 2);
+}
+
+void caretMoveAndBackspace(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.setDocument("ca", 1);
+    editor.report();
+    editor.press({"BackSpace", "Tab"});
+    editor.expect("a", 0);
+}
+
+void changedContext(TestEditor &editor) {
+    editor.setDocument("🙂 !", 1);
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.expect("🙂ca !", 3);
+    editor.setDocument("🙂ca ?", 3);
+    editor.report();
+    editor.expect("🙂ca ?", 3);
+}
+
+void changedContextAfterMove(TestEditor &editor) {
+    editor.setDocument("! ", 1);
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.report("!ca ", 2);
+    editor.press("x");
+    editor.setDocument("?ca ", 2);
+    editor.report();
+    editor.press("Tab");
+    editor.expect("?ca ", 2);
+}
+
+void replacementThenOldReport(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.setDocument("!!", 2);
+    editor.report();
+    editor.report("ca", 2);
+    editor.expect("!!", 2);
+}
+
+void caretDelayTimeout(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space"});
+    editor.report("chao", 1);
+    editor.press("t");
+    editor.report("chao", 2);
+    editor.press("i");
+    editor.press("Tab");
+    // Both keys after the apparent move belong together. Without a
+    // matching caret the pre-move input is unsafe to replay.
+    editor.expect("chaoti", 6);
+}
+
+void caretDelayThenPrefix(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space"});
+    editor.report("chao", 1);
+    editor.press("t");
+    editor.report("c", 1);
+    editor.press("i");
+    editor.press("Tab");
+    editor.expect("chaoti", 6);
+}
+
+void guardPrefixAdvances(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space"});
+    editor.report("chao", 1);
+    editor.press("t");
+    editor.report("ch", 2);
+    editor.press("i");
+    editor.press("Tab");
+    editor.expect("chaoti", 6);
+}
+
+void guardPreviousSpellingReplaced(TestEditor &editor) {
+    editor.setDocument("! ", 2);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("a");
+    editor.press("s");
+    editor.expect("! â", 3);
+    editor.setDocument("? a", 3);
+    editor.report();
+    editor.expect("? a", 3);
+}
+
+void guardChainedRewriteReplaced(TestEditor &editor) {
+    editor.setDocument("! ", 2);
+    editor.report();
+    editor.press({"c", "a", "1", "space", "a"});
+    editor.report();
+    editor.expect("! cá a", 6);
+    editor.press("6");
+    editor.expect("! cá a", 6);
+    editor.setDocument("? cá a", 6);
+    editor.report();
+    editor.expect("? cá a", 6);
+}
+
+void guardMoveThenPrefixBackspace(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.setDocument("ca", 1);
+    editor.report();
+    editor.press("BackSpace");
+    editor.report("c", 1);
+    editor.press("Tab");
+    editor.expect("a", 0);
+}
+
+void guardReorderedAfterDifferentCaret(TestEditor &editor) {
+    editor.setDocument("! ", 2);
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.expect("! ca", 4);
+    editor.setDocument("xxxx!!", 3);
+    editor.report();
+    editor.report("! ca", 4);
+    editor.expect("xxxx!!", 3);
+}
+
+void replacementBeforeWord(TestEditor &editor) {
+    editor.setDocument("đầu ", 4);
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.setDocument("??", 2);
+    editor.report();
+    editor.report("đầu ca", 6);
+    editor.expect("??", 2);
+}
+
+void guardPrefixWithSuffix(TestEditor &editor) {
+    editor.setDocument(" !", 0);
+    editor.report();
+    editor.press({"c", "h", "a", "o", "2", "space"});
+    editor.report("chao !", 1);
+    editor.press("t");
+    editor.report("ch !", 1);
+    editor.press("i");
+    editor.press("Tab");
+    editor.expect("chaoti !", 6);
+}
+
+void guardNormalizedPrefix(TestEditor &editor) {
+    editor.setDocument("xin ", 4);
+    editor.report("xin\u00a0", 4);
+    editor.press({"c", "h", "a", "o", "2", "space"});
+    editor.report("xin chao", 5);
+    editor.press("t");
+    editor.report("xin ch", 5);
+    editor.press("i");
+    editor.press("Tab");
+    editor.expect("xin chaoti", 10);
+}
+
+void delayedBurst(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n", "space"});
+    editor.expect("ca", 2);
+}
+
+void delayedShapeThenTone(TestEditor &editor) {
+    editor.setDocument("xin chào ", 9);
+    editor.report();
+    editor.press({"t", "i", "e", "e", "n"});
+    editor.report();
+    editor.expect("xin chào tiên", 13);
+    editor.press({"g", "s"});
+    // The last confirmed spelling still lacks the shape and consonants.
+    editor.report("xin chào tie", 12);
+    editor.press("space");
+    editor.report();
+    editor.expect("xin chào tiếng ", 15);
 }
 
 void reorderedReport(TestEditor &editor) {
@@ -218,6 +442,21 @@ void overlappingTones(TestEditor &editor) {
     editor.report();
     editor.press("a");
     editor.expect("đã ấ â", 6);
+}
+
+void previousSpellingWithLaggingCaret(TestEditor &editor) {
+    editor.setDocument("cà  cuối", 3);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("a");
+    editor.expect("cà â cuối", 4);
+    // The caret moves to the deletion point while Firefox still reports
+    // the spelling from before the replacement.
+    editor.report("cà a cuối", 3);
+    editor.press("s");
+    editor.report();
+    editor.expect("cà ấ cuối", 4);
 }
 
 void delayedRawRestore(TestEditor &editor) {
@@ -564,12 +803,33 @@ constexpr std::array scenarios{
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
+    Scenario{"prefix-before-caret", prefixBeforeCaret},
+    Scenario{"contenteditable-space", contentEditableSpace},
     Scenario{"delayed-caret", delayedCaret},
+    Scenario{"typing-during-caret-delay", typingDuringCaretDelay},
+    Scenario{"replace-after-caret-delay", replaceAfterCaretDelay},
     Scenario{"caret-move-and-type", caretMoveAndType},
+    Scenario{"caret-move-and-backspace", caretMoveAndBackspace},
+    Scenario{"changed-context", changedContext},
+    Scenario{"changed-context-after-move", changedContextAfterMove},
+    Scenario{"replacement-then-old-report", replacementThenOldReport},
+    Scenario{"caret-delay-timeout", caretDelayTimeout},
+    Scenario{"caret-delay-then-prefix", caretDelayThenPrefix},
     Scenario{"confirmed-caret-move", confirmedCaretMove},
     Scenario{"vni-inside-word", vniInsideWord},
+    Scenario{"guard-reordered-different-caret", guardReorderedAfterDifferentCaret},
+    Scenario{"replacement-before-word", replacementBeforeWord},
+    Scenario{"guard-prefix-with-suffix", guardPrefixWithSuffix},
+    Scenario{"guard-normalized-prefix", guardNormalizedPrefix},
+    Scenario{"guard-advancing-prefix", guardPrefixAdvances},
+    Scenario{"guard-previous-spelling-replaced", guardPreviousSpellingReplaced, "Telex"},
+    Scenario{"guard-chained-rewrite-replaced", guardChainedRewriteReplaced},
+    Scenario{"guard-move-prefix-backspace", guardMoveThenPrefixBackspace},
+    Scenario{"delayed-burst", delayedBurst},
+    Scenario{"delayed-shape-then-tone", delayedShapeThenTone, "Telex"},
     Scenario{"reordered-report", reorderedReport},
     Scenario{"overlapping-tones", overlappingTones, "Telex"},
+    Scenario{"previous-spelling-caret", previousSpellingWithLaggingCaret, "Telex"},
     Scenario{"delayed-raw-restore", delayedRawRestore},
     Scenario{"unconfirmed-literal", unconfirmedLiteral},
     Scenario{"replaced-while-waiting", replacedWhileWaiting},
@@ -659,11 +919,26 @@ int main(int argc, char **argv) {
         dispatcher.detach();
         instance.exit();
     };
+    unsigned refreshes = 0;
+    std::function<void()> delayedReport;
     dispatcher.schedule([&] {
         configure(instance, *scenario);
         editor = std::make_unique<TestEditor>(instance, scenario->program, scenario->frontend);
         scenario->run(*editor);
-        if (scenario->run == reorderedReport) {
+        if (scenario->run == delayedBurst) {
+            delayedReport = [&] {
+                if (++refreshes < 4) {
+                    editor->nextRefresh = delayedReport;
+                    return;
+                }
+                dispatcher.schedule([&] {
+                    editor->report();
+                    editor->expect("cán ", 4);
+                    finish();
+                });
+            };
+            editor->nextRefresh = delayedReport;
+        } else if (scenario->run == reorderedReport) {
             // Firefox can continue reporting the earlier spelling. Deliver
             // that report after a real refresh request from the engine.
             editor->nextRefresh = [&] {

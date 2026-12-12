@@ -15,7 +15,9 @@
 #include <fcitx/surroundingtext.h>
 #include "composition.h"
 #include "vni.h"
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace fcitx {
@@ -109,19 +111,30 @@ private:
     bool provisionalCursor_ = false; // A new field may initially report the old offset.
     bool wordConfirmed_ = false; // The client reported this spelling after our last edit.
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
+    struct WordContext {
+        size_t start;
+        std::string prefix;
+        std::string suffix;
+        std::optional<std::string_view> reportedWord(std::string_view text) const;
+    };
+    std::optional<WordContext> wordContext_;
+    void rememberWordContext(const viet::Snapshot &snapshot, const viet::Edit &edit);
     struct PendingRewrite {
         std::string before;
         viet::Edit edit;
         char literal = 0; // Only a printable modifier that has not yet been committed.
         std::string following;
         std::string appended = {}; // Literal input already sent to advance the caret.
+        std::optional<size_t> firstKeyAfterMove = {};
     };
     std::optional<PendingRewrite> pending_;
     std::string previousSource_;
     int previousCursor_ = -1;
     viet::ClientFeedback feedback_;
     bool verifyRewrites() const;
+    void beginPendingRewrite(const viet::Snapshot &snapshot, PendingRewrite held);
     bool pendingSourceChanged(const viet::Snapshot &snapshot) const;
+    bool caretInsidePendingWord(viet::Snapshot snapshot) const;
     void appendPendingKey(const viet::Snapshot &snapshot);
     void scheduleSurroundingRefresh();
     void observeCursor();
