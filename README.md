@@ -25,6 +25,12 @@ By committing characters immediately to the application while still maintaining 
 
 ## Application compatibility
 
+Our goal is **universal Vietnamese input on Linux**. Every editable field
+should support correct typing without losing or duplicating text. We aim
+for immediate commits and editing of previously committed words wherever
+the client can safely apply them. [The compatibility roadmap](docs/compatibility.md)
+tracks full support, fallback behavior and outstanding gaps.
+
 Fcitx5 chooses how to deliver text for each input context. Immediate Commit
 requires Unicode and surrounding-text support. Clients without that support,
 password and sensitive fields, VS Code, Konsole and LibreOffice use preedit.

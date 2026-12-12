@@ -5,6 +5,14 @@ Updated 2026-12-12 on `master`. Start with the [editing contracts](core/README.m
 and [lab commands](scripts/input-lab/README.md). All work is local. No
 installation, live profile changes or upstream `unikey/` edits.
 
+## Active goal — universal Vietnamese input on Linux
+
+Use the [compatibility roadmap](docs/compatibility.md) to drive the next
+iteration. Start with real VNI composition in GTK3 and GTK4, then Qt5
+and Qt6. Test both display protocols and both hosts. Keep preedit-only
+paths visible as partial support and record every skipped operation.
+The browser matrix is a baseline. Continue expanding beyond it.
+
 ## Current implementation
 
 Both Fcitx5 and [native IBus](ibus/README.md) run the shared editor with
@@ -157,7 +165,7 @@ IBus and Fcitx D-Bus. Local reports may disappear during build cleanup.
   examples, not failure rates. See the lab README for the per-path matrix.
 - `scripts/test-apps.sh` passed 3/3 after sharing the session setup.
 
-## What we want
+## Typing behavior to preserve
 
 Match the Windows UniKey experience on Linux. Browsers should see each
 character for autocomplete, and VNI modifiers should work on previously
