@@ -174,9 +174,10 @@ viet::ClientPolicy UnikeyState::clientPolicy() const {
     const auto &config = engine_->config();
     auto route = viet::ClientRoute::Other;
     const auto flags = ic_->capabilityFlags();
-    if (ic_->frontendName() == "dbus" && !flags.test(CapabilityFlag::Url) &&
-        flags.test(CapabilityFlag::SurroundingText)) {
-        route = viet::ClientRoute::DirectFcitx;
+    if (ic_->frontendName() == "dbus" && !flags.test(CapabilityFlag::Url)) {
+        route = flags.test(CapabilityFlag::SurroundingText)
+                    ? viet::ClientRoute::DirectFcitx
+                    : viet::ClientRoute::DirectFcitxWithoutSurrounding;
     } else if (ic_->frontendName() == "wayland" &&
                !ic_->capabilityFlags().test(CapabilityFlag::Url)) {
         route = viet::ClientRoute::WaylandText;

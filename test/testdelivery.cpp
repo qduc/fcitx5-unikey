@@ -1003,12 +1003,15 @@ void gtkFirefox(TestEditor &editor) {
     FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
     editor.press({"Shift_R", "Shift_R", "space"});
     editor.expect("ca1 ", 4);
+    // GTK can drop SurroundingText while leaving client preedit enabled.
+    editor.setCapabilityFlags(CapabilityFlag::Preedit);
     editor.press("space");
     FCITX_ASSERT(editor.preeditAtCommit == " ");
     editor.press({"c", "a", "1"});
     FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
     editor.press("space");
     editor.expect("ca1  cá ", 8);
+    editor.setCapabilityFlags(caps);
     editor.reset();
     editor.setDocument("má", 2);
     editor.report();

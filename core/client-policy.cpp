@@ -83,7 +83,9 @@ ClientPolicy policyFor(std::string_view prog, ClientRoute route,
     if (firefox || prog == "firefox-bin" || prog == "Firefox") {
         return {.appendSuffix = true, .delayedSurrounding = true,
                 .verifyRewrites = waylandText,
-                .refreshAfterPause = true, .preeditNewWords = directFcitx && firefox};
+                .refreshAfterPause = true,
+                .preeditNewWords = firefox &&
+                                   (directFcitx || route == ClientRoute::DirectFcitxWithoutSurrounding)};
     }
     // A direct client can process the next key before reporting the
     // preceding commit. Append without a deletion whenever possible.
