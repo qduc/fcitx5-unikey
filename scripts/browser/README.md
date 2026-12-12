@@ -75,7 +75,9 @@ shell interpretation. It has no editable selection or prefilled document.
 
 The driver copies final editor text through the private clipboard or reads the
 line received in Konsole. It identifies preedit and commit from native Wayland
-events before Space. For immediately committed editor text it also verifies the
+events before Space. For a commit containing only the new suffix, the same
+text input must report the whole word and a collapsed caret at the end
+before Space. For immediately committed editor text the driver also verifies the
 reported caret positions for both retoning trials. `LIMITED` records an observed
 preedit fallback or literal key where committed-word editing is unavailable.
 A mismatch or a missing required observation exits nonzero. Reports under

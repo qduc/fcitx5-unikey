@@ -32,8 +32,9 @@ KEYS.update({",": 51, ".": 52})
 READY = "Unikey input test"
 APPS = ("kwrite", "kate", "code", "konsole", "writer")
 TEXT_INPUT = re.compile(
-    r'\b(zwp_text_input_v[23])#\d+\.'
-    r'(preedit_string|commit_string|set_surrounding_text|delete_surrounding_text)\((.*)\)$'
+    r'\b(?P<resource>(?P<protocol>zwp_text_input_v[23])#\d+)\.'
+    r'(?P<action>preedit_string|commit_string|set_surrounding_text|delete_surrounding_text)'
+    r'\((?P<arguments>.*)\)$'
 )
 
 
@@ -240,21 +241,44 @@ def read_trace(trace, offset):
     return [line for line in lines if TEXT_INPUT.search(line)]
 
 
+def surrounding_args(text, position):
+    # Wayland positions count UTF-8 bytes instead of Unicode characters.
+    offset = len(text[:position].encode("utf-8"))
+    return f'"{text}", {offset}, {offset}'
+
+
 def observed_composition(lines, expected):
+    # A client can receive just the changed suffix. Require the editor to
+    # confirm the entire result and both offsets on that same text input.
+    reports = {}
     for line in reversed(lines):
         event = TEXT_INPUT.search(line)
-        if event[2] in ("preedit_string", "commit_string") and event[3].split('"')[:2] == ["", expected]:
-            return event[1], "preedit" if event[2] == "preedit_string" else "committed"
+        if event["action"] == "set_surrounding_text":
+            reports.setdefault(event["resource"], event["arguments"])
+            continue
+        if event["action"] == "delete_surrounding_text":
+            break
+        value = re.match(r'"([^"]+)"', event["arguments"])
+        if not value:
+            continue
+        text = value[1]
+        if event["action"] == "preedit_string":
+            if text == expected:
+                return event["protocol"], "preedit"
+        elif text == expected or (
+            expected.endswith(text)
+            and reports.get(event["resource"]) == surrounding_args(expected, len(expected))
+        ):
+            return event["protocol"], "committed"
+        break
     return None, None
 
 
 def observed_carets(lines, expected):
     reports = (TEXT_INPUT.search(line) for line in lines)
-    surrounding = (report[3] for report in reports if report[2] == "set_surrounding_text")
+    surrounding = (report["arguments"] for report in reports if report["action"] == "set_surrounding_text")
     for text, position in expected:
-        # Wayland positions count UTF-8 bytes instead of Unicode characters.
-        offset = len(text[:position].encode("utf-8"))
-        args = f'"{text}", {offset}, {offset}'
+        args = surrounding_args(text, position)
         if not any(report == args for report in surrounding):
             return False
     return True
