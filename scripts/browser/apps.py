@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess as sp
 import time
@@ -54,7 +55,15 @@ def launch(logs, name, command):
         )
 
 
-def stop(process):
+def stop(process, *, editor=False):
+    if editor and process.poll() is None:
+        # Let Electron close its children before terminating any leftover
+        # helpers. Killing the GPU process first can trigger a crash loop.
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except sp.TimeoutExpired:
+            pass
     try:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -182,8 +191,16 @@ def app_command(app, home, result, ready, *, writer_fcitx=False):
         ),
         encoding="utf-8",
     )
+    # The Linux CLI can start a detached Electron process. Launch the
+    # installed GUI directly so stop() owns the private editor's group.
+    launcher = shutil.which("code")
+    executable = "code"
+    if launcher:
+        root = Path(launcher).resolve().parent.parent
+        if (root / "resources/app/out/cli.js").is_file() and (root / "code").is_file():
+            executable = str(root / "code")
     return [
-        "code", "--verbose", "--new-window",
+        executable, "--verbose", "--new-window",
         "--ozone-platform=wayland", "--enable-wayland-ime", "--wayland-text-input-version=3",
         "--disable-extensions", "--skip-welcome", "--skip-release-notes",
         "--disable-background-networking", "--proxy-server=http://127.0.0.1:1",
@@ -367,7 +384,7 @@ def test_app(app, logs, home, kb, *, writer_fcitx=False):
             processes.callback(stop, monitor)
             trace = logs / "writer-dbus.log"
         process = launch(logs, app, command)
-        processes.callback(stop, process)
+        processes.callback(stop, process, editor=app == "code")
         sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
         if app == "konsole":
             wait_for(ready.exists, "terminal input receiver")

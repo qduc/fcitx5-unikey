@@ -193,10 +193,29 @@ marked text whose spelling can be reproduced in preedit. The GTK routes lack
 the required surrounding capability. The 12-case stock control passed on the
 same production build, with the expected literal retone modifiers.
 
+Rapid navigation can put the tone key ahead of the editor's caret report.
+With the experimental option, Home, End, Left and Right stay native.
+For a following tone key the addon waits up to 180 ms for the predicted
+moves on the same text. Missing, coalesced or reordered positions can
+produce a literal modifier. Losing focus, changing documents or entering
+a protected field cancels held input. If a tone key appears literally,
+select the word and type it again.
+
+The rapid test sends the arrows after setup, the tone key and Space at
+1 ms intervals. It checks saved text and a surrounding deletion. During
+one overloaded session the emoji case saved `giữ 🙂 má2 ; cuối` twice in
+30 navigation trials. In both traces the first new caret report followed
+the literal commit. The original CLI launcher left detached editors alive
+until the private display closed. The runner now starts the installed
+Linux GUI directly when available and closes it after each trial.
+
 ```sh
 /usr/bin/python3 -B scripts/browser/vscode-surrounding.py stock --build-dir build
 for composer in unikey-vni standalone-vni telex; do
-    /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid         --build-dir build --composer "$composer"
+    /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid \
+        --build-dir build --composer "$composer"
+    /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid \
+        --build-dir build --composer "$composer" --rapid-navigation 10
 done
 ```
 
