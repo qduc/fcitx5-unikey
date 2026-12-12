@@ -25,11 +25,12 @@ By committing characters immediately to the application while still maintaining 
 
 ## Application compatibility
 
-Our goal is **universal Vietnamese input on Linux**. Every editable field
-should support correct typing without losing or duplicating text. We aim
-for immediate commits and editing of previously committed words wherever
-the client can safely apply them. [The compatibility roadmap](docs/compatibility.md)
-tracks full support, fallback behavior and outstanding gaps.
+Our goal is **reliable Vietnamese typing on Linux**. We support immediate
+commits and editing previously committed words where the application can
+safely apply those edits. Standard preedit is a supported way to type
+Vietnamese when those capabilities are missing or unreliable. We describe
+support by tested configuration and document external limitations in the
+[compatibility guide](docs/compatibility.md).
 
 Fcitx5 chooses how to deliver text for each input context. Immediate Commit
 requires Unicode and surrounding-text support. Clients without that support,
@@ -81,7 +82,9 @@ and supports NFC Vietnamese text. UniKey-specific options such as spell
 checking, macros and modern tone placement have no effect on it. Other
 input methods and character sets continue to use UniKey.
 
-Configure `-DENABLE_IBUS=ON` to build the native preedit-only IBus host.
+Configure `-DENABLE_IBUS=ON` to build the native IBus host. The engines
+listed above use preedit. [Immediate Commit variants](ibus/README.md)
+are available separately.
 The [input compatibility lab](scripts/input-lab/README.md) exercises each
 combination in private desktop sessions.
 

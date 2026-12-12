@@ -5,20 +5,25 @@ Updated 2026-12-12 on `master`. Start with the [editing contracts](core/README.m
 and [lab commands](scripts/input-lab/README.md). All work is local. No
 installation, live profile changes or upstream `unikey/` edits.
 
-## Active goal — universal Vietnamese input on Linux
+## Active goal — reliable Vietnamese typing on supported Linux configurations
 
-Use the [compatibility roadmap](docs/compatibility.md) to drive the next
-iteration. Start with real VNI composition in GTK3 and GTK4, then Qt5
-and Qt6. Test both display protocols and both hosts. Keep preedit-only
-paths visible as partial support and record every skipped operation.
-The browser matrix is a baseline. Continue expanding beyond it.
+Follow the [compatibility criteria](docs/compatibility.md). Fix input loss,
+duplication and unsafe edits within our control. Verify immediate editing
+where supported and accept safe preedit elsewhere. Document proven external
+limitations and any workaround. Upstream changes and exhaustive application
+coverage are outside the completion criteria.
+
+Implementation and lab runs are paused. The open investigations are Firefox
+Wayland caret delays, native IBus typing bursts and intermittent Firefox
+input failures through native IBus on X11. Keep unexplained failures open.
+The working tree contains in-progress fixes and regression tests.
 
 ## Current implementation
 
 Both Fcitx5 and [native IBus](ibus/README.md) run the shared editor with
 UniKey or [standalone VNI](vni/README.md). Fcitx5 defaults to UniKey.
 Standalone VNI requires VNI, Unicode and `StandaloneVNI=True`. Native IBus
-is optional and preedit-only. Both host binaries still link Fcitx5Utils
+offers preedit and opt-in immediate engines. Both host binaries still link Fcitx5Utils
 through UniKey. The standalone editor and VNI library build independently.
 
 - `5fdffad` extracted the editor and added the private lab.
@@ -33,13 +38,16 @@ through UniKey. The standalone editor and VNI library build independently.
 
 ## Verification on 2026-12-12
 
+The following figures are an earlier baseline, before native IBus
+immediate editing and the expanded GTK, Qt and browser suites.
+
 Default and Qt-disabled builds passed 12/12 each, editor-only 2/2,
 standalone VNI with ASan/UBSan 3/3 and IBus-enabled 13/13. The daemon
 test passed ten consecutive runs. Browser checks passed 46/46
 (`build/browser-test.Zulr6rEW`). KWrite, VS Code and Konsole passed 3/3
 (`build/apps-test.lmplIJpC`).
 
-Final contenteditable matrix across Electron 39.2.4, Google Chrome and
+Baseline contenteditable matrix across Electron 39.2.4, Google Chrome and
 Firefox. Each row skips nine committed-text checks on preedit paths.
 Reports live under `build/input-lab.*` for Fcitx5 and
 `build-ibus/input-lab.*` for native IBus.
