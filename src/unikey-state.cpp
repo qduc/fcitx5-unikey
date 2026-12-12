@@ -112,7 +112,7 @@ viet::ClientPolicy UnikeyState::clientPolicy() const {
     const auto &config = engine_->config();
     auto policy = viet::policyFor(ic_->program(), ic_->frontendName() == "dbus",
                                   *config.libreOfficeDirectEditing && *config.immediateCommit);
-    if (feedback_.preeditOnly() ||
+    if (feedback_.preeditOnly() || ic_->capabilityFlags().test(CapabilityFlag::Terminal) ||
         ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
         policy.preeditOnly = true;
     }
@@ -139,7 +139,7 @@ void UnikeyState::reset(bool preserveSelection) {
     }
     previousSource_.clear();
     pending_.reset();
-    FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << editor_.preedit() << "\"";
+    FCITX_UNIKEY_DEBUG() << "[reset] clearing preedit";
     editor_.resetComposition();
     rawAsciiRebuiltFromSurrounding_ = false;
     updatePreedit();
@@ -180,10 +180,11 @@ bool UnikeyState::hasActiveSelection() const {
 }
 
 void UnikeyState::surroundingChanged(bool current) {
+    current = current && !ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive);
     surroundingCurrent_ = current;
     mayRebuildStateFromSurroundingText_ = current;
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
-                         << " valid=" << ic_->surroundingText().isValid();
+                         << " valid=" << (current && ic_->surroundingText().isValid());
     if (current) {
         checkPendingRewrite();
     }
@@ -353,11 +354,13 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
     auto previous = std::move(previousSource_);
     previousSource_.clear();
     for (const auto &edit : result.edits) {
-        FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
-                             << " cursor=" << snapshot.cursor
-                             << " expected=" << snapshot.expectedCursor
-                             << " before=" << before << " after=" << editor_.history().word()
-                             << " remove=" << edit.remove << " insert=" << edit.insert;
+        if (!ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
+            FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
+                                 << " cursor=" << snapshot.cursor
+                                 << " expected=" << snapshot.expectedCursor
+                                 << " before=" << before << " after=" << editor_.history().word()
+                                 << " remove=" << edit.remove << " insert=" << edit.insert;
+        }
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
@@ -445,7 +448,7 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
 viet::Snapshot UnikeyState::editSnapshot() const {
     const auto &st = ic_->surroundingText();
     const auto flags = ic_->capabilityFlags();
-    if (!surroundingCurrent_) {
+    if (!surroundingCurrent_ || flags.testAny(CapabilityFlag::PasswordOrSensitive)) {
         return {{}, 0, 0, expectedCursor_, false, false,
                 flags.test(CapabilityFlag::SurroundingText),
                 flags.test(CapabilityFlag::Url)};
@@ -527,7 +530,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             lastShiftPressed_ = keyEvent.rawKey().sym();
         } else {
             // A second shift press (same or different) triggers restore.
-            FCITX_UNIKEY_DEBUG() << "[keyEvent] Shift+Shift restoreKeyStrokes, preedit=\"" << editor_.preedit() << "\"";
+            FCITX_UNIKEY_DEBUG() << "[keyEvent] Shift+Shift restoreKeyStrokes";
             dispatch({viet::EventType::Restore}, allowImmediateCommitForThisKey);
             lastShiftPressed_ = FcitxKey_None;
             keyEvent.filterAndAccept();

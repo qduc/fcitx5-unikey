@@ -104,6 +104,8 @@ void printCases() {
     std::cout << " 46: Keyboard selection survives a collapsed surrounding snapshot\n";
     std::cout << " 47: Retone Vietnamese words in Telex without rewriting ASCII or partial words\n";
     std::cout << " 48: A previous field's cached text cannot authorize a rewrite after focus changes\n";
+    std::cout << " 49: Privacy changes discard stale surrounding text and uncommitted input\n";
+    std::cout << " 50: Terminal capability blocks unsafe surrounding edits for unknown clients\n";
 }
 
 void announceCase(int id) {
@@ -1540,6 +1542,41 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             ic->focusIn();
             env.setSurrounding("má", 2);
             env.expectThenType("mà", "2");
+        }
+
+        if (shouldRunCase(selCopy, 49)) {
+            announceCase(49);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+            for (const auto flag : {CapabilityFlag::Sensitive, CapabilityFlag::Password}) {
+                env.resetIC();
+                env.expectThenType("a", "a");
+                ic->setCapabilityFlags({CapabilityFlag::SurroundingText, flag});
+                // A client may toggle the hint in place, with no focus event.
+                env.setSurrounding("má", 2);
+                env.typeChars("ca1");
+                ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
+                env.expectThenType("2", "2");
+                env.resetIC();
+                env.setSurrounding("má", 2);
+                env.expectThenType("mà", "2");
+            }
+        }
+
+        if (shouldRunCase(selCopy, 50)) {
+            announceCase(50);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+            env.resetIC();
+            ic->setCapabilityFlags({CapabilityFlag::SurroundingText, CapabilityFlag::Terminal});
+            env.setSurrounding("má", 2);
+            env.typeChars("ca1");
+            env.expectThenType("cá ", "space");
+            ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
         }
 
         instance->deactivate();

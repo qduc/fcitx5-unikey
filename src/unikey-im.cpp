@@ -176,6 +176,24 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
             auto *ic = static_cast<InputContextEvent &>(event).inputContext();
             ic->propertyFor(&factory_)->surroundingChanged(false);
         }));
+    // A widget can become private (or public again) without losing focus.
+    // Neither its cached text nor unfinished composition may cross that boundary.
+    eventWatchers_.emplace_back(instance_->watchEvent(
+        EventType::InputContextCapabilityChanged,
+        EventWatcherPhase::PreInputMethod, [this](Event &event) {
+            auto &change = static_cast<CapabilityChangedEvent &>(event);
+            const auto old = change.oldFlags();
+            const auto flags = change.newFlags();
+            if (old.test(CapabilityFlag::Password) == flags.test(CapabilityFlag::Password) &&
+                old.test(CapabilityFlag::Sensitive) == flags.test(CapabilityFlag::Sensitive)) {
+                return;
+            }
+            auto *state = change.inputContext()->propertyFor(&factory_);
+            state->surroundingChanged(false);
+            state->resetDelivery();
+            state->clearImmediateCommitHistory();
+            state->reset();
+        }));
 
     reloadConfig();
 }
@@ -210,6 +228,9 @@ void UnikeyEngine::deactivate(const InputMethodEntry &entry,
 void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
                             KeyEvent &keyEvent) {
     auto *ic = keyEvent.inputContext();
+    if (ic->capabilityFlags().test(CapabilityFlag::Password)) {
+        return;
+    }
     auto *state = ic->propertyFor(&factory_);
     if (!keyEvent.isRelease()) {
         state->observeDelivery();

@@ -33,7 +33,11 @@ tracks full support, fallback behavior and outstanding gaps.
 
 Fcitx5 chooses how to deliver text for each input context. Immediate Commit
 requires Unicode and surrounding-text support. Clients without that support,
-password and sensitive fields, VS Code, Konsole and LibreOffice use preedit.
+sensitive fields, terminals, VS Code and LibreOffice use preedit by default.
+Password fields receive the original keys. Changing the password or sensitive
+hint clears pending input and invalidates cached text, even without a focus change.
+Writer has a [separate opt-in path](scripts/browser/README.md) with the
+KF6 backend and Fcitx D-Bus module.
 A client that visibly appends a replacement without deleting its source
 also falls back to preedit until the context resets. The first duplicate
 may need manual correction.
