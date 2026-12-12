@@ -18,7 +18,7 @@ class Trial:
     carets: tuple[tuple[str, int], ...] = ()
 
 
-def cases(composer, terminal):
+def cases(composer, terminal, *, writer_fcitx=False):
     if composer == "telex":
         acute, retone, raw, shaped, closed, tone = "cas", "casf", "as", "aas", "cans", "f"
         phrase = "xin chaof tieengs vieetj. "
@@ -43,3 +43,7 @@ def cases(composer, terminal):
                     seed="giữ má; cuối", fallback="giữ má" + tone + " ; cuối",
                     carets=(("giữ má; cuối", 6),))
         yield Trial("replace-selection", (tone, " "), tone + " ", seed="má", selected=True)
+    if writer_fcitx:
+        yield Trial("retone-after-emoji", (HOME, *(RIGHT,) * 8, tone, " "), "giữ 🙂 mà ; cuối",
+                    seed="giữ 🙂 má; cuối", fallback="giữ 🙂 má" + tone + " ; cuối",
+                    carets=(("giữ 🙂 má; cuối", 8),))

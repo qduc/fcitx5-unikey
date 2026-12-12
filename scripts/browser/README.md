@@ -44,8 +44,8 @@ XWayland, browser extensions or physical mouse events.
 
 Run `scripts/test-apps.sh` after building. It tests UniKey VNI, standalone VNI
 and UniKey Telex in separate KWin and Fcitx5 sessions with disposable profiles.
-The default app list is `kwrite kate code konsole writer`. The last command
-uses LibreOffice Writer with the GTK3 backend. Install the selected apps and
+The default app list is `kwrite kate code konsole writer`. The default Writer
+launch uses the GTK3 backend. Install the selected apps and
 their Wayland backends before running the launcher.
 
 ```sh
@@ -78,13 +78,14 @@ Wayland edit events, and raw application and compositor logs.
 KWin 6.8.4 and Fcitx5 5.1.25, with Qt 6.12.1 and GTK 3.24.52. The three
 composers were exercised with Immediate Commit enabled.
 
-| Application and field | Native Wayland frontend | Both VNI composers | Telex |
+| Application and field | Input path on Wayland | Both VNI composers | Telex |
 | --- | --- | --- | --- |
 | KWrite 26.12.0 document | Qt text-input-v2 | Full | Full |
 | Kate 26.12.0 document | Qt text-input-v2 | Full | Full |
 | VS Code 1.150.0 editor | Electron 43.8.13 text-input-v3 | Preedit only | Preedit only |
 | Konsole 26.12.0 input line | Qt text-input-v2 | Preedit only | Preedit only |
 | LibreOffice Writer 26.8.3.1 document | GTK3 text-input-v3 | Preedit only | Preedit only |
+| LibreOffice Writer 26.8.3.1 document | KF6 and direct Fcitx D-Bus, opt-in | Full | Full |
 
 The initial Telex runs inserted a literal `f` after navigation. After
 enabling tone changes on previously accented words, KWrite and Kate passed
@@ -94,8 +95,42 @@ Writer's Fedora GTK3 path reported `libreoffice-startcenter` to Fcitx5. Before
 that identifier was included in the preedit policy, retoning the `má` in
 `giữ má; cuối` could replace it with `ca2`. The Writer sentence test covers
 that case. The table covers ordinary synthetic documents and a terminal line.
-Other Writer backends, sandboxed app packages and terminal TUI editors need
-their own runs.
+Sandboxed app packages and terminal TUI editors need their own runs.
+
+### Writer with the direct Fcitx module
+
+```sh
+scripts/test-apps.sh --writer-fcitx
+IMMEDIATE_COMMIT=False scripts/test-apps.sh --writer-fcitx
+```
+
+This test uses Writer's KF6 backend and the Qt Fcitx module in a disposable
+Wayland session. On Fedora it needs `libreoffice-kf6`, `fcitx5-qt6` and
+`dbus-monitor`. The launcher enables `LibreOfficeDirectEditing` in the test
+profile. It checks for a focused direct Fcitx context, reads the module's
+commit, preedit and caret reports on the private bus, and copies the final
+document for each trial. An additional retoning trial puts an emoji before
+the caret to exercise character offsets. The `writer-dbus.log` file contains
+the synthetic typed text.
+
+To use this route, enable **Immediate Commit Mode** and **Allow immediate
+editing in LibreOffice with the Fcitx D-Bus module (experimental)** in the
+Fcitx5 UniKey settings. The launch variables apply when a new LibreOffice
+process starts.
+
+```sh
+QT_QPA_PLATFORM=wayland QT_IM_MODULE=fcitx SAL_USE_VCLPLUGIN=kf6 libreoffice --writer
+```
+
+The LibreOffice option is off by default. LibreOffice can share a process
+and Fcitx application identity across Writer, Calc and other components.
+The opt-in has been tested in Writer documents. The ordinary GTK3 Wayland
+path still uses preedit. Raw tests of that path received older text and
+cursor snapshots even when relative deletion succeeded. Native Wayland VS
+Code duplicated text during consecutive rewrites, and the XWayland GTK
+Fcitx path exposed no surrounding text. Konsole reported empty surrounding
+text on native Wayland, and its direct Qt Fcitx path offered no surrounding
+text. Both Konsole paths ignored native deletion in the Readline fixture.
 
 ## User override
 

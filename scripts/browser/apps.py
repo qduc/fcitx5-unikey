@@ -7,11 +7,12 @@ import re
 import signal
 import subprocess as sp
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from gi.repository import GLib
 
+import fcitx_dbus_trace
 from desktop_cases import BACKSPACE, END, cases
 from keyboard import Keyboard
 
@@ -103,7 +104,7 @@ def wait_for_editor(kb, app, process):
         wait_for(selected_marker, "Writer document focus after startup", 10)
 
 
-def writer_command(home):
+def writer_command(home, *, direct_fcitx=False):
     document = home / "test.fodt"
     document.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -135,19 +136,22 @@ def writer_command(home):
         + "</oor:items>",
         encoding="utf-8",
     )
+    backend = ["SAL_USE_VCLPLUGIN=kf6", "QT_IM_MODULE=fcitx"] if direct_fcitx else [
+        "GDK_BACKEND=wayland", "SAL_USE_VCLPLUGIN=gtk3",
+    ]
     return [
-        "env", "GDK_BACKEND=wayland", "SAL_USE_VCLPLUGIN=gtk3",
+        "env", *backend,
         "libreoffice", f"-env:UserInstallation={profile.as_uri()}",
         "--writer", "--norestore", document,
     ]
 
 
-def app_command(app, home, result, ready):
+def app_command(app, home, result, ready, *, writer_fcitx=False):
     if app == "konsole":
         receiver = Path(__file__).with_name("terminal_receiver.py")
         return ["konsole", "-e", "/usr/bin/python3", receiver, ready, result]
     if app == "writer":
-        return writer_command(home)
+        return writer_command(home, direct_fcitx=writer_fcitx)
 
     result.write_text(READY, encoding="utf-8")
     if app == "kwrite":
@@ -267,7 +271,8 @@ def debug_context(kb):
     return active_contexts[0]
 
 
-def run_trial(app, kb, trial, trace, result, configured, commits_immediately):
+def run_trial(app, kb, trial, trace, result, configured, commits_immediately,
+              *, direct_fcitx=False):
     terminal = app == "konsole"
     start = trace.stat().st_size
     if terminal:
@@ -278,10 +283,13 @@ def run_trial(app, kb, trial, trace, result, configured, commits_immediately):
     offset = trace.stat().st_size
     send_keys(kb, trial.keys, trial.fast)
 
+    read_events = fcitx_dbus_trace.read_trace if direct_fcitx else read_trace
+    composition = fcitx_dbus_trace.observed_composition if direct_fcitx else observed_composition
+    carets = fcitx_dbus_trace.observed_carets if direct_fcitx else observed_carets
     protocol = mode = None
     if trial.before_boundary:
         time.sleep(0.25)
-        protocol, mode = observed_composition(read_trace(trace, offset), trial.before_boundary)
+        protocol, mode = composition(read_events(trace, offset), trial.before_boundary)
         kb.press(KEYS[" "])
 
     if terminal:
@@ -292,13 +300,16 @@ def run_trial(app, kb, trial, trace, result, configured, commits_immediately):
         time.sleep(0.2)
         actual = editor_text(kb)
 
-    wayland = read_trace(trace, start)
-    caret_verified = observed_carets(read_trace(trace, offset), trial.carets) if trial.carets else None
+    events = read_events(trace, start)
+    caret_verified = carets(read_events(trace, offset), trial.carets) if trial.carets else None
     fallback = trial.fallback is not None and actual == trial.fallback
+    requires_immediate = direct_fcitx and configured
     if actual != trial.expected and not fallback:
         status = "FAIL"
     elif trial.before_boundary and mode is None:
         status = "UNVERIFIED"
+    elif requires_immediate and (fallback or mode == "preedit"):
+        status = "FAIL"
     elif commits_immediately and not terminal and caret_verified is False:
         status = "UNVERIFIED"
     elif not configured and (mode == "committed" or (trial.fallback is not None and not fallback)):
@@ -307,24 +318,32 @@ def run_trial(app, kb, trial, trace, result, configured, commits_immediately):
         status = "LIMITED" if configured else "PASS"
     else:
         status = "PASS"
-    return dict(
+    outcome = dict(
         status=status, expected=trial.expected, actual=actual, fallback=trial.fallback,
         before_boundary=mode, keys=trial.keys, seed=trial.seed, selected=trial.selected,
-        protocol=protocol, expected_carets=trial.carets, caret_verified=caret_verified, wayland=wayland,
+        protocol=protocol, expected_carets=trial.carets, caret_verified=caret_verified,
     )
+    outcome["dbus" if direct_fcitx else "wayland"] = events
+    return outcome
 
 
-def test_app(app, logs, home, kb):
+def test_app(app, logs, home, kb, *, writer_fcitx=False):
     home = home / app
     home.mkdir()
     result = home / "test.txt"
     ready = home / "terminal.ready"
     command = [
         "env", "QT_QPA_PLATFORM=wayland", "WAYLAND_DEBUG=client",
-        *app_command(app, home, result, ready),
+        *app_command(app, home, result, ready, writer_fcitx=writer_fcitx),
     ]
-    process = launch(logs, app, command)
-    try:
+    with ExitStack() as processes:
+        trace = logs / f"{app}.log"
+        if writer_fcitx:
+            monitor = launch(logs, "writer-dbus", fcitx_dbus_trace.monitor_command())
+            processes.callback(stop, monitor)
+            trace = logs / "writer-dbus.log"
+        process = launch(logs, app, command)
+        processes.callback(stop, process)
         sp.run(["fcitx5-remote", "-s", "keyboard-us"], check=True, timeout=2)
         if app == "konsole":
             wait_for(ready.exists, "terminal input receiver")
@@ -339,14 +358,18 @@ def test_app(app, logs, home, kb):
 
         composer = os.environ["APP_COMPOSER"]
         configured = os.environ["IMMEDIATE_COMMIT"] == "True"
-        trace = logs / f"{app}.log"
         outcomes = []
         protocol = mode = None
         with (logs / f"{app}.jsonl").open("w", encoding="utf-8", buffering=1) as report:
-            for trial in cases(composer, app == "konsole"):
+            for trial in cases(composer, app == "konsole", writer_fcitx=writer_fcitx):
                 try:
                     context = debug_context(kb)
-                    outcome = run_trial(app, kb, trial, trace, result, configured, mode == "committed")
+                    if writer_fcitx and "frontend:dbus" not in context:
+                        raise RuntimeError(f"Writer did not use direct Fcitx D-Bus: {context}")
+                    outcome = run_trial(
+                        app, kb, trial, trace, result, configured, mode == "committed",
+                        direct_fcitx=writer_fcitx,
+                    )
                     outcome["context"] = context
                     if outcome["before_boundary"]:
                         protocol, mode = outcome["protocol"], outcome["before_boundary"]
@@ -376,8 +399,6 @@ def test_app(app, logs, home, kb):
             classification = "Full"
         print(f"{app} {protocol or 'unconfirmed protocol'}: {classification}")
         return classification in ("Full", "Preedit only")
-    finally:
-        stop(process)
 
 
 @contextmanager
@@ -430,17 +451,22 @@ def private_session(logs, *, start_input_method=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path)
+    parser.add_argument("--writer-fcitx", action="store_true",
+                        help="test Writer with its KF6 backend and direct Fcitx module")
     parser.add_argument("apps", nargs="*", metavar="APP", help=", ".join(APPS))
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     if set(args.apps) - set(APPS):
         parser.error(f"expected one or more of {', '.join(APPS)}")
+    if args.writer_fcitx and args.apps not in ([], ["writer"]):
+        parser.error("--writer-fcitx is only for Writer")
+    selected = args.apps or (("writer",) if args.writer_fcitx else APPS)
     home = Path.home()
     os.chdir(home)
     with private_session(args.logs) as kb:
         results = []
-        for app in args.apps or APPS:
+        for app in selected:
             try:
-                results.append(test_app(app, args.logs, home, kb))
+                results.append(test_app(app, args.logs, home, kb, writer_fcitx=args.writer_fcitx))
             except (OSError, RuntimeError, GLib.Error, sp.SubprocessError) as error:
                 print(f"{app} ERROR {error}")
                 results.append(False)

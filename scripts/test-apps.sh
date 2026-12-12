@@ -3,6 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build=$(realpath "${BUILD_DIR:-build}")
 immediate_commit=${IMMEDIATE_COMMIT:-True}
+writer_fcitx=False
+for option in "$@"; do
+  if [[ $option == --writer-fcitx ]]; then
+    writer_fcitx=True
+  fi
+done
 case "$immediate_commit" in
   True|False) ;;
   *) echo 'IMMEDIATE_COMMIT must be True or False.' >&2; exit 2 ;;
@@ -28,7 +34,8 @@ echo "Desktop app reports: $logs"
   fcitx5 --version
   sha256sum "$build/bin/libunikey.so"
   if command -v rpm >/dev/null; then
-    rpm -q kwrite kate code konsole libreoffice-writer libreoffice-gtk3 gtk3 qt6-qtbase qt6-qtwayland || true
+    rpm -q kwrite kate code konsole libreoffice-writer libreoffice-gtk3 libreoffice-kf6 \
+      gtk3 qt6-qtbase qt6-qtwayland fcitx5-qt6 || true
   fi
 } >"$logs/versions.txt"
 status=0
@@ -67,6 +74,7 @@ InputMethod=$input_method
 StandaloneVNI=$standalone
 ImmediateCommit=$immediate_commit
 ModifySurroundingText=$immediate_commit
+LibreOfficeDirectEditing=$writer_fcitx
 SpellCheck=True
 AutoNonVnRestore=True
 Macro=False
