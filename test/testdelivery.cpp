@@ -145,6 +145,23 @@ void delayedReport(TestEditor &editor) {
     editor.expect("cán cà", 6);
 }
 
+void delayedShift(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "Shift_L", "Shift+exclam"});
+    editor.expect("ca", 2);
+    editor.report();
+    editor.expect("cá!", 3);
+
+    editor.press({"space", "c", "a", "2", "Shift+question"});
+    editor.report();
+    editor.expect("cá! cà?", 7);
+
+    // Shift+Space restores the raw input. It is not a normal delimiter.
+    editor.press({"space", "c", "a", "1", "Shift_R", "Shift+space"});
+    editor.report();
+    editor.expect("cá! cà? ca1 ", 12);
+}
+
 void delayedBeforeSuffix(TestEditor &editor) {
     editor.setDocument(" cuối", 0);
     editor.report();
@@ -888,6 +905,7 @@ constexpr std::array scenarios{
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},
+    Scenario{"delayed-shift", delayedShift},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
     Scenario{"prefix-before-caret", prefixBeforeCaret},
     Scenario{"contenteditable-space", contentEditableSpace},

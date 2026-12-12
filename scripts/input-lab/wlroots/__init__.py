@@ -11,7 +11,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from apps import launch, stop, wait_for
-from keyboard import Keyboard
+from keyboard import Keyboard, key_events
 
 SOURCE = Path(__file__).resolve().parent
 
@@ -31,11 +31,8 @@ class VirtualKeyboard:
         if not select.select([output], [], [], 3)[0] or output.readline() != "ready\n":
             raise RuntimeError("Virtual keyboard stopped responding. See keyboard.log.")
 
-    def press(self, code, ctrl=False):
-        events = [(code, 1), (code, 0)]
-        if ctrl:
-            events = [(29, 1), *events, (29, 0)]  # KEY_LEFTCTRL
-        for key, down in events:
+    def press(self, code, ctrl=False, shift=False):
+        for key, down in key_events(code, ctrl, shift):
             print(key, down, file=self.process.stdin, flush=True)
             self.wait_for_ack()
             time.sleep(self.key_delay)

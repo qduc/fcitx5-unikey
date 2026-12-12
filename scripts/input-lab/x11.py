@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from gi.repository import Gio, GLib
 
 from apps import launch, stop, wait_for
-from keyboard import Keyboard
+from keyboard import Keyboard, key_events
 
 
 class WindowAttributes(c.Structure):
@@ -108,14 +108,10 @@ class XKeyboard(Keyboard):
             self.ungrab_server(self.display)
             self.sync(self.display, 0)
 
-    def press(self, code, ctrl=False):
+    def press(self, code, ctrl=False, shift=False):
         if not self.focus():
             raise RuntimeError("No focused window on the private X display")
-        events = [(29, True)] if ctrl else []
-        events.extend([(code, True), (code, False)])
-        if ctrl:
-            events.append((29, False))
-        for key, down in events:
+        for key, down in key_events(code, ctrl, shift):
             # Xorg's evdev mapping offsets Linux input codes by eight.
             if not self.fake_key(self.display, key + 8, down, 0):
                 raise RuntimeError(f"XTest rejected Linux keycode {key}")

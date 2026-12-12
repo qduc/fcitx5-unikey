@@ -70,13 +70,26 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // navigation or other unhandled input.
     constexpr size_t maxHeldKeys = 512;
     if (pending_ && pending_->following.size() < maxHeldKeys - 1 &&
-        !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
+        !keyEvent.isRelease() &&
         ic_->hasFocus() && verifyRewrites() && !hasActiveSelection()) {
-        const auto key = normalizedKey(keyEvent.rawKey().sym());
+        const auto &raw = keyEvent.rawKey();
+        // Shift by itself does not change the text or end a pending
+        // tone change. Keep the timer and let the next key distinguish
+        // punctuation from a shortcut or a second Shift tap.
+        if (lastShiftPressed_ == FcitxKey_None &&
+            (raw.check(FcitxKey_Shift_L) || raw.check(FcitxKey_Shift_R))) {
+            lastShiftPressed_ = raw.sym();
+            return;
+        }
+        const auto key = normalizedKey(raw.sym());
+        const bool text = key >= FcitxKey_space && key <= FcitxKey_asciitilde;
+        const bool hold = !raw.states() ? text || key == FcitxKey_BackSpace
+                                       : raw.states() == KeyState::Shift && text &&
+                                             key != FcitxKey_space;
         const auto st = editSnapshot();
         const bool inside = caretInsidePendingWord(st);
-        if (((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
-             key == FcitxKey_BackSpace) && (inside || !pendingSourceChanged(st))) {
+        if (hold && (inside || !pendingSourceChanged(st))) {
+            lastShiftPressed_ = FcitxKey_None;
             if (inside && !pending_->firstKeyAfterMove) {
                 pending_->firstKeyAfterMove = pending_->following.size();
             }

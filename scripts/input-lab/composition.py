@@ -14,6 +14,7 @@ from samples import wait_for_settled_editor
 
 CODES = {**KEYS, ",": 51, ".": 52, "Left": 105, "Right": 106,
          "ShiftLeft": 42, "ShiftRight": 54, "BackSpace": 14}
+SHIFTED = {"!": KEYS["1"], "?": 53}
 CONTEXT = re.compile(
     r"^[ \t]*IC \[([^\]]+)\] program:(.*?) frontend:(\S+) "
     r"cap:(?:0x)?([a-fA-F0-9]+) focus:(?:1|true)$",
@@ -160,6 +161,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         for key in keys:
             if key == "SelectAll":
                 kb.press(KEYS["a"], ctrl=True)
+            elif key in SHIFTED:
+                kb.press(SHIFTED[key], shift=True)
             else:
                 kb.press(CODES[key])
 
@@ -430,6 +433,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     trial("backspace-in-word", "cá ", [*closed, "BackSpace", " "])
     trial("backspace-across-boundary", "xin c ", [*"xin ", *acute, " ", "BackSpace", "BackSpace", " "])
     trial("mixed-language", "linux xin chào, editor. ", f"linux xin {hello}, editor. ")
+    if "shifted-punctuation" in requested:
+        trial("shifted-punctuation", "cá! ấ? " * 3, f"{acute}! {shaped}? " * 3)
     trial("continuous-sentence", "xin chào tiếng việt. " * 3, f"xin {hello} {language} {vietnam}. " * 3)
     navigation_steps = ((acute, "cá"), (["Left"], "cá", 1), (["Right"], "cá", 2))
     trial("retone-after-navigation", "cà", second, navigation=True, checkpoints=navigation_steps)

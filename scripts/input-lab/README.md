@@ -304,6 +304,11 @@ scripts/test-input-lab.sh --vni --preedit --gtk 4.0 --module ibus --field input 
   --operation replace-selection --operation replace-selection-word
 ```
 
+The optional `--operation shifted-punctuation` sends physical Shift
+chords for `!` and `?` immediately after tone and shape keys. Use
+`--key-delay-ms 1` to check whether a pending edit survives the modifier
+press before the next character.
+
 During GTK4 Fcitx module setup the lab can retry activation once per
 second within the initial four-second deadline. Retries require an empty,
 ordinary field and a missing focus report. The lab never retries typed

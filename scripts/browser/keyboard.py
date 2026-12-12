@@ -32,6 +32,15 @@ key = bind("device_keyboard_key", None, P, U, c.c_bool)
 frame = bind("device_frame", None, P, T)
 
 
+def key_events(code, ctrl=False, shift=False):
+    """Linux keycodes for one physical key or chord, including releases."""
+    modifiers = ([29] if ctrl else []) + ([42] if shift else [])
+    for keycode in (*modifiers, code):
+        yield keycode, 1
+    for keycode in (code, *reversed(modifiers)):
+        yield keycode, 0
+
+
 class Keyboard:
     key_delay = 0.012
 
@@ -69,12 +78,8 @@ class Keyboard:
             select.select([get_fd(self.ctx)], [], [], 0.2)
         raise RuntimeError("No virtual keyboard")
 
-    def press(self, code, ctrl=False):
-        for k, down in (
-            ([(29, True)] if ctrl else [])
-            + [(code, True), (code, False)]
-            + ([(29, False)] if ctrl else [])
-        ):
+    def press(self, code, ctrl=False, shift=False):
+        for k, down in key_events(code, ctrl, shift):
             key(self.dev, k, down)
             frame(self.dev, time.monotonic_ns() // 1000)
             dispatch(self.ctx)
