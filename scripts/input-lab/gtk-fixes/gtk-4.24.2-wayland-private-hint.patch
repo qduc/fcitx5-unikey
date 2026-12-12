@@ -1,0 +1,9 @@
+--- a/gtk/gtkimcontextwayland.c
++++ b/gtk/gtkimcontextwayland.c
+@@ -477,4 +477,6 @@
+   if (input_hints & GTK_INPUT_HINT_UPPERCASE_SENTENCES)
+     hints |= ZWP_TEXT_INPUT_V3_CONTENT_HINT_AUTO_CAPITALIZATION;
++  if (input_hints & GTK_INPUT_HINT_PRIVATE)
++    hints |= ZWP_TEXT_INPUT_V3_CONTENT_HINT_SENSITIVE_DATA;
+
+   global = gtk_im_context_wayland_get_global (context);
