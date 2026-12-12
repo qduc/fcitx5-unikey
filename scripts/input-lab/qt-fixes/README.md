@@ -23,6 +23,9 @@ For the Qt 5 builds, see [direct Fcitx D-Bus](Qt5-Fcitx.md) and
   UTF-16 for Qt. The bridge identifies the offset convention using the IBus client ID.
   The privacy patch maps IBus private and hidden hints to Fcitx capabilities
   and clears cached surrounding text when entering a protected field.
+- The Firefox bridge patch waits for Firefox's GTK input context to gain
+  focus before requesting surrounding text. An earlier request makes GTK
+  withdraw its surrounding-text capability when Firefox has no editor to query.
 
 ## Build in the workspace
 
@@ -156,6 +159,8 @@ patch -d "$qt_work/fcitx5-5.1.25" -p1 \
   < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-qt-utf16-offsets.patch"
 patch -d "$qt_work/fcitx5-5.1.25" -p1 \
   < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-private-content.patch"
+patch -d "$qt_work/fcitx5-5.1.25" -p1 \
+  < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-firefox-surrounding-focus.patch"
 cmake -S "$qt_fix/fcitx-ibus-bridge" -B "$qt_work/fcitx-ibus-bridge" -G Ninja \
   -DFCITX_SOURCE_DIR="$qt_work/fcitx5-5.1.25"
 cmake --build "$qt_work/fcitx-ibus-bridge"
@@ -183,3 +188,21 @@ private typing and recovery on return to a public field. With the privacy
 patches, QLineEdit and QPlainTextEdit kept protected typing local and resumed
 Vietnamese composition in the public field through both hosts. The rebuilt
 Fcitx bridge also recognized the private hint from the stock GTK4 IBus module.
+
+## Exercise Firefox through the Fcitx IBus bridge
+
+Point the lab at the same bridge build. The lab launches Firefox with a
+temporary profile and connects it to a private Fcitx process.
+
+```sh
+for display in x11 xwayland; do
+  LAB_FCITX_IBUS_DIR="$qt_work/fcitx-ibus-bridge" \
+    scripts/test-input-lab.sh --app firefox --display "$display" --module ibus \
+      --field input --field textarea --field contenteditable --field password --vni
+done
+```
+
+The patched bridge requests surrounding text after `FocusIn` and Firefox
+replies with `SetSurroundingText`. The public fields use preedit for new words
+and surrounding text to retone committed words. The password suite checks
+literal input, selection replacement and return to public composition.

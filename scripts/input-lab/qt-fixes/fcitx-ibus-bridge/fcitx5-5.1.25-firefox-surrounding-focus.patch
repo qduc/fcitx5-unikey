@@ -1,0 +1,48 @@
+--- a/src/frontend/ibusfrontend/ibusfrontend.cpp
++++ b/src/frontend/ibusfrontend/ibusfrontend.cpp
+@@ -554,7 +554,25 @@
+     return
+
++    bool isGtkFirefox() const {
++        return program() == "gtk3-im:org.mozilla.firefox" ||
++               program() == "gtk3-im:firefox";
++    }
++
++    void requireFocusedFirefoxSurroundingText() {
++        // GTK handles the first request once, and withdraws the capability
++        // if Firefox cannot retrieve surrounding text before an editor has
++        // focus. Wait until that client can answer.
++        if (isGtkFirefox() && !firefoxSurroundingRequested_ && hasFocus() &&
++            capabilityFlags().test(CapabilityFlag::SurroundingText) &&
++            !capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
++            firefoxSurroundingRequested_ = true;
++            requireSurroundingTextTo(name_);
++        }
++    }
++
+     void focusInDBus() {
+         CHECK_SENDER_OR_RETURN;
+         focusInWrapper();
++        requireFocusedFirefoxSurroundingText();
+     }
+
+@@ -604,5 +622,6 @@
+         if (cap & IBUS_CAP_SURROUNDING_TEXT) {
+             flags |= CapabilityFlag::SurroundingText;
+-            if (!capabilityFlags().test(CapabilityFlag::SurroundingText)) {
++            if (!isGtkFirefox() &&
++                !capabilityFlags().test(CapabilityFlag::SurroundingText)) {
+                 requireSurroundingTextTo(name_);
+             }
+@@ -610,4 +629,5 @@
+
+         setCapabilityFlagsWrapper(flags);
++        requireFocusedFirefoxSurroundingText();
+     }
+
+@@ -852,4 +872,5 @@
+     std::optional<uint32_t> pid_;
+     bool qtUtf16_;
++    bool firefoxSurroundingRequested_ = false;
+     bool clientCommitPreedit_ = false;
+     bool effectivePostProcessKeyEvent_ = false;
