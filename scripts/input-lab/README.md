@@ -388,6 +388,11 @@ to test the optional immediate engines. The suite verifies the active engine
 ID and reads delivery metadata from that daemon's log. Native IBus can
 fall back to preedit if the editor supplies no surrounding text.
 
+For a GTK IBus timing comparison, set `LAB_IBUS_SYNC_MODE` to `0`, `1`
+or `2` on a native IBus run. This passes `IBUS_ENABLE_SYNC_MODE` to the
+isolated client and records it in `versions.txt`. Leave it unset when
+measuring the stock configuration.
+
 ```sh
 cmake -S . -B build-ibus -DENABLE_IBUS=ON -DENABLE_TEST=ON -DENABLE_QT=OFF
 VNI_HOST=ibus scripts/test-input-lab.sh --ibus-immediate --vni --gtk 4.0 --qt 6

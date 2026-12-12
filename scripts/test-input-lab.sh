@@ -86,6 +86,14 @@ if [[ ${VNI_HOST:-fcitx} == ibus && $im == unikey ]]; then
     component=$(find "$build/ibus/components" -name fcitx5-unikey.xml -print -quit)
     test -n "$component" || { echo "Configure ENABLE_IBUS=ON and ENABLE_TEST=ON" >&2; exit 2; }
     ibus-daemon --version >"$logs/versions.txt"
+    if [[ -n ${LAB_IBUS_SYNC_MODE:-} ]]; then
+        if [[ ! $LAB_IBUS_SYNC_MODE =~ ^[012]$ ]]; then
+            echo "LAB_IBUS_SYNC_MODE must be 0, 1 or 2" >&2
+            exit 2
+        fi
+        client_env+=(IBUS_ENABLE_SYNC_MODE="$LAB_IBUS_SYNC_MODE")
+        printf 'IBUS_ENABLE_SYNC_MODE=%s\n' "$LAB_IBUS_SYNC_MODE" >>"$logs/versions.txt"
+    fi
     record_build "$build/bin/ibus-engine-fcitx5-unikey" "$@"
     env -i "${client_env[@]}" ELECTRON="${ELECTRON:-electron}" PATH=/usr/bin:/bin HOME="$home" LANG=C.UTF-8 \
         PYTHONPATH="$PWD/scripts/browser" LIBGL_ALWAYS_SOFTWARE=1 VNI_COMPOSER="$composer" \
