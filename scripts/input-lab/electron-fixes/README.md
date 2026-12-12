@@ -196,8 +196,10 @@ same production build, with the expected literal retone modifiers.
 Rapid navigation can put the tone key ahead of the editor's caret report.
 With the experimental option, Home, End, Left and Right stay native.
 For a following tone key the addon waits up to 180 ms for the predicted
-moves on the same text. Missing, coalesced or reordered positions can
-produce a literal modifier. Losing focus, changing documents or entering
+moves on the same text. Several arrows over simple characters may
+share one report if a separate final report confirms the last step.
+Missing or reordered positions can produce a literal modifier.
+Losing focus, changing documents or entering
 a protected field cancels held input. If a tone key appears literally,
 select the word and type it again.
 
@@ -209,13 +211,19 @@ the literal commit. The original CLI launcher left detached editors alive
 until the private display closed. The runner now starts the installed
 Linux GUI directly when available and closes it after each trial.
 
+With the separate launcher, 89 of 90 checks passed before the final
+caret change. One editor combined two Left events over `ữ ` into one
+report. After accounting for that sequence and rejecting stale reports
+from a preceding commit, all 180 checks passed across the three input
+methods and three navigation cases, 20 repetitions per combination.
+
 ```sh
 /usr/bin/python3 -B scripts/browser/vscode-surrounding.py stock --build-dir build
 for composer in unikey-vni standalone-vni telex; do
     /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid \
         --build-dir build --composer "$composer"
     /usr/bin/python3 -B scripts/browser/vscode-surrounding.py hybrid \
-        --build-dir build --composer "$composer" --rapid-navigation 10
+        --build-dir build --composer "$composer" --rapid-navigation 20
 done
 ```
 

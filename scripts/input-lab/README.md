@@ -319,10 +319,17 @@ Wayland mode the Fcitx addon now keeps a plain Space native and releases
 the next printable burst as soon as text and caret confirm all pending
 native Backspaces. After 180 ms it discards the stale report and releases
 the keys. The 45 ms delay still applies when there is no initial range
-to track. A reset, a change to protected input, or a different document
-cancels the pending input.
-An actual deletion at the caret may convert a trailing space to NBSP
-in a rich-text editor.
+to track. A reset, loss of surrounding-text support, a change to protected
+input or an unrelated document cancels the pending input. A rich-text
+editor may convert a trailing space to NBSP.
+
+This ordering matters in both ordinary preedit and immediate mode.
+With immediate editing, use `--operation backspace-retone` to type
+`xin can1` (Telex `xin cans`), delete the last letter and change the
+tone to get `xin cà`. Firefox may report `xin can`, `xin c` and `xin cá`
+without ever reporting `xin cán`. The addon checks both unchanged sides
+and the caret before accepting the deletion. A report that could still
+be part of the earlier rewrite cannot authorize a retone.
 
 ```sh
 scripts/test-input-lab.sh --vni --app firefox --module wayland \
@@ -389,6 +396,30 @@ by disabling both options. Committed-word checks report `skipped` on
 preedit paths. Tests also cover Backspace in and between words, a non-BMP
 prefix, two lines and mixed-language text. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
+
+### Switching input methods during a burst
+
+Two optional Fcitx tests switch to keyboard-us with Ctrl+Space immediately
+after typing. They verify both the active input method and the editor text,
+caret and selection. Starting with `xin cá!`, Backspace and `b` should
+leave `xin cáb`. Starting empty, `ca1n` (Telex `casn`) should leave
+`cán`. A literal tone or a lost letter counts as a mismatch.
+
+```sh
+TRACE_WAYLAND=1 TRACE_EDITS=1 scripts/test-input-lab.sh --vni \
+  --app firefox --display wayland --module wayland \
+  --field input --field textarea --field contenteditable \
+  --operation switch-after-backspace --operation switch-after-tone \
+  --key-delay-ms 1 --repeat 5
+```
+
+Compare the same command with `--preedit` or with a 12 ms interval.
+When switching away before a required caret report arrives, the host
+can keep the pending keys literal. A late deletion in a different input
+method could change unrelated text. See the
+[Firefox results](../../docs/compatibility-results.md#rapid-input).
+
+### Per-application preedit
 
 To test the Fcitx [per-app preedit list](../../README.md#application-compatibility)
 without changing desktop settings, use the exact `context.program` from

@@ -63,3 +63,36 @@ text and content type, then `commit()` when switching between widgets
 with the same initial state. The patched client also passed all 45
 ordinary VNI trials on Sway and the KWin commit-boundary and existing-word
 retoning controls in QLineEdit and QPlainTextEdit.
+
+## When the next widget does not activate
+
+On Sway 1.12 and wlroots 0.20.2, compare the same preedit run with and
+without the private Qt 6.12.1 plugin. Use the `SWAY` and `work` settings
+above. The GTK clients in this command establish the same test order as
+the full matrix. Only the Qt observations are counted here.
+
+```sh
+for plugin in "" "$work/build/lib64/qt6/plugins"; do
+    TRACE_WAYLAND=1 LAB_QT6_PLUGINS="$plugin" scripts/test-input-lab.sh \
+      --gtk 3.0 --gtk 4.0 --qt 6 --display sway --module wayland \
+      --field input --field textarea --field password --field sensitive \
+      --vni --preedit
+done
+```
+
+Inspect outgoing `zwp_text_input_v3` events in `qt6-wayland.log`. After
+each `enable()`, look for the next `commit()` on that object. The
+client must commit the new state to activate input on the new widget.
+
+With the stock client, 13 of 38 enables waited about 4.1 seconds for
+the commit at teardown and the last enable had no commit. The suite
+timed out on nine textarea, four password and one sensitive trial.
+The engine had no active context in which to complete the test.
+With the private plugin, all 52 enables had a commit within 1 ms.
+All 28 ordinary and eight protected checks passed. The 15 skipped
+committed-word checks were outside the scope of preedit.
+
+The stock immediate suite also completed both ordinary fields, but
+its protected controls failed. Neither setting establishes reliable
+widget switching on this stock path. The private plugin changes Qt
+only and is never installed by the addon.

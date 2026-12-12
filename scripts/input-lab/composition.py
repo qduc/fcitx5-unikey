@@ -189,6 +189,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         for key in keys:
             if key == "SelectAll":
                 kb.press(KEYS["a"], ctrl=True)
+            elif key == "SwitchIM":
+                kb.press(KEYS[" "], ctrl=True)
             elif key == "SelectLeft":
                 kb.press(CODES["Left"], shift=True)
             elif key in SHIFTED:
@@ -423,7 +425,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                 # The old field is gone when checking the second Shift gesture.
                 preedit = not immediate and operation != "restore-after-field-replacement"
                 ok = (composing and committed if preedit else not composing) and ok
-            ok = ok and state["active_im"] == (NATIVE or "unikey")
+            expected_im = "keyboard-us" if "SwitchIM" in keys else (NATIVE or "unikey")
+            ok = ok and state["active_im"] == expected_im
             state.update(status="pass" if ok else "mismatch")
         except (RuntimeError, OSError, ValueError, sp.SubprocessError, GLib.Error) as error:
             state.update(status="error", reason=str(error))
@@ -462,6 +465,13 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     trial("shape-and-tone", "tiếng ", language + " ")
     trial("grave-tone", "chào ", hello + " ")
     trial("backspace-in-word", "cá ", [*closed, "BackSpace", " "])
+    if "backspace-retone" in requested:
+        trial("backspace-retone", "xin cà", [*"xin ", *closed, "BackSpace", second], navigation=True)
+    if not NATIVE:
+        if "switch-after-backspace" in requested:
+            trial("switch-after-backspace", "xin cáb", ["BackSpace", "b", "SwitchIM"], initial="xin cá!")
+        if "switch-after-tone" in requested:
+            trial("switch-after-tone", "cán", [*acute, "n", "SwitchIM"])
     # A seed ending in a normal space can be visually collapsed in
     # contenteditable. Use visible punctuation for the native deletion.
     for name, seed, keys, text in (
