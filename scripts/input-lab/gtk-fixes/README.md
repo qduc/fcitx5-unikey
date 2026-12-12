@@ -149,3 +149,17 @@ module in `runtime.plugin`. The lab rejects a private GTK3 cache with
 multiple modules or an unexpected library. The patch does not guarantee
 a fresh report after navigation when GTK sends no Reset. Use preedit for
 new words if this path is unavailable and retype the word when needed.
+
+A second GTK 4 Entry check used the VNI seed `giữ 🙂 má`, with the cursor
+after the last word. Left and Right moved the caret away and back before
+the digit `2`. The stock module passed 117/120 trials. The three misses
+left `giữ 🙂 má2` at position 9. The trace again showed a Reset without
+a fresh report before the digit. The private module with both fixes
+passed 120/120, producing `giữ 🙂 mà` at position 8. This measures one
+timing and module version. Repeat the following command with
+`LAB_GTK4_MODULE_PATH="$gtk_module_path"` to test the private build.
+
+```sh
+scripts/test-input-lab.sh --vni --gtk 4.0 --module fcitx --display wayland \
+  --field input --key-delay-ms 12 --operation retone-unicode-prefix --repeat 120
+```
