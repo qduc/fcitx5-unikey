@@ -83,7 +83,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st, auto dec
 
 void UnikeyState::rebuildFromSurroundingText() {
     // Priming the invisible UniKey buffer is specific to UniKey.
-    if (standalone_ || clientPolicy().preeditOnly) {
+    if (standalone_ || selectionPending_ || clientPolicy().preeditOnly) {
         return;
     }
     if (mayRebuildStateFromSurroundingText_) {

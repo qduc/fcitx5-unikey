@@ -40,7 +40,7 @@ public:
 
     bool immediateCommitMode() const;
     viet::ClientPolicy clientPolicy() const;
-    void reset();
+    void reset(bool preserveSelection = false);
 
     void rebuildFromSurroundingText();
     size_t rebuildStateFromSurrounding(bool deleteSurrounding);
@@ -87,6 +87,8 @@ private:
     viet::Editor editor_;
     InputContext *ic_;
     KeySym lastShiftPressed_ = FcitxKey_None;
+    // GTK can report cursor == anchor after a keyboard selection.
+    bool selectionPending_ = false;
 
     // --- Experimental: mouse-driven cursor-move detection ---
     // Our running belief of where the document caret is. It is anchored from the

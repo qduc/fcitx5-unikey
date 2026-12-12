@@ -101,6 +101,7 @@ void printCases() {
     std::cout << " 43: Late cursor reports preserve ordinary preedit\n";
     std::cout << " 44: Ignored deletion disables rewriting until reset\n";
     std::cout << " 45: Sensitive fields use preedit despite surrounding capability\n";
+    std::cout << " 46: Keyboard selection survives a collapsed surrounding snapshot\n";
 }
 
 void announceCase(int id) {
@@ -1462,6 +1463,29 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             env.expect("cá ");
             env.type("space");
             ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
+        }
+
+        if (shouldRunCase(selCopy, 46)) {
+            announceCase(46);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+            for (const auto *selection : {"Control+a", "Shift+End"}) {
+                env.resetIC();
+                env.setSurrounding("má", 2);
+                env.type(selection);
+                ic->reset();
+                env.setSurrounding("má", 2);
+                env.expectThenType("2", "2");
+
+                env.resetIC();
+                env.setSurrounding("má", 2);
+                env.type(selection);
+                env.type("Right");
+                env.setSurrounding("má", 2);
+                env.expectThenType("mà", "2");
+            }
         }
 
         instance->deactivate();

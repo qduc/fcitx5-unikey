@@ -221,7 +221,9 @@ void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
 void UnikeyEngine::reset(const InputMethodEntry & /*entry*/,
                          InputContextEvent &event) {
     auto *state = event.inputContext()->propertyFor(&factory_);
-    state->reset();
+    // GTK resets the IM as part of selecting text. Preserve only the hint
+    // to avoid re-editing, never the contents or the old composition.
+    state->reset(event.type() == EventType::InputContextReset);
     if (event.type() == EventType::InputContextReset ||
         event.type() == EventType::InputContextFocusOut ||
         event.type() == EventType::InputContextSwitchInputMethod) {

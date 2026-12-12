@@ -92,7 +92,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // composition and insert a blank, never pull the previous word back from
     // surrounding text to re-run Vietnamese conversion. Skip the rebuild for
     // space so it never re-feeds the prior word into the Unikey engine.
-    if (!immediate && keyEvent.key().isSimple() &&
+    if (!selectionPending_ && !immediate && keyEvent.key().isSimple() &&
         keyEvent.rawKey().sym() != FcitxKey_space) {
         rebuildPreedit(keyEvent.rawKey().sym());
     }
@@ -122,7 +122,10 @@ bool UnikeyState::immediateCommitMode() const {
                          *engine_->config().oc == UkConv::XUTF8}.immediate();
 }
 
-void UnikeyState::reset() {
+void UnikeyState::reset(bool preserveSelection) {
+    if (!preserveSelection) {
+        selectionPending_ = false;
+    }
     previousSource_.clear();
     pending_.reset();
     FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << editor_.preedit() << "\"";
@@ -502,6 +505,18 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         lastShiftPressed_ = FcitxKey_None;
     }
 
+    const bool navigation = (sym >= FcitxKey_Home && sym <= FcitxKey_Begin) ||
+                            (sym >= FcitxKey_KP_Home && sym <= FcitxKey_KP_Begin);
+    if (state.test(KeyState::Ctrl) && !state.test(KeyState::Alt) && !state.test(KeyState::Super) &&
+        (sym == FcitxKey_a || sym == FcitxKey_A)) {
+        selectionPending_ = true;
+    } else if (navigation) {
+        selectionPending_ = state.test(KeyState::Shift);
+    } else if (sym == FcitxKey_BackSpace || sym == FcitxKey_Delete ||
+               sym == FcitxKey_KP_Delete || sym == FcitxKey_Return ||
+               sym == FcitxKey_KP_Enter || sym == FcitxKey_Tab) {
+        selectionPending_ = false;
+    }
     if (state.testAny(KeyState::Ctrl_Alt) || sym == FcitxKey_Control_L ||
         sym == FcitxKey_Control_R || sym == FcitxKey_Tab ||
         sym == FcitxKey_Return || sym == FcitxKey_Delete ||
@@ -536,7 +551,13 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         if (!standalone_) {
             unikey_.setCapsState(state.test(KeyState::Shift), state.test(KeyState::CapsLock));
         }
-        tryReeditImmediateFromSurrounding(sym);
+        // A collapsed snapshot after Select All can be indistinguishable
+        // from a caret at the end of the word. Let the client replace its
+        // selection with this first key, without deleting the preceding word.
+        if (!selectionPending_) {
+            tryReeditImmediateFromSurrounding(sym);
+        }
+        selectionPending_ = false;
         const bool rawSpace = state.test(KeyState::Shift) || rawAsciiRebuiltFromSurrounding_;
         rawAsciiRebuiltFromSurrounding_ = false;
         if (dispatch({viet::EventType::Text, static_cast<viet::Key>(sym), rawSpace},
