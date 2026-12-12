@@ -1,4 +1,6 @@
-# GTK 4 private fields on Wayland
+# GTK input module and private field experiments
+
+## GTK 4 private fields on Wayland
 
 GTK 4.24.2 defines `GTK_INPUT_HINT_PRIVATE` to request that an input method
 avoid updating personalized data. The Wayland input context drops that hint
@@ -99,3 +101,51 @@ the private entry received keys. The report records the loaded GTK input
 module under `runtime.plugin`. The Fcitx controller did not consistently
 identify a unique focused context for the protected fields with this
 module, so those reports may show a null context.
+
+## Re-editing an unchanged word after a GTK reset
+
+On Fedora 45 with Fcitx 5.1.25 and fcitx5-gtk 5.1.8, both GTK 3.24.52 and
+4.24.2 can leave a literal `má2` instead of changing `má` to `mà` in VNI.
+The input module reports `má` at offset 2. A Right key and a GTK Reset
+invalidate the engine's copy. The module still has the same cached text,
+cursor and anchor, so it suppresses the next identical report. In the
+session bus trace, the digit press follows Reset without a new report.
+The next text update already contains `má2`.
+
+The [module patch](fcitx5-gtk-5.1.8-reset-surrounding.patch) clears the
+deduplication cache on Reset for ordinary contexts. The next GTK retrieval
+then reports the text before the digit press. It requests no text on Reset.
+The engine must still invalidate its own copy because navigation or Reset
+can move the caret or replace the document.
+
+To reproduce, use the 5.1.8 sources from the preceding section, with the
+private-field patch applied. Install the GTK3 development files as well.
+Use the local `gtk-query-immodules-3.0` executable if its name has no
+`-64` suffix. Keep the generated cache private to this experiment.
+
+```sh
+patch -d "$gtk_work/fcitx5-gtk-5.1.8" -p1 --fuzz=0 \
+  < "$gtk_fix/fcitx5-gtk-5.1.8-reset-surrounding.patch"
+cmake -S "$gtk_work/fcitx5-gtk-5.1.8" -B "$gtk_work/fcitx-gtk-build" -G Ninja \
+  -DENABLE_GIR=OFF -DENABLE_GTK2_IM_MODULE=OFF -DENABLE_GTK3_IM_MODULE=ON \
+  -DENABLE_GTK4_IM_MODULE=ON -DBUILD_ONLY_PLUGIN=ON
+cmake --build "$gtk_work/fcitx-gtk-build" --target im-fcitx5-gtk3 im-fcitx5-gtk4
+gtk-query-immodules-3.0-64 "$gtk_work/fcitx-gtk-build/gtk3/im-fcitx5.so" \
+  > "$gtk_work/gtk3-immodules.cache"
+
+LAB_GTK3_MODULE_CACHE="$gtk_work/gtk3-immodules.cache" \
+LAB_GTK4_MODULE_PATH="$gtk_module_path" \
+  scripts/test-input-lab.sh --vni --gtk 3.0 --gtk 4.0 --module fcitx \
+    --display wayland --field input --field textarea --key-delay-ms 1 \
+    --operation retone-existing-word --operation retone-existing-after-navigation \
+    --repeat 15
+```
+
+For stock, omit both module overrides. A matched VNI run passed 119 of
+120 cases on stock and 120 of 120 with just the Reset patch. The miss is
+timing dependent. With the patch the trace showed the full unchanged
+`má` after Reset and before the tone key. Both clients record the loaded
+module in `runtime.plugin`. The lab rejects a private GTK3 cache with
+multiple modules or an unexpected library. The patch does not guarantee
+a fresh report after navigation when GTK sends no Reset. Use preedit for
+new words if this path is unavailable and retype the word when needed.

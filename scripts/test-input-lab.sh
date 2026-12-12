@@ -36,6 +36,7 @@ fi
 client_env=(LAB_WEBKIT_ADAPTER="${LAB_WEBKIT_ADAPTER:-0}"
             LAB_PREEDIT_APPLICATION="$preedit_app"
             LAB_WEBKIT_LIBRARY_DIR="${LAB_WEBKIT_LIBRARY_DIR:-}"
+            LAB_GTK3_MODULE_CACHE="${LAB_GTK3_MODULE_CACHE:-}"
             LAB_GTK4_MODULE_PATH="${LAB_GTK4_MODULE_PATH:-}"
             LAB_GTK4_LIBRARY_DIR="${LAB_GTK4_LIBRARY_DIR:-}"
             LAB_QT_IBUS_PORTAL="${LAB_QT_IBUS_PORTAL:-0}"
@@ -54,6 +55,7 @@ record_build() {
         fi
         sha256sum "$artifact"
         printf 'LAB_PREEDIT_APPLICATION=%q\n' "$preedit_app"
+        printf 'LAB_GTK3_MODULE_CACHE=%s\n' "${LAB_GTK3_MODULE_CACHE:-}"
         printf 'LAB_GTK4_MODULE_PATH=%s\n' "${LAB_GTK4_MODULE_PATH:-}"
         printf 'LAB_GTK4_LIBRARY_DIR=%s\n' "${LAB_GTK4_LIBRARY_DIR:-}"
         printf 'LAB_WEBKIT_LIBRARY_DIR=%s\n' "${LAB_WEBKIT_LIBRARY_DIR:-}"

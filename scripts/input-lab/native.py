@@ -2,6 +2,7 @@
 import json
 import os
 import select
+import shlex
 import subprocess as sp
 import sys
 import threading
@@ -56,6 +57,8 @@ def editor(logs, app, module):
                 env["IBUS_USE_PORTAL"] = "1"
     else:
         env.setdefault("GDK_BACKEND", "wayland")
+        if app == "gtk3" and module == "fcitx" and env.get("LAB_GTK3_MODULE_CACHE"):
+            env["GTK_IM_MODULE_FILE"] = env["LAB_GTK3_MODULE_CACHE"]
         if app == "gtk4" and module == "fcitx" and env.get("LAB_GTK4_MODULE_PATH"):
             env["GTK_PATH"] = env["LAB_GTK4_MODULE_PATH"]
         if app == "gtk4" and env.get("LAB_GTK4_LIBRARY_DIR"):
@@ -119,6 +122,15 @@ def check_runtime(app, module, runtime):
     else:
         # PyGObject may omit the Gdk prefix after loading the backend GIR.
         platform = "X11Display" if x11 else "WaylandDisplay"
+        cache = os.environ.get("LAB_GTK3_MODULE_CACHE")
+        if app == "gtk3" and module == "fcitx" and cache:
+            # A private cache must name exactly one module. GTK can silently
+            # fall back to the system module if the cache cannot be used.
+            modules = [entry[0] for line in Path(cache).read_text().splitlines()
+                       if len(entry := shlex.split(line, comments=True)) == 1]
+            plugin = runtime.get("plugin")
+            if len(modules) != 1 or not plugin or not Path(plugin).samefile(modules[0]):
+                raise RuntimeError(f"Expected a single GTK3 module from {cache}, got {plugin}")
         if app == "gtk4":
             lib = os.environ.get("LAB_GTK4_LIBRARY_DIR")
             if lib and not Path(runtime["library"]).samefile(Path(lib) / "libgtk-4.so.1"):
@@ -227,7 +239,7 @@ def gtk(version):
                 widget.grab_focus()
             self.runtime = dict(widget=type(widget).__name__,
                                 library=loaded_library("libgtk-" + version[0] + ".so"),
-                                plugin=loaded_library("libim-fcitx5.so"),
+                                plugin=loaded_library("libim-fcitx5.so") or loaded_library("im-fcitx5.so"),
                                 version=f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}",
                                 platform=type(widget.get_display()).__name__)
 

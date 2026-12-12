@@ -1,0 +1,32 @@
+--- a/gtk3/fcitximcontext.cpp
++++ b/gtk3/fcitximcontext.cpp
+@@ -1191,6 +1191,13 @@
+
+     if (fcitx_g_client_is_valid(fcitxcontext->client)) {
+         fcitx_g_client_reset(fcitxcontext->client);
++        // The input method can invalidate its snapshot on Reset. Publish
++        // the next retrieval even if GTK still reports the same value.
++        if (!(fcitxcontext->last_updated_capability &
++              (fcitx::FcitxCapabilityFlag_Password |
++               fcitx::FcitxCapabilityFlag_Sensitive))) {
++            g_clear_pointer(&fcitxcontext->surrounding_text, g_free);
++        }
+     }
+
+     if (fcitxcontext->xkbComposeState) {
+--- a/gtk4/fcitximcontext.cpp
++++ b/gtk4/fcitximcontext.cpp
+@@ -1120,6 +1120,13 @@
+
+     if (fcitx_g_client_is_valid(fcitxcontext->client)) {
+         fcitx_g_client_reset(fcitxcontext->client);
++        // The input method can invalidate its snapshot on Reset. Publish
++        // the next retrieval even if GTK still reports the same value.
++        if (!(fcitxcontext->last_updated_capability &
++              (fcitx::FcitxCapabilityFlag_Password |
++               fcitx::FcitxCapabilityFlag_Sensitive))) {
++            g_clear_pointer(&fcitxcontext->surrounding_text, g_free);
++        }
+     }
+
+     if (fcitxcontext->xkbComposeState) {
