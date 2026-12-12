@@ -65,6 +65,11 @@ void testUtf8() {
           "translate character indices into byte offsets");
     check(utf8::lengthValidated("\xf4\x8f\xbf\xbf") == 1,
           "accept the highest Unicode scalar value");
+    check(utf8::sameTextWithNormalizedSpaces("🙂 cách\u00a0", "🙂\u00a0cách ") &&
+              !utf8::sameTextWithNormalizedSpaces("má ", "mà ") &&
+              !utf8::sameTextWithNormalizedSpaces("a b", "a\tb") &&
+              !utf8::sameTextWithNormalizedSpaces("a", "a\u00a0"),
+          "only equivalent browser spaces match");
 
     const Snapshot field{"má", 2, 2, 2, true, false, true, false};
     for (const std::string invalid : {"\x80", "\xc0\xaf", "\xe0\x9f\x80",

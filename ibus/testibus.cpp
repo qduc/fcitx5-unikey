@@ -508,6 +508,24 @@ void testPassthroughBackspace(IBusBus *bus) {
     client.focusOut();
 }
 
+void testSpaceAfterNativeBackspace(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("xin cá ", 7, 7);
+    // The toolkit may still have both Backspaces queued when the next
+    // press reaches the engine. A commit here would overtake them.
+    client.key(IBUS_KEY_BackSpace, 0, false);
+    client.key(IBUS_KEY_BackSpace, 0, false);
+    client.key(IBUS_KEY_BackSpace, IBUS_RELEASE_MASK, false);
+    client.key(IBUS_KEY_space, 0, false);
+    client.expectField("xin cá ", 7);
+    client.field("xin c ", 6, 6);
+    client.type("ca1 ");
+    client.expectField("xin c cá ", 9);
+    client.focusOut();
+}
+
 void testRetoneAfterResetAndNavigation(IBusBus *bus) {
     for (const bool confirmedReturn : {true, false}) {
         Client client(bus, true);
@@ -540,6 +558,30 @@ void testRetoneAfterResetAndNavigation(IBusBus *bus) {
 }
 
 #if IBUS_CHECK_VERSION(1, 5, 27)
+void testFirefoxDelayedPreedit(IBusBus *bus) {
+    for (const auto *engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate",
+                               "fcitx5-unikey-telex-immediate"}) {
+        const bool telex = std::string_view(engine) == "fcitx5-unikey-telex-immediate";
+        Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("đ ", 2, 2);
+        client.feedback(false);
+        client.type("xin ");
+        client.expectField("đ xin ", 6);
+        // Firefox can report an earlier fragment of its visible preedit
+        // after several more letters have arrived for the following word.
+        client.type(telex ? "cas" : "ca1");
+        client.report("đ xi", 4, 4);
+        client.expectField("đ xin ", 6, "cá");
+        client.report("đ xin ", 6, 6);
+        client.key(' ');
+        client.expectField("đ xin cá ", 9);
+        check(client.deletions() == 0, "Preedit feedback cannot authorize a committed edit");
+        client.focusOut();
+    }
+}
+
 void testFirefoxPreeditAndRetone(IBusBus *bus) {
     for (const auto *engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate",
                                "fcitx5-unikey-telex-immediate"}) {
@@ -870,8 +912,10 @@ int main() {
     testTelexImmediate(bus);
     testCoordinateOffsets(bus);
     testPassthroughBackspace(bus);
+    testSpaceAfterNativeBackspace(bus);
     testRetoneAfterResetAndNavigation(bus);
 #if IBUS_CHECK_VERSION(1, 5, 27)
+    testFirefoxDelayedPreedit(bus);
     testFirefoxPreeditAndRetone(bus);
     testFirefoxPreeditSpaceFeedback(bus);
 #endif

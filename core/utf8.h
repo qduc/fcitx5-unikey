@@ -12,6 +12,27 @@ constexpr bool isContinuation(unsigned char byte) {
     return (byte & 0xc0) == 0x80;
 }
 
+// A browser may change an ordinary space to NBSP at the end of an
+// editable line and change it back on the next insertion. Compare only
+// surrounding context this way. A rewrite still needs an exact source.
+constexpr bool sameTextWithNormalizedSpaces(std::string_view left, std::string_view right) {
+    const auto next = [](std::string_view &text) {
+        if (text.starts_with("\u00a0")) {
+            text.remove_prefix(2);
+            return ' ';
+        }
+        const char byte = text.front();
+        text.remove_prefix(1);
+        return byte;
+    };
+    while (!left.empty() && !right.empty()) {
+        if (next(left) != next(right)) {
+            return false;
+        }
+    }
+    return left.empty() && right.empty();
+}
+
 constexpr std::size_t lengthValidated(std::string_view text) {
     std::size_t length = 0;
     while (!text.empty()) {

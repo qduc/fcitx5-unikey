@@ -77,31 +77,18 @@ struct SurroundingText {
     }
 };
 
-bool sameTextWithNormalizedSpaces(const std::string &left, const std::string &right) {
-    const auto normalized = [](const char *position) {
-        const auto ch = g_utf8_get_char(position);
-        return ch == 0x00a0 ? gunichar{' '} : ch;
-    };
-    const char *a = left.c_str();
-    const char *b = right.c_str();
-    while (*a && *b && normalized(a) == normalized(b)) {
-        a = g_utf8_next_char(a);
-        b = g_utf8_next_char(b);
-    }
-    return !*a && !*b;
-}
-
 struct ExpectedChange {
     SurroundingText applied;
     std::optional<SurroundingText> ignoredDeletion;
     std::optional<SurroundingText> intermediate;
     bool preeditCommit;
+    bool endsWithSpace;
 
     bool matchesAppliedText(const SurroundingText &report) const {
         // Firefox contenteditable can substitute nonbreaking spaces in a
         // preedit commit. Surrounding edits still use the reported bytes.
         return applied.text == report.text ||
-               (preeditCommit && sameTextWithNormalizedSpaces(applied.text, report.text));
+               (preeditCommit && viet::utf8::sameTextWithNormalizedSpaces(applied.text, report.text));
     }
 
     bool matches(const SurroundingText &report) const {
@@ -149,6 +136,15 @@ public:
                               (event.type == viet::EventType::Backspace && queuedWord);
         if (!canDefer) {
             horizontalMove_ = HorizontalMove::None;
+        }
+        if (pending_ && pending_->preeditCommit && deferred_.empty() &&
+            event.type == viet::EventType::Text && !composer_->boundary(event.key) &&
+            (pending_->endsWithSpace || !reeditKey(event.key))) {
+            // A new preedit needs no surrounding text. Firefox can still
+            // report fragments of the previous preedit after committing it.
+            // Never queue independent letters behind that acknowledgment.
+            clearSurrounding(true);
+            return apply(engine, event, state);
         }
         if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
             !editor_.composing() && canObserve(engine) &&
@@ -286,6 +282,7 @@ public:
     void reset(IBusEngine *engine, bool rejectLateFeedback = false) {
         trace("lifecycle=reset");
         lastShift_ = 0;
+        nativeBackspace_ = false;
         discardDeferred();
         clearSurrounding(rejectLateFeedback && canObserve(engine));
         dispatch(engine, {viet::EventType::Reset});
@@ -383,6 +380,11 @@ public:
             return false;
         }
         SurroundingText incoming{bytes, cursor, anchor};
+        if (preeditWordStarts_ && editor_.composing()) {
+            // This may include only part of the visible preedit. It is
+            // not a source for committed-word editing.
+            return false;
+        }
         const bool repeatsPrevious = previous_ == incoming && observed_ != incoming &&
                                      !confirmsHorizontalMove(incoming);
         if (pending_) {
@@ -447,6 +449,7 @@ public:
         if (privateInput_ || (state & (IBUS_RELEASE_MASK | IBUS_FORWARD_MASK))) {
             return false;
         }
+        const bool afterNativeBackspace = std::exchange(nativeBackspace_, false);
         constexpr guint shortcutMask = IBUS_CONTROL_MASK | IBUS_MOD1_MASK |
                                        IBUS_MOD4_MASK | IBUS_SUPER_MASK |
                                        IBUS_HYPER_MASK | IBUS_META_MASK;
@@ -477,7 +480,9 @@ public:
         }
         if (keyval == IBUS_KEY_BackSpace) {
             selectionGesture_ = false;
-            return dispatch(engine, {viet::EventType::Backspace});
+            const bool handled = dispatch(engine, {viet::EventType::Backspace});
+            nativeBackspace_ = !handled;
+            return handled;
         }
         if (keyval >= IBUS_KEY_KP_0 && keyval <= IBUS_KEY_KP_9) {
             keyval = IBUS_KEY_0 + keyval - IBUS_KEY_KP_0;
@@ -488,6 +493,13 @@ public:
             if (std::exchange(selectionGesture_, false)) {
                 // A client may report an empty selection even after Select
                 // All. Let the widget perform the first literal replacement.
+                return dispatch(engine, {viet::EventType::Flush});
+            }
+            // Asynchronous GTK clients can requeue unhandled keys after
+            // processing a later commit. Keep a plain space in the same
+            // native event stream as the preceding Backspace.
+            if (afterNativeBackspace && keyval == IBUS_KEY_space && !(state & IBUS_SHIFT_MASK) &&
+                !editor_.composing() && !editor_.history().active() && deferred_.empty()) {
                 return dispatch(engine, {viet::EventType::Flush});
             }
             return dispatch(engine, {viet::EventType::Text,
@@ -709,7 +721,8 @@ private:
         if (length > G_MAXINT) {
             return false;
         }
-        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {}, preeditCommit};
+        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {},
+                                  preeditCommit, insert.ends_with(' ')};
         if (remove) {
             if (length) {
                 pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);
@@ -760,6 +773,7 @@ private:
     bool preeditForFocus_ = false;
     bool waitingForInitial_ = false;
     bool selectionGesture_ = false;
+    bool nativeBackspace_ = false;
     bool preeditWordStarts_ = false;
     bool privateInput_ = false;
     bool surroundingBlocked_ = false;
