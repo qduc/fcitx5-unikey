@@ -72,6 +72,23 @@ struct SurroundingText {
     bool samePositions(const SurroundingText &other) const {
         return cursor == other.cursor && anchor == other.anchor;
     }
+    // A GTK preedit may contain an earlier spelling or just part of a
+    // word. Its start and the text on both sides of the edit stay fixed.
+    bool couldBePreedit(const SurroundingText &report) const {
+        const auto start = std::min(cursor, anchor);
+        if (report.selected() || report.cursor < start) {
+            return false;
+        }
+        const auto prefix = [start](std::string_view value) {
+            return value.substr(0, viet::utf8::byteOffset(value, start));
+        };
+        const auto suffix = [](const SurroundingText &value) {
+            const auto end = std::max(value.cursor, value.anchor);
+            return std::string_view(value.text).substr(viet::utf8::byteOffset(value.text, end));
+        };
+        return viet::utf8::sameTextWithNormalizedSpaces(prefix(text), prefix(report.text)) &&
+               viet::utf8::sameTextWithNormalizedSpaces(suffix(*this), suffix(report));
+    }
     viet::Snapshot snapshot() const {
         return {text, cursor, anchor, static_cast<int>(cursor), true, selected(), true, false};
     }
@@ -269,6 +286,14 @@ public:
                 }
                 for (const auto &edit : result.edits) {
                     if (edit.action == viet::Action::Commit && !edit.remove) {
+                        if (preeditWordStarts_ && observed_ && !result.consumed) {
+                            // A native arrow follows this commit. A report of
+                            // either the original document or the just-flushed
+                            // preedit still describes the pre-arrow caret.
+                            previous_ = std::move(observed_);
+                            observed_ = afterEdit(*previous_, 0, edit.insert,
+                                                  viet::utf8::lengthValidated(edit.insert));
+                        }
                         trace("delivery=preedit-commit");
                         ibus_engine_commit_text(engine, ibus_text_new_from_string(edit.insert.c_str()));
                     }
@@ -424,8 +449,6 @@ public:
                 editor_.clearHistory();
                 lastShift_ = 0;
                 trace("delivery=cancelled-on-caret-change");
-            } else {
-                afterPreeditBoundary_ = false;
             }
             previous_ = std::move(observed_);
             pending_.reset();
@@ -451,6 +474,16 @@ public:
             usePreedit("fallback=reordered-or-unexpected-feedback");
             return false;
         } else if (observed_ != incoming) {
+            // Firefox can send earlier fragments even after acknowledging
+            // the committed word. A move within the committed document or
+            // a different field can still supply a fresh caret.
+            if (afterPreeditBoundary_ && observed_) {
+                if (observed_->text != incoming.text && previous_ &&
+                    previous_->couldBePreedit(incoming)) {
+                    return false;
+                }
+                afterPreeditBoundary_ = false;
+            }
             editor_.clearHistory();
             lastShift_ = 0;
         }

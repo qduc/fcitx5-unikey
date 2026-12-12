@@ -633,6 +633,79 @@ void testFirefoxStaleWordAfterBoundary(IBusBus *bus) {
     }
 }
 
+void testFirefoxStalePreeditAfterAck(IBusBus *bus) {
+    struct Case {
+        const char *keys;
+        const char *text;
+        guint caret;
+    };
+    for (const auto &[keys, text, caret] : {Case{"ca ", "x ca !", 5},
+                                            Case{"can ", "x can !", 6},
+                                            Case{"ca1 ", "x cá !", 5}}) {
+        Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+        client.focusIn();
+        client.select(bus, "fcitx5-unikey-vni-immediate");
+        client.field("x !", 2, 2);
+        client.feedback(false);
+        client.type(keys);
+        client.expectField(text, caret);
+        client.report(text, caret, caret);
+        // This may be an earlier fragment or the spelling before conversion.
+        client.report("x ca!", 4, 4);
+        client.key('2');
+        client.expectField(text, caret, "2");
+        check(client.deletions() == 0, "A delayed preedit after the final commit is not a new caret");
+        client.focusOut();
+    }
+}
+
+void testFirefoxNewDocumentAfterAck(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("đ ", 2, 2);
+    client.type("can ");
+    client.expectField("đ can ", 6);
+    client.field("má", 2, 2);
+    client.key('2');
+    client.expectField("mà", 2);
+    client.focusOut();
+}
+
+void testFirefoxPreeditBeforeArrow(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("x !", 2, 2);
+    client.feedback(false);
+    client.type("ca");
+    client.key(IBUS_KEY_Left, 0, false);
+    client.expectField("x ca!", 4);
+    client.field("x ca!", 3, 3, false);
+    client.report("x ca!", 4, 4);
+    client.key('2');
+    client.expectField("x ca!", 3, "2");
+    check(client.deletions() == 0, "The pre-arrow commit cannot authorize a post-arrow deletion");
+    client.focusOut();
+}
+
+void testFirefoxConfirmedArrowAfterPreedit(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("x !", 2, 2);
+    client.feedback(false);
+    client.type("can");
+    client.key(IBUS_KEY_Left, 0, false);
+    client.expectField("x can!", 5);
+    client.report("x can!", 5, 5);
+    client.move(4, 4);
+    client.key('2');
+    client.expectField("x càn!", 4);
+    check(client.deletions() == 1, "An acknowledged move allows retone before a suffix");
+    client.focusOut();
+}
+
 void testFirefoxPreeditBoundaries(IBusBus *bus) {
     Client client(bus, false, false, "gtk3-im:firefox");
     client.focusIn();
@@ -979,6 +1052,10 @@ int main() {
     testFirefoxDelayedPreedit(bus);
     testFirefoxQueuedWords(bus);
     testFirefoxStaleWordAfterBoundary(bus);
+    testFirefoxStalePreeditAfterAck(bus);
+    testFirefoxPreeditBeforeArrow(bus);
+    testFirefoxConfirmedArrowAfterPreedit(bus);
+    testFirefoxNewDocumentAfterAck(bus);
     testFirefoxPreeditBoundaries(bus);
     testFirefoxPreeditAndRetone(bus);
     testFirefoxPreeditSpaceFeedback(bus);
