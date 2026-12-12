@@ -1,9 +1,12 @@
-# Qt 6 input-context patches for the input lab
+# Qt input-context patches for the input lab
 
 These patches target Fcitx5 Qt 5.1.17 and Qt Base 6.12.1. The patched Qt 6
 plugins were tested with the input lab's QLineEdit and QPlainTextEdit under
 private Xvfb on Fedora 45. Both builds use the Qt 6.12.1 runtime and matching
 private development headers.
+
+For the Qt 5 builds, see [direct Fcitx D-Bus](Qt5-Fcitx.md) and
+[IBus and the Fcitx IBus portal](Qt5-IBus.md).
 
 - Fcitx's Qt plugin refreshes surrounding text and caret positions on a
   deferred focus update. This sends the new widget's text to the engine even

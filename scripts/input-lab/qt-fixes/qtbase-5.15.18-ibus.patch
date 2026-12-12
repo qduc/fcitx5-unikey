@@ -1,0 +1,218 @@
+--- a/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.h
++++ b/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.h
+@@ -124,6 +124,7 @@
+     QTimer m_timer;
+ 
+     void connectToContextSignals();
++    void updateContentType(QObject *input);
+ };
+ 
+ QT_END_NAMESPACE
+--- a/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.cpp
++++ b/src/plugins/platforminputcontexts/ibus/qibusplatforminputcontext.cpp
+@@ -105,6 +105,7 @@
+     QString predit;
+     QList<QInputMethodEvent::Attribute> attributes;
+     bool needsSurroundingText;
++    uint contentHints = 0;
+     QLocale locale;
+ };
+ 
+@@ -195,7 +196,7 @@
+         return;
+ 
+     QObject *input = qApp->focusObject();
+-    if (!input) {
++    if (!input || d->contentHints) {
+         d->predit = QString();
+         d->attributes.clear();
+         return;
+@@ -213,9 +214,54 @@
+ }
+ 
+ 
++void QIBusPlatformInputContext::updateContentType(QObject *input)
++{
++    if (!d->busConnected || !input)
++        return;
++
++    constexpr uint ibusPasswordPurpose = 8;
++    constexpr uint ibusPrivateHint = 1 << 11;
++    constexpr uint ibusHiddenHint = 1 << 12;
++    QInputMethodQueryEvent query(Qt::ImHints);
++    QCoreApplication::sendEvent(input, &query);
++    const auto hints = Qt::InputMethodHints(query.value(Qt::ImHints).toUInt());
++    const bool hidden = hints.testFlag(Qt::ImhHiddenText);
++    const uint contentHints = hidden ? ibusPrivateHint | ibusHiddenHint
++                                    : hints.testFlag(Qt::ImhSensitiveData) ? ibusPrivateHint : 0;
++    if (contentHints == d->contentHints)
++        return;
++
++    d->contentHints = contentHints;
++    const bool hadPreedit = !d->predit.isEmpty();
++    d->predit.clear();
++    d->attributes.clear();
++
++    QDBusArgument value;
++    value.beginStructure();
++    value << (hidden ? ibusPasswordPurpose : 0u) << contentHints;
++    value.endStructure();
++    auto message = QDBusMessage::createMethodCall(d->context->service(), d->context->path(),
++                                                  QStringLiteral("org.freedesktop.DBus.Properties"),
++                                                  QStringLiteral("Set"));
++    message << d->context->interface() << QStringLiteral("ContentType")
++            << QVariant::fromValue(QDBusVariant(QVariant::fromValue(value)));
++    d->context->connection().asyncCall(message);
++    d->context->Reset();
++    if (hadPreedit) {
++        QInputMethodEvent event;
++        QCoreApplication::sendEvent(input, &event);
++    }
++}
++
+ void QIBusPlatformInputContext::update(Qt::InputMethodQueries q)
+ {
++    if (!d->busConnected)
++        return;
++
+     QObject *input = qApp->focusObject();
++    updateContentType(input);
++    if (d->contentHints || !inputMethodAccepted())
++        return;
+ 
+     if (d->needsSurroundingText && input
+             && (q.testFlag(Qt::ImSurroundingText)
+@@ -289,21 +335,24 @@
+     // It would seem natural here to call FocusOut() on the input method if we
+     // transition from an IME accepted focus object to one that does not accept it.
+     // Mysteriously however that is not sufficient to fix bug QTBUG-63066.
++    updateContentType(object);
+     if (object && !inputMethodAccepted())
+         return;
+ 
+     if (debug)
+         qDebug() << "setFocusObject" << object;
+-    if (object)
++    if (object) {
+         d->context->FocusIn();
+-    else
++        update(Qt::ImSurroundingText);
++    } else {
+         d->context->FocusOut();
++    }
+ }
+ 
+ void QIBusPlatformInputContext::commitText(const QDBusVariant &text)
+ {
+     QObject *input = qApp->focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     const QDBusArgument arg = qvariant_cast<QDBusArgument>(text.variant());
+@@ -329,7 +378,7 @@
+         return;
+ 
+     QObject *input = qApp->focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     const QDBusArgument arg = qvariant_cast<QDBusArgument>(text.variant());
+@@ -355,7 +404,7 @@
+         return;
+ 
+     QObject *input = qApp->focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     QEvent::Type type = QEvent::KeyPress;
+@@ -396,7 +445,7 @@
+ void QIBusPlatformInputContext::deleteSurroundingText(int offset, uint n_chars)
+ {
+     QObject *input = qApp->focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     if (debug)
+@@ -410,7 +459,7 @@
+ void QIBusPlatformInputContext::hidePreeditText()
+ {
+     QObject *input = QGuiApplication::focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     QList<QInputMethodEvent::Attribute> attributes;
+@@ -421,7 +470,7 @@
+ void QIBusPlatformInputContext::showPreeditText()
+ {
+     QObject *input = QGuiApplication::focusObject();
+-    if (!input)
++    if (!input || d->contentHints)
+         return;
+ 
+     QInputMethodEvent event(d->predit, d->attributes);
+@@ -433,7 +482,8 @@
+     if (!d->busConnected)
+         return false;
+ 
+-    if (!inputMethodAccepted())
++    updateContentType(qApp->focusObject());
++    if (d->contentHints || !inputMethodAccepted())
+         return false;
+ 
+     const QKeyEvent *keyEvent = static_cast<const QKeyEvent *>(event);
+@@ -494,7 +544,7 @@
+     QIBusFilterEventWatcher *watcher = (QIBusFilterEventWatcher *) call;
+     QDBusPendingReply<bool> reply = *call;
+ 
+-    if (reply.isError()) {
++    if (reply.isError() || d->contentHints) {
+         call->deleteLater();
+         return;
+     }
+@@ -623,6 +673,13 @@
+         connect(d->context, SIGNAL(RequireSurroundingText()), this, SLOT(surroundingTextRequired()));
+         connect(d->context, SIGNAL(HidePreeditText()), this, SLOT(hidePreeditText()));
+         connect(d->context, SIGNAL(ShowPreeditText()), this, SLOT(showPreeditText()));
++
++        constexpr uint preeditCapability = 1 << 0;
++        constexpr uint focusCapability = 1 << 3;
++        constexpr uint surroundingCapability = 1 << 5;
++        d->context->SetCapabilities(preeditCapability | focusCapability | surroundingCapability);
++        d->contentHints = 0;
++        updateContentType(qApp->focusObject());
+     }
+ }
+ 
+@@ -716,16 +773,6 @@
+         return;
+     }
+ 
+-    enum Capabilities {
+-        IBUS_CAP_PREEDIT_TEXT       = 1 << 0,
+-        IBUS_CAP_AUXILIARY_TEXT     = 1 << 1,
+-        IBUS_CAP_LOOKUP_TABLE       = 1 << 2,
+-        IBUS_CAP_FOCUS              = 1 << 3,
+-        IBUS_CAP_PROPERTY           = 1 << 4,
+-        IBUS_CAP_SURROUNDING_TEXT   = 1 << 5
+-    };
+-    context->SetCapabilities(IBUS_CAP_PREEDIT_TEXT|IBUS_CAP_FOCUS|IBUS_CAP_SURROUNDING_TEXT);
+-
+     if (debug)
+         qDebug(">>>> bus connected!");
+     busConnected = true;
+--- a/src/plugins/platforminputcontexts/ibus/qibustypes.cpp
++++ b/src/plugins/platforminputcontexts/ibus/qibustypes.cpp
+@@ -253,7 +253,7 @@
+ 
+     QIBusSerializable::serializeTo(argument);
+ 
+-    argument << text << attributes;
++    argument << text << QDBusVariant(QVariant::fromValue(attributes));
+     argument.endStructure();
+ }
+ 
