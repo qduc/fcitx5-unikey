@@ -313,10 +313,14 @@ Firefox Wayland can deliver a physical Backspace to the DOM after a
 later IM commit. With `xin cá!` at the caret, rapid Backspace and `b`
 should produce `xin cáb`. A failing event log inserted the letter first
 and then erased it. Replaying the unchanged surrounding text on each
-key did not confirm the deletion. The Fcitx addon now keeps a plain
-Space native and holds the next printable burst for up to 45 ms after an
-unhandled Backspace in Firefox's direct Wayland mode. A reset, a change
-to protected input, or a different document cancels the pending input.
+key did not confirm the deletion. Under load Firefox sometimes processed
+both events together after 89 ms, beyond the old 45 ms delay. In direct
+Wayland mode the Fcitx addon now keeps a plain Space native and releases
+the next printable burst as soon as text and caret confirm all pending
+native Backspaces. After 180 ms it discards the stale report and releases
+the keys. The 45 ms delay still applies when there is no initial range
+to track. A reset, a change to protected input, or a different document
+cancels the pending input.
 An actual deletion at the caret may convert a trailing space to NBSP
 in a rich-text editor.
 
@@ -328,8 +332,9 @@ scripts/test-input-lab.sh --vni --app firefox --module wayland \
 ```
 
 Repeat with `--key-delay-ms 12`, `--telex` or `VNI_COMPOSER=standalone`.
-The second operation begins a new word after deleting a seeded letter.
-The third deletes the space following a word composed in the same trial.
+The second operation deletes both exclamation marks in `xin cá!!` before
+typing `b`. The third begins a new word after deleting a seeded letter.
+The fourth deletes the space following a word composed in the same trial.
 Test the same field types with each composer.
 
 To check interruption by navigation or a shortcut after a live preedit

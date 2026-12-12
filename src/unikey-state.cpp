@@ -84,12 +84,30 @@ bool UnikeyState::canDeferInput() const {
     return policy.guardAfterReset || (policy.guardAfterBackspace && immediateCommitMode());
 }
 
+static constexpr uint64_t nativeDeletionTimeout = 180000;
+
+void UnikeyState::beginEarlyInput() {
+    earlyInput_.emplace();
+    earlyInput_->nativeBackspaces = nativeBackspace_ ? 1 : 0;
+    earlyInput_->timer = engine_->instance()->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, commitsAllowedAt_, 1000, [this](EventSourceTime *, uint64_t) {
+            commitsAllowedAt_ = 0;
+            deliverEarlyInput();
+            return true;
+        });
+    earlyInput_->timer->setOneShot();
+}
+
 bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     if (!commitsAllowedAt_ || event.isRelease()) {
         return false;
     }
-    if (!earlyInput_ && now(CLOCK_MONOTONIC) >= commitsAllowedAt_) {
+    const bool buffered = earlyInput_ && !earlyInput_->keys.empty();
+    if (!buffered && now(CLOCK_MONOTONIC) >= commitsAllowedAt_) {
         commitsAllowedAt_ = 0;
+        if (earlyInput_) {
+            deliverEarlyInput();
+        }
         return false;
     }
     if (!canDeferInput() || !ic_->hasFocus() ||
@@ -103,29 +121,32 @@ bool UnikeyState::deferEarlyKey(KeyEvent &event) {
     const bool printable = key >= FcitxKey_space && key <= FcitxKey_asciitilde &&
                            (!modifiers || modifiers == KeyState::Shift);
     const bool shift = key == FcitxKey_Shift_L || key == FcitxKey_Shift_R;
-    if (nativeBackspace_ && !earlyInput_ && key == FcitxKey_space && !modifiers) {
+    if (nativeBackspace_ && !buffered && key == FcitxKey_space && !modifiers) {
+        earlyInput_.reset();
         return false;
     }
-    const bool editingPrefix = earlyInput_ && (shift || (key == FcitxKey_BackSpace && !modifiers));
+    if (nativeBackspace_ && !buffered && earlyInput_ && key == FcitxKey_BackSpace &&
+        !modifiers) {
+        // Leave repeated Backspaces native and count the outstanding
+        // deletions. The first report cannot release a later letter.
+        ++earlyInput_->nativeBackspaces;
+        commitsAllowedAt_ = now(CLOCK_MONOTONIC) + nativeDeletionTimeout;
+        earlyInput_->timer->setTime(commitsAllowedAt_);
+        return true;
+    }
+    const bool editingPrefix = buffered && (shift || (key == FcitxKey_BackSpace && !modifiers));
     if ((!printable && !editingPrefix) || (earlyInput_ && earlyInput_->keys.size() >= 64)) {
         // A shortcut or navigation must not overtake the typed prefix.
-        if (earlyInput_) {
+        if (earlyInput_ && (buffered || !shift)) {
             interruptEarlyInput(raw.states());
         }
         return false;
     }
     if (!earlyInput_) {
-        earlyInput_.emplace();
+        beginEarlyInput();
         if (editSnapshot().valid) {
             earlyInput_->source = ic_->surroundingText();
         }
-        earlyInput_->timer = engine_->instance()->eventLoop().addTimeEvent(
-            CLOCK_MONOTONIC, commitsAllowedAt_, 1000, [this](EventSourceTime *, uint64_t) {
-                commitsAllowedAt_ = 0;
-                deliverEarlyInput();
-                return true;
-            });
-        earlyInput_->timer->setOneShot();
     }
     earlyInput_->keys.push_back(raw);
     if (!shift) {
@@ -163,6 +184,15 @@ void UnikeyState::deliverEarlyInput() {
     // Keep the timer alive through its callback. An Ozone reset cancels
     // this batch. Another native Backspace queues the remaining keys again.
     auto input = std::exchange(earlyInput_, std::nullopt);
+    if (input->nativeBackspaces) {
+        // A timeout can release new keys, but the old word may already
+        // have been deleted. Never retone it from an unconfirmed echo.
+        expectedCursor_ = -1;
+        surroundingChanged(false);
+    }
+    if (input->keys.empty()) {
+        return;
+    }
     nativeBackspace_ = false;
     for (const auto &key : input->keys) {
         if ((commitsAllowedAt_ && !nativeBackspace_) || !ic_->hasFocus() || passwordField() ||
@@ -435,26 +465,42 @@ void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags
     reset();
 }
 
-// Only a deletion immediately before the caret (or of the selection)
-// can change the document while keys wait for a native Backspace.
-static bool isNativeDeletion(const SurroundingText &source, const viet::Snapshot &st) {
+// A report can acknowledge several native keys at once. Only text
+// removed immediately before the caret (or the selected range) counts.
+// A zero count means the caret and document arrived separately.
+static std::optional<size_t> nativeDeletions(const SurroundingText &source,
+                                             const viet::Snapshot &st, size_t pending) {
+    const auto start = std::min(source.cursor(), source.anchor());
     const auto end = std::max(source.cursor(), source.anchor());
-    if (!st.valid || st.selected || st.cursor >= end ||
-        st.cursor > std::min(source.cursor(), source.anchor())) {
-        return false;
+    if (!st.valid || st.selected || !pending) {
+        return std::nullopt;
     }
     const auto before = std::string_view(source.text());
     const auto oldLength = viet::utf8::lengthValidated(before);
     const auto newLength = viet::utf8::lengthValidated(st.text);
     if (oldLength == viet::utf8::INVALID_LENGTH || newLength == viet::utf8::INVALID_LENGTH ||
-        oldLength < end || newLength < st.cursor || oldLength - end != newLength - st.cursor) {
-        return false;
+        oldLength < end || newLength < oldLength - end) {
+        return std::nullopt;
     }
-    const auto caret = viet::utf8::byteOffset(st.text, st.cursor);
-    return viet::utf8::sameTextWithNormalizedSpaces(
-               before.substr(0, viet::utf8::byteOffset(before, st.cursor)), st.text.substr(0, caret)) &&
-           viet::utf8::sameTextWithNormalizedSpaces(
-               before.substr(viet::utf8::byteOffset(before, end)), st.text.substr(caret));
+    const size_t caret = newLength - (oldLength - end);
+    const size_t position = before == st.text ? st.cursor : caret;
+    if (position >= end || position > start || start - position + (start != end) > pending) {
+        return std::nullopt;
+    }
+    if (before == st.text) {
+        return 0; // Caret first.
+    }
+    const auto offset = viet::utf8::byteOffset(st.text, caret);
+    if (!viet::utf8::sameTextWithNormalizedSpaces(
+            before.substr(0, viet::utf8::byteOffset(before, caret)), st.text.substr(0, offset)) ||
+        !viet::utf8::sameTextWithNormalizedSpaces(
+            before.substr(viet::utf8::byteOffset(before, end)), st.text.substr(offset))) {
+        return std::nullopt;
+    }
+    if (st.cursor != caret) {
+        return st.cursor == source.cursor() ? std::optional<size_t>{0} : std::nullopt;
+    }
+    return start - caret + (start != end);
 }
 
 // On direct D-Bus the first report can arrive after both appends and
@@ -502,8 +548,22 @@ void UnikeyState::surroundingChanged(bool current) {
         // Mouse moves and in-place field changes can happen without reset.
         const auto st = editSnapshot();
         const auto &source = earlyInput_->source;
-        if (nativeBackspace_ && source && isNativeDeletion(*source, st)) {
-            earlyInput_->source = ic_->surroundingText();
+        const auto deletions = nativeBackspace_ && source
+            ? nativeDeletions(*source, st, earlyInput_->nativeBackspaces) : std::nullopt;
+        if (deletions) {
+            if (*deletions) {
+                earlyInput_->source = ic_->surroundingText();
+                earlyInput_->nativeBackspaces -= *deletions;
+            }
+            if (!earlyInput_->nativeBackspaces) {
+                if (earlyInput_->keys.empty()) {
+                    commitsAllowedAt_ = 0;
+                    earlyInput_.reset();
+                } else {
+                    // Leave the report callback before committing new input.
+                    earlyInput_->timer->setNextInterval(0);
+                }
+            }
         } else if (!current || (source && (!st.valid || source->text() != st.text))) {
             earlyInput_.reset();
         } else if (source && (source->cursor() != st.cursor || source->anchor() != st.anchor)) {
@@ -1256,15 +1316,21 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             keyEvent.filterAndAccept();
         } else {
             nativeBackspace_ = true;
-            if (allowImmediateCommitForThisKey && policy.guardAfterBackspace) {
-                // Firefox re-advertises the pre-deletion snapshot on every
-                // key, even before the physical Backspace reaches the DOM.
-                constexpr uint64_t waitForNativeUsec = 45000;
-                commitsAllowedAt_ = now(CLOCK_MONOTONIC) + waitForNativeUsec;
-            }
             if (allowImmediateCommitForThisKey) {
+                const auto st = editSnapshot();
                 expectedCursor_ = -1;
                 surroundingChanged(false);
+                if (policy.guardAfterBackspace) {
+                    // Firefox can process a later IM commit before an earlier
+                    // native key. Watch the original selection or caret until
+                    // its deletion arrives. Bound the wait for missing reports.
+                    const bool track = st.valid && (st.cursor || st.anchor);
+                    commitsAllowedAt_ = now(CLOCK_MONOTONIC) + (track ? nativeDeletionTimeout : 45000);
+                    if (track) {
+                        beginEarlyInput();
+                        earlyInput_->source = ic_->surroundingText();
+                    }
+                }
             }
         }
         return;

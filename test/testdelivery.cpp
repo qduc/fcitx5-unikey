@@ -82,6 +82,7 @@ public:
 
     void report() { report(document_, caret_); }
     std::function<void()> nextRefresh;
+    std::function<void(TestEditor &)> duringGuard;
     std::function<void(TestEditor &)> afterGuard;
     std::string preeditAtCommit;
 
@@ -932,6 +933,101 @@ void nativeBackspaceLetter(TestEditor &editor) {
     editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb", 7); };
 }
 
+void nativeBackspaceBurst(TestEditor &editor) {
+    editor.setDocument("abc", 3);
+    editor.report();
+    for (int i = 0; i < 2; ++i) {
+        KeyEvent backspace(&editor, Key("BackSpace"), false);
+        FCITX_ASSERT(!editor.keyEvent(backspace));
+        editor.report();
+    }
+    editor.press("z");
+    editor.setDocument("ab", 2);
+    editor.report(); // Acknowledges only the first Backspace.
+    editor.duringGuard = [](TestEditor &field) {
+        field.expect("ab", 2);
+        field.setDocument("a", 1);
+        field.report();
+    };
+    editor.afterGuard = [](TestEditor &field) { field.expect("az", 2); };
+}
+
+void nativeBackspaceSplit(TestEditor &editor, bool textFirst) {
+    editor.setDocument("abc!", 3);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press("z");
+    if (textFirst) {
+        editor.report("ab!", 3);
+    } else {
+        editor.report("abc!", 2);
+    }
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("abz!", 3); };
+}
+
+void nativeBackspaceEmptyField(TestEditor &editor) {
+    editor.setDocument("abc", 3);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press("z");
+    editor.setDocument("", 0);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("", 0); };
+}
+
+void nativeBackspaceSlow(TestEditor &editor) {
+    // Firefox can first process native input well after a frame or two.
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    KeyEvent backspace(&editor, Key("BackSpace"), false);
+    FCITX_ASSERT(!editor.keyEvent(backspace));
+    editor.report();
+    editor.press("b");
+    editor.duringGuard = [](TestEditor &field) {
+        field.expect("xin cá!", 7);
+        field.setDocument("xin cá", 6);
+        field.report();
+    };
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb", 7); };
+}
+
+void nativeBackspaceAcknowledged(TestEditor &editor) {
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.report();
+    editor.press("b");
+    editor.expect("xin cáb", 7);
+}
+
+void nativeBackspaceStaleTone(TestEditor &editor) {
+    editor.setDocument("má", 2);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.report("má", 2);
+    editor.press("2");
+    editor.afterGuard = [](TestEditor &field) { field.expect("m2", 2); };
+}
+
+void nativeBackspaceCoalesced(TestEditor &editor) {
+    editor.setDocument("cá!!", 4);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.report();
+    editor.press("2");
+    editor.expect("cà", 2);
+}
+
+void nativeBackspaceUnreported(TestEditor &editor) {
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press("b");
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb", 7); };
+}
+
 void nativeBackspaceWord(TestEditor &editor) {
     editor.setDocument("xin cá x", 8);
     editor.report();
@@ -1475,6 +1571,15 @@ constexpr std::array scenarios{
     Scenario{"boundary-backspace", boundaryBackspace},
     Scenario{"native-backspace-space", nativeBackspaceSpace},
     Scenario{"native-backspace-letter", nativeBackspaceLetter},
+    Scenario{"native-backspace-burst", nativeBackspaceBurst},
+    Scenario{"native-backspace-text-first", [](auto &editor) { nativeBackspaceSplit(editor, true); }},
+    Scenario{"native-backspace-caret-first", [](auto &editor) { nativeBackspaceSplit(editor, false); }},
+    Scenario{"native-backspace-empty-field", nativeBackspaceEmptyField},
+    Scenario{"native-backspace-stale-tone", nativeBackspaceStaleTone},
+    Scenario{"native-backspace-coalesced", nativeBackspaceCoalesced},
+    Scenario{"native-backspace-slow", nativeBackspaceSlow},
+    Scenario{"native-backspace-acknowledged", nativeBackspaceAcknowledged},
+    Scenario{"native-backspace-unreported", nativeBackspaceUnreported},
     Scenario{"native-backspace-word", nativeBackspaceWord},
     Scenario{"native-backspace-reset", nativeBackspaceReset},
     Scenario{"native-backspace-field-change", nativeBackspaceFieldChange},
@@ -1558,6 +1663,7 @@ int main(int argc, char **argv) {
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
     std::unique_ptr<TestEditor> editor;
+    std::unique_ptr<EventSourceTime> progressTimer;
     std::unique_ptr<EventSourceTime> verifyTimer;
     auto finish = [&] {
         editor.reset();
@@ -1570,9 +1676,21 @@ int main(int argc, char **argv) {
         configure(instance, *scenario);
         editor = std::make_unique<TestEditor>(instance, scenario->program, scenario->frontend);
         scenario->run(*editor);
+        if (editor->duringGuard) {
+            progressTimer = instance.eventLoop().addTimeEvent(
+                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 90000, 1000,
+                [&](EventSourceTime *, uint64_t) {
+                    editor->duringGuard(*editor);
+                    return true;
+                });
+            progressTimer->setOneShot();
+        }
         if (editor->afterGuard) {
+            const bool timeout = scenario->run == nativeBackspaceUnreported ||
+                                 scenario->run == nativeBackspaceStaleTone;
+            const auto wait = timeout ? 250000 : 150000;
             verifyTimer = instance.eventLoop().addTimeEvent(
-                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 150000, 1000,
+                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + wait, 1000,
                 [&](EventSourceTime *, uint64_t) {
                     editor->afterGuard(*editor);
                     finish();

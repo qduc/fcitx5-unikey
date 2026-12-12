@@ -157,12 +157,16 @@ starting caret or a prefix, a single late echo cannot authorize deletion.
 Preserve printable keys literally if the wait expires in the same field.
 
 Firefox on Wayland can also apply a new commit before a native Backspace
-has reached the page. In Immediate Commit mode, allow 45 ms after such a
-Backspace before processing the next burst of printable keys. Leave a
-plain Space on the native path when there is no composition. A report
-that removes the selection or text immediately before the caret can
-acknowledge the native deletion. A different document cancels the queued
-input. This delay orders keys and never grants permission to delete text.
+has reached the page. In Immediate Commit mode, leave a plain Space on
+the native path when there is no composition. If the original caret or
+selection gives us a deletion to track, hold subsequent typing until
+the reported text and caret confirm every outstanding Backspace. The
+prefix and suffix must still match. Accept separate or coalesced
+deletions, and allow the caret and text to arrive in either order.
+After 180 ms from the last native Backspace, discard stale editing
+state before releasing the keys. Without a usable starting range, use
+the shorter 45 ms ordering delay. A different document cancels the
+queued input. Waiting never grants permission to delete text.
 
 The [delivery tests](../../test/testdelivery.cpp) drive real Fcitx key
 events against a document whose caret and reported text can advance

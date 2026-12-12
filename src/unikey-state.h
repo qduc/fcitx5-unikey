@@ -111,12 +111,14 @@ private:
     // A client reset or a pending native edit can hold up IM commits.
     struct EarlyInput {
         std::vector<Key> keys;
+        size_t nativeBackspaces = 0;
         std::optional<SurroundingText> source;
         std::unique_ptr<EventSourceTime> timer;
     };
     uint64_t commitsAllowedAt_ = 0;
     std::optional<EarlyInput> earlyInput_;
     bool canDeferInput() const;
+    void beginEarlyInput();
     bool deferEarlyKey(KeyEvent &event);
     void deliverEarlyInput();
     void interruptEarlyInput(KeyStates modifiers);

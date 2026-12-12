@@ -40,6 +40,10 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           late-initial-caret late-initial-replacement late-initial-prefix late-prefix-replacement
                           gtk4-ibus-selection gtk4-dbus-selection compose-replacement telex-replacement
                           boundary-backspace native-backspace-space native-backspace-letter
+                          native-backspace-burst native-backspace-text-first
+                          native-backspace-caret-first native-backspace-empty-field
+                          native-backspace-stale-tone native-backspace-coalesced
+                          native-backspace-slow native-backspace-acknowledged native-backspace-unreported
                           native-backspace-word native-backspace-reset native-backspace-field-change
                           keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
