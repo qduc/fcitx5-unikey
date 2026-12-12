@@ -72,6 +72,10 @@ FCITX_CONFIGURATION(
         this, "LibreOfficeDirectEditing",
         _("Allow immediate editing in LibreOffice with the Fcitx D-Bus module (experimental)"),
         false};
+    Option<bool> vsCodeSurroundingEditing{
+        this, "VSCodeSurroundingEditing",
+        _("Retone marked Vietnamese words in VS Code Wayland preedit (experimental)"),
+        false};
     Option<EmbeddedPreeditStyle> preeditStyle{this, "PreeditStyle",
                                               _("Style of the preedit text"),
                                               EmbeddedPreeditStyle::Underline};

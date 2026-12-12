@@ -292,11 +292,55 @@ void changedWordBackspace(WaylandEditor &editor) {
     editor.expect("đã m cuối", 4);
 }
 
+void vsCodePreedit(WaylandEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.expect("", 0);
+    editor.press("space");
+    editor.expect("cá ", 3);
+}
+
+void vsCodeRetone(WaylandEditor &editor) {
+    vsCodePreedit(editor);
+    editor.setDocument("giữ 🙂 má; cuối", 8);
+    editor.report();
+    editor.press({"2", "space"});
+    editor.expect("giữ 🙂 mà ; cuối", 9);
+    editor.setDocument("ca", 2);
+    editor.report();
+    editor.press({"1", "space"});
+    editor.expect("ca1 ", 4);
+    editor.setCapabilityFlags(CapabilityFlag::SurroundingText);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.reset();
+    editor.press({"2", "space"});
+    editor.expect("má2 ", 4);
+    for (auto flag : {CapabilityFlag::Sensitive, CapabilityFlag::Terminal, CapabilityFlag::Url}) {
+        editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) | flag);
+        editor.setDocument("má", 2);
+        editor.report();
+        editor.press({"2", "space"});
+        editor.expect("má2 ", 4);
+    }
+}
+
+void vsCodeGuard(WaylandEditor &editor) {
+    vsCodePreedit(editor);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"2", "space"});
+    editor.expect("má2 ", 4);
+}
+
+enum class Mode { Immediate, Preedit, VSCodeRetone, VSCodeImmediate };
+
 struct Scenario {
     std::string_view name;
     void (*run)(WaylandEditor &);
     const char *inputMethod = "VNI";
     const char *program = "org.mozilla.firefox";
+    Mode mode = Mode::Immediate;
 };
 
 constexpr std::array scenarios{
@@ -316,9 +360,13 @@ constexpr std::array scenarios{
     Scenario{"changed-word", changedWord, "VNI", "editor"},
     Scenario{"changed-word-append", changedWordAppend, "VNI", "editor"},
     Scenario{"changed-word-backspace", changedWordBackspace, "VNI", "editor"},
+    Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
+    Scenario{"vscode-default", vsCodeGuard, "VNI", "com.microsoft.VSCode", Mode::Preedit},
+    Scenario{"vscode-immediate", vsCodeGuard, "VNI", "com.microsoft.VSCode", Mode::VSCodeImmediate},
+    Scenario{"vscode-other-id", vsCodeGuard, "VNI", "code", Mode::VSCodeRetone},
 };
 
-void configure(Instance &instance, const char *inputMethod) {
+void configure(Instance &instance, const Scenario &scenario) {
     auto *unikey = instance.addonManager().addon("unikey", true);
     FCITX_ASSERT(unikey);
 
@@ -330,10 +378,15 @@ void configure(Instance &instance, const char *inputMethod) {
     instance.inputMethodManager().setGroup(group);
 
     RawConfig config;
-    config.setValueByPath("InputMethod", inputMethod);
+    const auto mode = scenario.mode;
+    config.setValueByPath("InputMethod", scenario.inputMethod);
     config.setValueByPath("OutputCharset", "Unicode");
-    config.setValueByPath("ImmediateCommit", "True");
-    config.setValueByPath("ModifySurroundingText", "False");
+    config.setValueByPath("ImmediateCommit",
+                          mode == Mode::Immediate || mode == Mode::VSCodeImmediate ? "True" : "False");
+    config.setValueByPath("ModifySurroundingText", mode == Mode::Immediate ? "False" : "True");
+    if (mode == Mode::VSCodeRetone || mode == Mode::VSCodeImmediate) {
+        config.setValueByPath("VSCodeSurroundingEditing", "True");
+    }
     config.setValueByPath("SpellCheck", "False");
     config.setValueByPath("Macro", "False");
     config.setValueByPath("AutoNonVnRestore", "False");
@@ -361,7 +414,7 @@ int main(int argc, char **argv) {
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
     dispatcher.schedule([&] {
-        configure(instance, scenario->inputMethod);
+        configure(instance, *scenario);
         WaylandEditor editor(instance, scenario->program);
         scenario->run(editor);
         dispatcher.detach();

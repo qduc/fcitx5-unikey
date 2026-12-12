@@ -189,7 +189,8 @@ void UnikeyState::rebuildFromSurroundingText() {
 }
 
 size_t UnikeyState::rebuildStateFromSurrounding(RebuildMode mode) {
-    const bool deleteSurrounding = mode == RebuildMode::Preedit;
+    const bool deleteSurrounding = mode == RebuildMode::Preedit ||
+                                   mode == RebuildMode::MarkedPreedit;
     const auto &lastWord = editor_.history().fallback();
     const auto lastLength = editor_.history().fallbackLength();
     // Reset transient stale marker for this attempt.
@@ -393,9 +394,19 @@ size_t UnikeyState::rebuildStateFromSurrounding(RebuildMode mode) {
     // ASCII, remember that the displayed preedit may be a converted view of
     // external raw text; the next key decides whether to keep editing that
     // converted view or restore the original raw word before committing.
-    rawAsciiRebuiltFromSurrounding_ = std::none_of(
+    const bool ascii = std::none_of(
         items.begin(), items.end(), [](const auto &s) { return s.rebuilt.has_value(); });
+    if (mode == RebuildMode::MarkedPreedit && ascii) {
+        return 0;
+    }
+    rawAsciiRebuiltFromSurrounding_ = ascii;
     editor_.rebuild(std::move(items));
+    if (mode == RebuildMode::MarkedPreedit &&
+        editor_.preedit() != std::string_view(&*segmentStart, std::distance(segmentStart, end))) {
+        editor_.clearHistory();
+        editor_.resetComposition();
+        return 0;
+    }
 
     FCITX_UNIKEY_DEBUG() << "[rebuildStateFromSurrounding] Deleting surrounding text: -"
                          << wordLength << " " << wordLength;

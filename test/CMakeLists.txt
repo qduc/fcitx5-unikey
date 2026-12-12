@@ -34,7 +34,8 @@ foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           boundary-backspace keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
                           changed-word-append changed-word-backspace
-                          delayed-caret caret-move-and-type confirmed-caret-move)
+                          delayed-caret caret-move-and-type confirmed-caret-move
+                          vscode-retone vscode-default vscode-immediate vscode-other-id)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
 endforeach()
 

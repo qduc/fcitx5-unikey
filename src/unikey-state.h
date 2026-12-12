@@ -44,7 +44,7 @@ public:
     void reset(bool preserveSelection = false);
 
     void rebuildFromSurroundingText();
-    enum class RebuildMode { Preedit, VniEdit, TelexEdit };
+    enum class RebuildMode { Preedit, MarkedPreedit, VniEdit, TelexEdit };
     size_t rebuildStateFromSurrounding(RebuildMode mode);
     size_t rebuildStateFromLastImmediateWord(bool deleteSurrounding, KeySym upcomingSym);
     void rebuildPreedit(KeySym upcomingSym);
@@ -126,6 +126,7 @@ private:
     bool dispatch(viet::Event event, bool immediate);
     void execute(const viet::Edit &edit, size_t cursor);
     bool tryReeditImmediateFromSurrounding(KeySym sym);
+    bool canRetoneMarkedPreedit(KeySym sym) const;
     // DEFERRED-DECISION flag. True when the visible preedit is a re-converted
     // view of external raw-ASCII text pulled from surrounding text. Rebuild
     // replays raw codes through the composer, so external "ca1" is displayed

@@ -115,9 +115,33 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // space so it never re-feeds the prior word into the Unikey engine.
     if (!selectionPending_ && !immediate && keyEvent.key().isSimple() &&
         keyEvent.rawKey().sym() != FcitxKey_space) {
-        rebuildPreedit(keyEvent.rawKey().sym());
+        const auto sym = normalizedKey(keyEvent.rawKey().sym());
+        if (canRetoneMarkedPreedit(sym)) {
+            if (rebuildStateFromSurrounding(RebuildMode::MarkedPreedit)) {
+                updatePreedit();
+            }
+        } else {
+            rebuildPreedit(sym);
+        }
     }
     preedit(keyEvent, immediate);
+}
+
+// VS Code appends ordinary immediate rewrites. The native Wayland editor
+// can instead transfer a marked word into preedit on a tone keystroke.
+// Never relax the application's immediate-mode or privacy restrictions.
+bool UnikeyState::canRetoneMarkedPreedit(KeySym sym) const {
+    const auto &config = engine_->config();
+    const auto flags = ic_->capabilityFlags();
+    return *config.vsCodeSurroundingEditing && *config.modifySurroundingText &&
+           !*config.immediateCommit && *config.oc == UkConv::XUTF8 &&
+           ic_->program() == "com.microsoft.VSCode" && ic_->frontendName() == "wayland" &&
+           flags.test(CapabilityFlag::SurroundingText) &&
+           !flags.testAny(CapabilityFlag::PasswordOrSensitive) &&
+           !flags.test(CapabilityFlag::Terminal) && !flags.test(CapabilityFlag::Url) &&
+           !feedback_.preeditOnly() && !editor_.composing() && atBeginning() &&
+           ((*config.im == UkVni && sym >= FcitxKey_0 && sym <= FcitxKey_5) ||
+            telexToneKey(*config.im, sym));
 }
 
 viet::ClientPolicy UnikeyState::clientPolicy() const {
