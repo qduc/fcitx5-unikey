@@ -21,7 +21,12 @@ depends only on the C++20 standard library. The composition target
 implements its composer interface and links the unmodified UniKey wrapper.
 The Fcitx5 addon owns key normalization, context lifetime, surrounding
 word collection, cursor prediction and applying the returned edits.
-The headless test host exercises the same API with two composers.
+The optional [native IBus host](../../ibus/README.md) handles preedit
+and commits through IBus. Both hosts accept UniKey or the independent
+[VNI composer](../../vni/README.md). Switching composers ends the old
+composition and discards its replay tokens. The standalone editor and
+VNI library build without either desktop framework. Binaries that also
+offer UniKey retain the wrapper's Fcitx5Utils dependency.
 
 ## Example
 
@@ -65,6 +70,15 @@ Wayland empty commit behind its own client setting. The [input lab](../../script
 showed that queuing keys and canceling on focus change still allows a
 delayed insertion to overwrite a new selection in the same field. Keep
 preedit when surrounding text is unavailable.
+
+In ordinary Firefox Wayland fields, Fcitx holds an unconfirmed immediate
+rewrite before issuing any deletion. A refresh asks for a fresh snapshot.
+Confirmation requires the expected caret, no selection and the expected
+word immediately before the caret. A timeout or the next press ends the
+wait. Without confirmation, a printable modifier can remain literal and
+Shift+Shift can leave the composed word intact. A timer cannot establish
+the source text. In particular Firefox has reported `ca` while the page
+already displayed `cá`. Keep preedit available for these clients.
 
 Run `ctest --test-dir build -R testediting` for isolated decisions and
 the full suite for composition and context behavior. Keep native browser

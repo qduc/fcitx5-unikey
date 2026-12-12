@@ -1,52 +1,59 @@
 # Resume fcitx5-unikey development
 
-Updated 2026-12-12. **Resume the input compatibility lab in the main
-checkout on `master` at `065d5e5`.** The separate `codex/upstream-sync`
-worktree has the same HEAD but lacks the uncommitted lab files.
+Updated 2026-12-12 on `master`. Start with the [editing contracts](core/README.md),
+[architecture decision](docs/adr/0003-composition-and-client-editing.md)
+and [lab commands](scripts/input-lab/README.md). All work is local. No
+installation, live profile changes or upstream `unikey/` edits.
 
-```sh
-cd /home/qduc/src/fcitx5-unikey
-git status --short --branch
-git log -4 --first-parent --oneline
-cat scripts/input-lab/README.md
-cat core/README.md
-cat docs/adr/0003-composition-and-client-editing.md
-cat docs/ngosen.md
-```
+## Current implementation
 
-The installed library matched the old build before this investigation.
-The checkout contains the earlier three engine fixes and the uncommitted
-portable editing core described below. The installed
-library, live profiles and upstream `unikey/` have been left alone.
-Keep tests isolated. See the results and remaining issue below.
+Both Fcitx5 and [native IBus](ibus/README.md) run the shared editor with
+UniKey or [standalone VNI](vni/README.md). Fcitx5 defaults to UniKey.
+Standalone VNI requires VNI, Unicode and `StandaloneVNI=True`. Native IBus
+is optional and preedit-only. Both host binaries still link Fcitx5Utils
+through UniKey. The standalone editor and VNI library build independently.
 
-## Portable editing core — current checkout
+- `5fdffad` extracted the editor and added the private lab.
+- `b8ca960`, `41db979`, `980a612`, `2a6275d` and `49d1ed9` added the
+  second composer and host, build options and switching.
+- `47f85dd` and `cbd334b` guarded Firefox rewrites and field changes.
+- `bf7598b` added host and composer selection and tracing in the lab.
 
-Start with [the host and composer contracts](core/README.md). The production
-Fcitx5 addon now drives the same `viet::Editor` as the in-memory host.
-UniKey and the test symbol composer implement the composer interface.
-Only Fcitx5 and UniKey are production adapters. The upstream UniKey wrapper
-still links Fcitx5Utils. Settings, feedback timing and some word recovery
-remain in the integration layer. The standalone core builds without either
-dependency. Tests cover preserving the prefix of `xin,cá` during restoration
-and abandoning stale history after a same-position replacement with `mẹ`.
+## Verification on 2026-12-12
 
-Latest local verification under `build/` on 2026-12-12
+Default and Qt-disabled builds passed 12/12 each, editor-only 2/2,
+standalone VNI with ASan/UBSan 3/3 and IBus-enabled 13/13. The daemon
+test passed ten consecutive runs. Browser checks passed 46/46
+(`build/browser-test.s0Clocu8`). KWrite, VS Code and Konsole passed 3/3
+(`build/apps-test.cIiNCt2r`).
 
-- Default and Qt-disabled builds each passed 11/11. Standalone GCC and
-  Clang with ASan/UBSan each passed 2/2.
-- `browser-test.Rufk3yro` passed 46/46 and `apps-test.K5Yfkub0` passed 3/3.
-- VNI preedit in `input-lab.coCQnijG` passed 27 with 9 inapplicable cases.
-  The contenteditable matrix in `input-lab.HZQT8s0h` passed 62, skipped 9
-  and failed 4 on Firefox Wayland. Grave tone produced `cào o`. Three
-  restoration cases left the composed word in place. The isolated Firefox
-  rerun in `input-lab.BoDBQOhn` passed 22 with 3 skips.
+Contenteditable across Electron 39.2.4, Google Chrome and Firefox.
+These local reports are under `build/input-lab.*`. Native IBus now
+defaults to `build-ibus`. Each row excludes nine checks requiring
+committed-text editing on a preedit path.
 
-Next compare the failed and successful Firefox traces with engine edit
-logging enabled. Check whether the reported word is current at the second
-Shift press and whether the client applies the requested deletion at the
-expected caret. Keep the same-position replacement guard covered. The cause
-of these intermittent failures is still open.
+| Host | Composer | Pass | Mismatch | Report |
+| --- | --- | ---: | ---: | --- |
+| Fcitx5 | UniKey | 64 | 2 | uvALEXVO |
+| Fcitx5 | Standalone VNI | 66 | 0 | kkRwoT77 |
+| Native IBus | UniKey | 27 | 0 | 6mC3taWl |
+| Native IBus | Standalone VNI | 27 | 0 | xqUu9auu |
+
+## Next investigation
+
+Firefox Wayland immediate mode remains intermittent. Both matrix misses
+were Shift+Shift restoration. A separate traced Firefox run across three
+field types (`OIMEAaBe`) passed 34/39. Four restorations preserved the
+composed word and one sentence retained literal digits. Firefox reported
+`ca` while the DOM displayed `cá`, even after a second refresh. Both
+composers use this host path. Preedit passed 27 applicable checks across
+the same fields (`HYEIv3jm`), skipping nine committed-text operations.
+
+Compare the protocol, editor and DOM traces as described in the lab README.
+Investigate how to obtain a fresh snapshot after same-length replacements.
+Do not authorize deletion from elapsed time or caret offset alone. Preserve
+the regression where another field replaces `cá` with `mẹ`. Keep the
+earlier deletion endpoint issue below open until verified independently.
 
 ## Codex Desktop input path
 
@@ -104,7 +111,7 @@ Verification in this checkout
   mode before the separate ordinary preedit fix. KWrite, VS Code and
   Konsole passed 3/3 (`apps-test.TU520KJ3`).
 
-## Remaining Firefox investigation
+## Earlier Firefox deletion investigation
 
 The sandbox run `build/browser-test.jhV1OPsz` captured the intermittent
 deletion with both traces and the disposable Wayland vsync preference
@@ -116,9 +123,8 @@ Keep the issue open before promotion.
 
 ## Input lab baseline
 
-Local changes include `scripts/test-input-lab.sh`, `scripts/input-lab/`
-and the shared private session in `scripts/browser/apps.py`. These and
-`resume.md` are uncommitted. Run only the launcher, never install the probe.
+The lab uses the shared private session in `scripts/browser/apps.py`.
+Run only the launcher, never install the probe.
 
 ```sh
 scripts/test-input-lab.sh

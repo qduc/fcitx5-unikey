@@ -22,8 +22,10 @@ history. It performs no platform I/O.
 2. Supply a snapshot and policy for each event. Positions count Unicode
    code points. Convert UTF-8 bytes or UTF-16 units at the host boundary.
    The snapshot borrows text during the call. The editor never retains it.
-3. Call `handle`. Execute the returned edits synchronously in order while
-   the context is current. Commit removes the given number of code points
+3. Call `handle`. Apply the returned edits in order in the same context.
+   If awaiting confirmation, hold the entire rewrite and resolve it before
+   the next press. Discard pending state on reset or focus loss.
+   Commit removes the given number of code points
    before the caret and inserts the supplied UTF-8. DismissCompletion
    first dismisses a verified completion. Decline leaves the document alone.
 4. When requested, publish `preedit()`, including an empty string to clear
@@ -42,9 +44,11 @@ coordinate conversions, lifecycle and feedback handling.
 Implement `reset` and `apply`. Each application updates the supplied visible
 word in place. Replaying a sequence after reset must reproduce the same
 text. A composer may opt into literal strokes, word boundaries, restoration
-and flushing. Rebuilt tokens belong to their originating composer. Finish pending preedit before calling `setComposer`. It resets the incoming
-composer and discards the previous replay and recovery state. Rebuild seeds a preedit from existing
-text. Adopt the rebuilt word only when it is already committed in the host.
+and flushing. Rebuilt tokens belong to their originating composer. Finish
+pending preedit before calling `setComposer`. It resets the incoming
+composer and discards the previous replay and recovery state. Rebuild
+seeds a preedit from existing text. Adopt the rebuilt word only when it
+is already committed in the host.
 
 [The symbol composer](../test/testeditor.cpp) exercises these boundaries
 with an astral Unicode character. [The UniKey adapter](../src/composition.cpp)
