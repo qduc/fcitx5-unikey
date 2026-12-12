@@ -32,8 +32,9 @@ bool waitFor(Predicate ready) {
 
 class Client {
 public:
-    explicit Client(IBusBus *bus, bool surrounding = false, bool utf16 = false)
-        : context_(ibus_bus_create_input_context(bus, utf16 ? "QIBusInputContext" : "testibus")),
+    explicit Client(IBusBus *bus, bool surrounding = false, bool utf16 = false,
+                    const char *name = "testibus")
+        : context_(ibus_bus_create_input_context(bus, utf16 ? "QIBusInputContext" : name)),
           feedback_(surrounding), utf16_(utf16) {
         check(context_ != nullptr, "Create IBus input context");
         g_signal_connect(context_, "commit-text",
@@ -538,6 +539,38 @@ void testRetoneAfterResetAndNavigation(IBusBus *bus) {
     }
 }
 
+#if IBUS_CHECK_VERSION(1, 5, 27)
+void testFirefoxPreeditAndRetone(IBusBus *bus) {
+    for (const auto *engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate",
+                               "fcitx5-unikey-telex-immediate"}) {
+        const bool telex = std::string_view(engine) == "fcitx5-unikey-telex-immediate";
+        Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("x ", 2, 2);
+        client.key('a');
+        client.expectField("x ", 2, "a");
+        client.type(telex ? "as " : "61 ");
+        client.expectField("x ấ ", 4);
+        client.type("linux 123 ");
+        client.expectField("x ấ linux 123 ", 14);
+        check(client.deletions() == 0, "Firefox new words and literal text stay in preedit");
+
+        client.field("má đ", 2, 2);
+        client.key(telex ? 'f' : '2');
+        client.expectField("mà đ", 2);
+        check(client.deletions() == 1, "Firefox can retone committed text before a suffix");
+
+        client.contentType(IBUS_INPUT_PURPOSE_PASSWORD);
+        client.field("má", 2, 2, false);
+        client.key(telex ? 'f' : '2', 0, false);
+        client.expectField("má", 2);
+        check(client.deletions() == 1, "Firefox password text receives untreated keys");
+        client.focusOut();
+    }
+}
+#endif
+
 void testDeferredInputAtSelection(IBusBus *bus) {
     Client client(bus, true);
     client.focusIn();
@@ -714,6 +747,9 @@ int main() {
     testCoordinateOffsets(bus);
     testPassthroughBackspace(bus);
     testRetoneAfterResetAndNavigation(bus);
+#if IBUS_CHECK_VERSION(1, 5, 27)
+    testFirefoxPreeditAndRetone(bus);
+#endif
     testDeferredInputAtSelection(bus);
     testCaretReturnsToPendingPosition(bus);
     testDeferredRestoreAtMovedCaret(bus);

@@ -116,7 +116,8 @@ public:
             horizontalMove_ = HorizontalMove::None;
         }
         if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
-            !editor_.composing() && canObserve(engine)) {
+            !editor_.composing() && canObserve(engine) &&
+            (!preeditWordStarts_ || reeditKey(event.key))) {
             // Some clients only sample the current widget on request after
             // a field changes or an IM reset. Let the first key wait for it.
             waitingForInitial_ = true;
@@ -172,16 +173,17 @@ public:
                 unikey->setCapsState(state & IBUS_SHIFT_MASK, state & IBUS_LOCK_MASK);
             }
         }
-        const bool immediate = observed_ && !editor_.composing() &&
-                               event.type != viet::EventType::Flush;
-        if (immediateRequested_ || event.type == viet::EventType::Text) {
-            trace(immediate ? "mode=immediate" : "mode=preedit");
-        }
-        if (immediate && event.type == viet::EventType::Text && reeditKey(event.key) &&
+        const bool canUseSurrounding = observed_ && !editor_.composing() &&
+                                       event.type != viet::EventType::Flush;
+        if (canUseSurrounding && event.type == viet::EventType::Text && reeditKey(event.key) &&
             !editor_.history().active()) {
             rebuildWord();
         }
-
+        const bool immediate = canUseSurrounding &&
+                               (!preeditWordStarts_ || editor_.history().active());
+        if (immediateRequested_ || event.type == viet::EventType::Text) {
+            trace(immediate ? "mode=immediate" : "mode=preedit");
+        }
         const auto before = immediate ? editor_.history().word() : std::string();
         auto result = editor_.handle(event, immediate
             ? viet::Context{{.appendSuffix = true, .delayedSurrounding = true},
@@ -231,6 +233,15 @@ public:
 
     void focusIn(IBusEngine *engine, const char *client = nullptr) {
         offsets_ = client && *client ? Offsets::Characters : Offsets::Unidentified;
+        // Firefox resets its GTK input context on direct commits, before
+        // acknowledging the new text. Start fresh words in preedit so their
+        // keys stay together, and use observed text for explicit re-edits.
+        preeditWordStarts_ = immediateRequested_ &&
+                            (g_strcmp0(client, "gtk3-im:org.mozilla.firefox") == 0 ||
+                             g_strcmp0(client, "gtk3-im:firefox") == 0);
+        if (preeditWordStarts_) {
+            trace("policy=preedit-retone");
+        }
         if (g_strcmp0(client, "QIBusInputContext") == 0) {
             offsets_ = Offsets::Utf16;
             trace("coordinates=utf16");
@@ -641,6 +652,7 @@ private:
     bool preeditForFocus_ = false;
     bool waitingForInitial_ = false;
     bool selectionGesture_ = false;
+    bool preeditWordStarts_ = false;
     bool privateInput_ = false;
     bool surroundingBlocked_ = false;
     bool terminalInput_ = false;
