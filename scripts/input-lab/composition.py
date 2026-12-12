@@ -5,6 +5,7 @@ import os
 import re
 import subprocess as sp
 from pathlib import Path
+from time import monotonic
 
 from gi.repository import GLib
 
@@ -61,6 +62,29 @@ def focused_context(kb, module):
                 flags=hex(int(flags, 16)), surrounding=bool(int(flags, 16) & SURROUNDING_TEXT))
 
 
+def wait_for_activation(kb, module, *, probe_focus):
+    next_probe = monotonic()
+    # The widget can acquire GUI focus before its input context is connected.
+    # D-Bus frontends may also start each widget in keyboard-us.
+    def activated():
+        nonlocal next_probe
+        try:
+            focused_context(kb, module)
+        except RuntimeError:
+            if probe_focus and monotonic() >= next_probe:
+                # The D-Bus frontend can focus the context on the first key.
+                # Right leaves the empty field intact. Give a pending connection
+                # time to complete before probing again.
+                kb.press(CODES["Right"])
+                next_probe = monotonic() + 1
+            return False
+        if not NATIVE and active_engine(kb) != "unikey":
+            sp.run(["fcitx5-remote", "-s", "unikey"], check=True, timeout=2)
+        return active_engine(kb) == (NATIVE or "unikey")
+
+    wait_for(activated, f"{module} focus and input method activation", 4)
+
+
 def caret_position(state):
     if "preedit" in state or state["cursor"] is None:
         return state["cursor"]
@@ -115,18 +139,8 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                          "Right key to restore the caret", 3)
         if NATIVE and switch and active_engine(kb) != NATIVE:
             select_engine(NATIVE)
-        # A new widget can acquire GUI focus before its input context is
-        # connected. D-Bus frontends may also start each widget in keyboard-us.
-        def activated():
-            try:
-                focused_context(kb, module)
-            except RuntimeError:
-                return False
-            if not NATIVE and active_engine(kb) != "unikey":
-                sp.run(["fcitx5-remote", "-s", "unikey"], check=True, timeout=2)
-            return active_engine(kb) == (NATIVE or "unikey")
-
-        wait_for(activated, f"{module} focus and input method activation", 4)
+        probe_focus = switch and not NATIVE and not text and app == "gtk4" and module == "fcitx"
+        wait_for_activation(kb, module, probe_focus=probe_focus)
         if switch and app.startswith("gtk") and module == "fcitx":
             # GTK advertises surrounding text after a key reaches the connected
             # module. Right at the end cannot change the editor's contents.
