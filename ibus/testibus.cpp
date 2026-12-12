@@ -110,8 +110,13 @@ public:
     }
 
     void expectField(std::string_view committed, guint caret, std::string_view preedit = {}) {
+        expectSelection(committed, caret, caret, preedit);
+    }
+
+    void expectSelection(std::string_view committed, guint caret, guint anchor,
+                         std::string_view preedit = {}) {
         expect(committed, preedit);
-        check(caret_ == caret && anchor_ == caret, "Unexpected caret or selection in committed text");
+        check(caret_ == caret && anchor_ == anchor, "Unexpected caret or selection in committed text");
     }
 
     void report(std::string_view text, guint caret, guint anchor) {
@@ -119,9 +124,13 @@ public:
                                                 caret, anchor);
     }
 
-    void field(std::string text, guint caret, guint anchor) {
+    void field(std::string text, guint caret, guint anchor, bool report = true) {
         committed_ = std::move(text);
-        move(caret, anchor);
+        caret_ = caret;
+        anchor_ = anchor;
+        if (report) {
+            reportCurrentField();
+        }
     }
 
     void move(guint caret, guint anchor) {
@@ -498,6 +507,87 @@ void testPassthroughBackspace(IBusBus *bus) {
     client.focusOut();
 }
 
+void testDeferredInputAtSelection(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("target ", 7, 7);
+    client.feedback(false);
+    client.type("ca");
+    client.expectField("target c", 8);
+
+    // The document confirms the insertion, but the user has selected text
+    // elsewhere before the deferred 'a' could be applied.
+    client.move(0, 6);
+    client.key(IBUS_KEY_c, IBUS_CONTROL_MASK, false);
+    client.expectSelection("target c", 0, 6);
+    check(client.deletions() == 0, "Copy must not flush deferred text into a new selection");
+
+    client.feedback(true);
+    client.field("雪 má", 4, 4);
+    client.key('2');
+    client.expectField("雪 mà", 4);
+    client.focusOut();
+}
+
+void testCaretReturnsToPendingPosition(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("má", 2, 2);
+    client.feedback(false);
+    client.key('o');
+    client.expectField("máo", 3);
+
+    client.move(2, 2);
+    client.move(3, 3); // Also looks like a delayed acknowledgment for 'o'.
+    client.key('2');
+    client.expectField("máo", 3, "2");
+    check(client.deletions() == 0, "A report that may be stale cannot confirm the old caret");
+    client.focusOut();
+}
+
+void testDeferredRestoreAtMovedCaret(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("x !", 2, 2);
+    client.type("ca");
+    client.expectField("x ca!", 4);
+    client.feedback(false);
+    client.key('1');
+    client.expectField("x cá!", 4);
+    client.key(IBUS_KEY_Shift_L, 0, false);
+    client.key(IBUS_KEY_Shift_R);
+
+    client.move(5, 5);
+    client.report("x cá!", 4, 4);
+    client.key(IBUS_KEY_Tab, 0, false);
+    client.expectField("x cá!", 5);
+    check(client.deletions() == 1, "A delayed report cannot restore typing at a different caret");
+    client.focusOut();
+}
+
+void testDelayedReportAfterReset(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("cá", 2, 2);
+    client.feedback(false);
+    client.key('2');
+    client.expectField("cà", 2);
+
+    client.reset();
+    client.field("ex", 2, 2, false);
+    client.report("cà", 2, 2); // The old widget's delayed edit acknowledgment.
+    client.key('1');
+    client.feedback(true);
+    client.report("ex", 2, 2);
+    client.expectField("ex1", 3);
+    check(client.deletions() == 1, "A delayed acknowledgment cannot authorize a delete after reset");
+    client.focusOut();
+}
+
 } // namespace
 
 int main() {
@@ -592,6 +682,10 @@ int main() {
     testTelexImmediate(bus);
     testCoordinateOffsets(bus);
     testPassthroughBackspace(bus);
+    testDeferredInputAtSelection(bus);
+    testCaretReturnsToPendingPosition(bus);
+    testDeferredRestoreAtMovedCaret(bus);
+    testDelayedReportAfterReset(bus);
 
     g_object_unref(bus);
 }

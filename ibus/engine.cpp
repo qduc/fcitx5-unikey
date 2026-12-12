@@ -76,6 +76,11 @@ struct SurroundingText {
 struct ExpectedChange {
     SurroundingText applied;
     std::optional<SurroundingText> ignoredDeletion;
+    std::optional<SurroundingText> deletionOnly;
+
+    bool matches(const SurroundingText &report) const {
+        return applied == report || ignoredDeletion == report || deletionOnly == report;
+    }
 };
 
 SurroundingText afterEdit(const SurroundingText &source, std::size_t remove,
@@ -209,12 +214,11 @@ public:
         return result.consumed;
     }
 
-    void reset(IBusEngine *engine) {
+    void reset(IBusEngine *engine, bool rejectLateFeedback = false) {
         trace("lifecycle=reset");
         lastShift_ = 0;
-        cancelFeedbackTimeout();
-        deferred_.clear();
-        clearSurrounding();
+        discardDeferred();
+        clearSurrounding(rejectLateFeedback && canObserve(engine));
         dispatch(engine, {viet::EventType::Reset});
     }
 
@@ -309,12 +313,33 @@ public:
                 return false;
             }
             if (pending_->applied != incoming) {
-                // The client can report the old text or the state between
-                // DeleteSurroundingText and CommitText. Wait for both effects.
-                return false;
+                const bool moved = pending_->applied.text == incoming.text;
+                const bool newSelection = incoming.selected() &&
+                                          observed_ != incoming && previous_ != incoming;
+                if (!moved && !newSelection) {
+                    // The client can report the old text or the state between
+                    // DeleteSurroundingText and CommitText. Wait for both effects.
+                    return false;
+                }
+                // The held keys belonged to the previous caret. In particular
+                // a later shortcut must not commit them over a new selection.
+                discardDeferred();
+                retiredChange_ = std::move(pending_);
+                editor_.clearHistory();
+                lastShift_ = 0;
+                trace("delivery=cancelled-on-caret-change");
             }
             previous_ = std::move(observed_);
             pending_.reset();
+        } else if (retiredChange_ && retiredChange_->matches(incoming)) {
+            // This may be a late acknowledgment, or the user may have
+            // returned to that position. Neither confirms the current caret.
+            if (observed_ && observed_ != incoming) {
+                beforePassthrough_ = std::exchange(observed_, std::nullopt);
+                editor_.clearHistory();
+                lastShift_ = 0;
+            }
+            return false;
         } else if (beforePassthrough_ &&
                    (beforePassthrough_ == incoming || previous_ == incoming)) {
             // Native Backspace can legitimately undo the last insertion.
@@ -423,11 +448,28 @@ private:
         }
     }
 
-    void clearSurrounding() {
+    void discardDeferred() {
+        cancelFeedbackTimeout();
+        deferred_.clear();
+    }
+
+    void clearSurrounding(bool rejectLateFeedback = false) {
+        if (rejectLateFeedback) {
+            // An IM reset does not cancel surrounding reports already in
+            // flight. Keep these values only to reject them after the reset.
+            if (observed_) {
+                beforePassthrough_ = std::move(observed_);
+            }
+            if (pending_) {
+                retiredChange_ = std::move(pending_);
+            }
+        } else {
+            previous_.reset();
+            beforePassthrough_.reset();
+            retiredChange_.reset();
+        }
         observed_.reset();
-        previous_.reset();
         pending_.reset();
-        beforePassthrough_.reset();
         waitingForInitial_ = false;
     }
 
@@ -518,10 +560,11 @@ private:
         if (length > G_MAXINT) {
             return false;
         }
-        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), std::nullopt};
+        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {}};
         if (remove) {
             if (length) {
                 pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);
+                pending_->deletionOnly = afterEdit(snapshot, remove, {}, 0);
             }
             ibus_engine_delete_surrounding_text(engine, -static_cast<gint>(remove),
                                                 static_cast<guint>(remove));
@@ -550,6 +593,7 @@ private:
     std::optional<SurroundingText> previous_;
     std::optional<SurroundingText> beforePassthrough_;
     std::optional<ExpectedChange> pending_;
+    std::optional<ExpectedChange> retiredChange_;
     struct DeferredInput {
         viet::Event event;
         guint state;
@@ -603,7 +647,7 @@ void viet_engine_class_init(VietEngineClass *klass) {
                                        guint state) -> gboolean {
         return session(engine).key(engine, keyval, state);
     };
-    engineClass->reset = [](IBusEngine *engine) { session(engine).reset(engine); };
+    engineClass->reset = [](IBusEngine *engine) { session(engine).reset(engine, true); };
     engineClass->enable = [](IBusEngine *engine) { session(engine).requestSurrounding(engine); };
     engineClass->focus_in = [](IBusEngine *engine) { session(engine).focusIn(engine); };
     engineClass->focus_out = [](IBusEngine *engine) { session(engine).focusOut(engine); };
