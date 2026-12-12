@@ -11,7 +11,12 @@ private development headers.
 - Qt's IBus plugin subscribes to context signals before advertising its
   capabilities. It then refreshes surrounding text when an editable widget
   gains focus and the service has requested updates. It checks the widget's
-  hidden-text and sensitive-data hints before sending text.
+  hidden-text and sensitive-data hints before sending text. A second patch
+  serializes the `IBusText` attribute list as the variant that the Fcitx IBus
+  bridge expects.
+- The optional Fcitx IBus bridge patch translates Qt's UTF-16 offsets into
+  code-point offsets for the engine and translates deletion ranges back to
+  UTF-16 for Qt. It identifies the offset convention using the IBus client ID.
 
 ## Build in the workspace
 
@@ -61,6 +66,7 @@ tar -xzf "$qt_work/fcitx5-qt-5.1.17.tar.gz" -C "$qt_work"
 tar -xzf "$qt_work/qtbase-6.12.1.tar.gz" -C "$qt_work" "$ibus_src"
 patch -d "$qt_work/fcitx5-qt-5.1.17" -p1 < "$qt_fix/fcitx5-qt-5.1.17-focus-surrounding.patch"
 patch -d "$qt_work/qtbase-6.12.1" -p1 < "$qt_fix/qtbase-6.12.1-ibus-surrounding.patch"
+patch -d "$qt_work/qtbase-6.12.1" -p1 < "$qt_fix/qtbase-6.12.1-ibus-text-variant.patch"
 ```
 
 Build and stage the plugins in isolated Qt plugin directories. This Fcitx
@@ -113,8 +119,52 @@ A private D-Bus trace of the patched plugin showed
 `SetSurroundingText("má", 2, 2)` after the replacement widget gained focus
 and before the VNI key.
 
-With the patched IBus client, the private Fcitx IBus portal trace showed the
-client subscribe to `RequireSurroundingText` before `SetCapabilities` and send
-`má` after focus changed. The portal path still left the text as `má2`. With
-the native IBus daemon and UniKey's normalized Qt editing offsets, both stock
-and patched Qt clients passed all 39 immediate cases across the two widgets.
+With the native IBus daemon and UniKey's normalized Qt editing offsets, both
+stock and patched Qt clients passed all 39 immediate cases across the two
+widgets.
+
+## Exercise Qt through the Fcitx IBus portal
+
+Use the Qt IBus plugin with both patches applied. In the private portal trace,
+the plugin subscribed to `RequireSurroundingText` before `SetCapabilities`
+and sent `má` after the widget gained focus. Fcitx 5.1.25 checks for the
+`(sa{sv}sv)` signature with a variant-wrapped attribute list. When Qt sent
+`(sa{sv}s(sa{sv}av))` with the list inline, the bridge dropped the update and
+the retone key produced `má2`. With the variant, Fcitx dispatched the update
+and UniKey changed `má` to `mà`.
+
+To cover Qt's UTF-16 offsets through the Fcitx portal as well, build the
+optional bridge against the Fcitx 5.1.25 development files. This test build
+uses Fcitx's built-in UUID fallback.
+
+```sh
+curl -fL https://codeload.github.com/fcitx/fcitx5/tar.gz/refs/tags/5.1.25 \
+  -o "$qt_work/fcitx5-5.1.25.tar.gz"
+(cd "$qt_work" && sha256sum -c <<'SUMS'
+b23ee86542c6edb85d6a90036d93501d16c6d9ebd5d84e9b72b8be72cca12c05  fcitx5-5.1.25.tar.gz
+SUMS
+)
+tar -xzf "$qt_work/fcitx5-5.1.25.tar.gz" -C "$qt_work"
+patch -d "$qt_work/fcitx5-5.1.25" -p1 \
+  < "$qt_fix/fcitx-ibus-bridge/fcitx5-5.1.25-qt-utf16-offsets.patch"
+cmake -S "$qt_fix/fcitx-ibus-bridge" -B "$qt_work/fcitx-ibus-bridge" -G Ninja \
+  -DFCITX_SOURCE_DIR="$qt_work/fcitx5-5.1.25"
+cmake --build "$qt_work/fcitx-ibus-bridge"
+```
+
+Enable the IBus portal for the Qt client and load the rebuilt bridge in the
+private Fcitx process. Run from the checkout root.
+
+```sh
+VNI_HOST=fcitx LAB_QT_IBUS_PORTAL=1 \
+  LAB_FCITX_IBUS_DIR="$qt_work/fcitx-ibus-bridge" \
+  LAB_QT6_PLUGINS="$qt_work/ibus/plugins" \
+  scripts/test-input-lab.sh --qt 6 --display x11 --module ibus --vni
+```
+
+Set `LAB_FCITX_IBUS_DIR` to an empty value to compare with the stock bridge.
+With both Qt patches and the stock Fcitx bridge, the two emoji-prefix
+retone cases were the only failures. With the rebuilt bridge, both widgets
+passed all 39 immediate cases and GTK4 kept passing its emoji-prefix trials.
+An input probe requesting deletion of one emoji sent offset `-2` and length
+`2` to Qt and removed the whole emoji.

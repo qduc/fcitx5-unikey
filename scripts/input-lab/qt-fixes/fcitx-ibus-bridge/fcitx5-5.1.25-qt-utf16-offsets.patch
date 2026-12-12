@@ -1,0 +1,157 @@
+--- a/src/frontend/ibusfrontend/ibusfrontend.cpp
++++ b/src/frontend/ibusfrontend/ibusfrontend.cpp
+@@ -19,4 +19,5 @@
+ #include <cstdlib>
+ #include <filesystem>
++#include <limits>
+ #include <memory>
+ #include <optional>
+@@ -265,4 +266,25 @@
+ using IBusAttribute = FCITX_STRING_TO_DBUS_TYPE("(sa{sv}uuuu)");
+
++enum class OffsetUnit { CodePoint, Utf16 };
++
++std::optional<uint32_t> convertOffset(std::string_view text, uint32_t offset,
++                                      OffsetUnit from) {
++    uint32_t source = 0;
++    uint32_t target = 0;
++    auto current = text.begin();
++    while (source < offset && current != text.end()) {
++        uint32_t point = 0;
++        auto next = utf8::getNextChar(current, text.end(), &point);
++        if (next == current || !utf8::isValidChar(point)) {
++            return std::nullopt;
++        }
++        const uint32_t utf16Units = point > 0xffff ? 2 : 1;
++        source += from == OffsetUnit::Utf16 ? utf16Units : 1;
++        target += from == OffsetUnit::Utf16 ? 1 : utf16Units;
++        current = next;
++    }
++    return source == offset ? std::optional{target} : std::nullopt;
++}
++
+ IBusAttribute makeIBusAttr(uint32_t type, uint32_t value, uint32_t start,
+                            uint32_t end) {
+@@ -322,5 +344,6 @@
+     dbus::ObjectPath createInputContextImpl(std::string sender,
+                                             const std::string &program,
+-                                            std::optional<uint32_t> pid);
++                                            std::optional<uint32_t> pid,
++                                            bool qtUtf16);
+
+     IBusFrontendModule *module_;
+@@ -349,5 +372,5 @@
+     IBusInputContext(int id, InputContextManager &icManager, IBusFrontend *im,
+                      std::string sender, const std::string &program,
+-                     std::optional<uint32_t> pid)
++                     std::optional<uint32_t> pid, bool qtUtf16)
+         : VirtualInputContextGlue(icManager, program),
+           path_("/org/freedesktop/IBus/InputContext_" + std::to_string(id)),
+@@ -360,5 +383,5 @@
+                            }
+                        })),
+-          name_(std::move(sender)), pid_(pid) {
++          name_(std::move(sender)), pid_(pid), qtUtf16_(qtUtf16) {
+         im->bus()->addObjectVTable(path().path(),
+                                    IBUS_INPUTCONTEXT_DBUS_INTERFACE, *this);
+@@ -482,8 +505,29 @@
+     }
+
+-    void deleteSurroundingTextDelegate(InputContext * /*ic*/, int offset,
++    void deleteSurroundingTextDelegate(InputContext *ic, int offset,
+                                        unsigned int size) override {
+         if (!realFocus()) {
+             return;
++        }
++        if (qtUtf16_) {
++            const auto &snapshot = ic->surroundingText();
++            if (!snapshot.isValid()) {
++                return;
++            }
++            const auto start = static_cast<int64_t>(snapshot.cursor()) + offset;
++            const auto end = start + size;
++            if (start < 0 || end > std::numeric_limits<uint32_t>::max()) {
++                return;
++            }
++            const auto &text = snapshot.text();
++            const auto cursor16 =
++                convertOffset(text, snapshot.cursor(), OffsetUnit::CodePoint);
++            const auto start16 = convertOffset(text, start, OffsetUnit::CodePoint);
++            const auto end16 = convertOffset(text, end, OffsetUnit::CodePoint);
++            if (!cursor16 || !start16 || !end16) {
++                return;
++            }
++            offset = static_cast<int64_t>(*start16) - *cursor16;
++            size = *end16 - *start16;
+         }
+         deleteSurroundingTextDBusTo(name_, offset, size);
+@@ -595,6 +639,19 @@
+             return;
+         }
+-        const auto &s = text.dataAs<IBusText>();
+-        surroundingText().setText(std::get<2>(s), cursor, anchor);
++        const auto &value = std::get<2>(text.dataAs<IBusText>());
++        if (qtUtf16_) {
++            const auto scalarCursor =
++                convertOffset(value, cursor, OffsetUnit::Utf16);
++            const auto scalarAnchor =
++                convertOffset(value, anchor, OffsetUnit::Utf16);
++            if (!scalarCursor || !scalarAnchor) {
++                surroundingText().invalidate();
++                updateSurroundingTextWrapper();
++                return;
++            }
++            cursor = *scalarCursor;
++            anchor = *scalarAnchor;
++        }
++        surroundingText().setText(value, cursor, anchor);
+         updateSurroundingTextWrapper();
+     }
+@@ -783,4 +840,5 @@
+     std::unique_ptr<dbus::Slot> pidSlot_;
+     std::optional<uint32_t> pid_;
++    bool qtUtf16_;
+     bool clientCommitPreedit_ = false;
+     bool effectivePostProcessKeyEvent_ = false;
+@@ -802,7 +860,8 @@
+ IBusFrontend::createInputContextImpl(std::string sender,
+                                      const std::string &program,
+-                                     std::optional<uint32_t> pid) {
++                                     std::optional<uint32_t> pid, bool qtUtf16) {
+     auto *ic = new IBusInputContext(icIdx_++, instance_->inputContextManager(),
+-                                    this, std::move(sender), program, pid);
++                                    this, std::move(sender), program, pid,
++                                    qtUtf16);
+     ic->setFocusGroup(instance_->defaultFocusGroup());
+     return ic->path();
+@@ -813,5 +872,7 @@
+
+     std::optional<std::string> maybeProgram;
+-    if (!name.empty() && name != "QIBusInputContext" && name != "gtk-im") {
++    // The Qt IBus plugin sends and consumes QString (UTF-16) offsets.
++    const bool qtUtf16 = name == "QIBusInputContext";
++    if (!name.empty() && !qtUtf16 && name != "gtk-im") {
+         maybeProgram = name;
+     }
+@@ -824,5 +885,5 @@
+     if (maybeProgram) {
+         return createInputContextImpl(std::move(sender), *maybeProgram,
+-                                      std::nullopt);
++                                      std::nullopt, qtUtf16);
+     }
+
+@@ -837,5 +898,5 @@
+     msg << sender;
+     *slotHolder = msg.callAsync(1000000, [this, watcher = this->watch(), sender,
+-                                          pendingReply,
++                                          pendingReply, qtUtf16,
+                                           slotHolder](dbus::Message &pidReply) {
+         if (!*slotHolder) {
+@@ -859,5 +920,6 @@
+             }
+
+-            *pendingReply << createInputContextImpl(sender, program, pid);
++            *pendingReply <<
++                createInputContextImpl(sender, program, pid, qtUtf16);
+             pendingReply->send();
+         }

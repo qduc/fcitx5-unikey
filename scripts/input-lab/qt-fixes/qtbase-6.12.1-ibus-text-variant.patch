@@ -1,0 +1,9 @@
+--- a/src/plugins/platforminputcontexts/ibus/qibustypes.cpp
++++ b/src/plugins/platforminputcontexts/ibus/qibustypes.cpp
+@@ -219,5 +219,5 @@
+     QIBusSerializable::serializeTo(argument);
+
+-    argument << text << attributes;
++    argument << text << QDBusVariant(QVariant::fromValue(attributes));
+     argument.endStructure();
+ }
