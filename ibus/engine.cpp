@@ -69,18 +69,44 @@ struct SurroundingText {
 
     bool operator==(const SurroundingText &) const = default;
     bool selected() const { return cursor != anchor; }
+    bool samePositions(const SurroundingText &other) const {
+        return cursor == other.cursor && anchor == other.anchor;
+    }
     viet::Snapshot snapshot() const {
         return {text, cursor, anchor, static_cast<int>(cursor), true, selected(), true, false};
     }
 };
 
+bool sameTextWithNormalizedSpaces(const std::string &left, const std::string &right) {
+    const auto normalized = [](const char *position) {
+        const auto ch = g_utf8_get_char(position);
+        return ch == 0x00a0 ? gunichar{' '} : ch;
+    };
+    const char *a = left.c_str();
+    const char *b = right.c_str();
+    while (*a && *b && normalized(a) == normalized(b)) {
+        a = g_utf8_next_char(a);
+        b = g_utf8_next_char(b);
+    }
+    return !*a && !*b;
+}
+
 struct ExpectedChange {
     SurroundingText applied;
     std::optional<SurroundingText> ignoredDeletion;
     std::optional<SurroundingText> deletionOnly;
+    bool preeditCommit;
+
+    bool matchesAppliedText(const SurroundingText &report) const {
+        // Firefox contenteditable can substitute nonbreaking spaces in a
+        // preedit commit. Surrounding edits still use the reported bytes.
+        return applied.text == report.text ||
+               (preeditCommit && sameTextWithNormalizedSpaces(applied.text, report.text));
+    }
 
     bool matches(const SurroundingText &report) const {
-        return applied == report || ignoredDeletion == report || deletionOnly == report;
+        return (applied.samePositions(report) && matchesAppliedText(report)) ||
+               ignoredDeletion == report || deletionOnly == report;
     }
 };
 
@@ -189,7 +215,7 @@ public:
             ? viet::Context{{.appendSuffix = true, .delayedSurrounding = true},
                             observed_->snapshot(), true, true}
             : preeditOnly);
-        const bool appliedImmediate = immediate && applyImmediate(engine, before, result.edits);
+        const bool appliedImmediate = immediate && deliverTrackedEdits(engine, before, result.edits);
         if (immediate && !appliedImmediate) {
             usePreedit("fallback=unconfirmed-source");
             result = editor_.handle(event, preeditOnly);
@@ -197,11 +223,21 @@ public:
                    composer_->boundary(event.key)) {
             editor_.clearHistory();
         }
-        if (!appliedImmediate) {
-            for (const auto &edit : result.edits) {
-                if (edit.action == viet::Action::Commit && !edit.remove) {
-                    trace("delivery=preedit-commit");
-                    ibus_engine_commit_text(engine, ibus_text_new_from_string(edit.insert.c_str()));
+        if (!appliedImmediate && !result.edits.empty()) {
+            // A consumed preedit commit also changes the widget. Do not
+            // let the next modifier re-edit text at the old caret.
+            const bool trackCommit = preeditWordStarts_ && observed_ && result.consumed;
+            if (trackCommit && deliverTrackedEdits(engine, {}, result.edits, true)) {
+                trace("delivery=preedit-commit");
+            } else {
+                if (trackCommit) {
+                    clearSurrounding(true);
+                }
+                for (const auto &edit : result.edits) {
+                    if (edit.action == viet::Action::Commit && !edit.remove) {
+                        trace("delivery=preedit-commit");
+                        ibus_engine_commit_text(engine, ibus_text_new_from_string(edit.insert.c_str()));
+                    }
                 }
             }
         }
@@ -332,11 +368,11 @@ public:
                 usePreedit("fallback=client-ignored-deletion");
                 return false;
             }
-            if (pending_->applied != incoming) {
-                const bool moved = pending_->applied.text == incoming.text;
+            const bool appliedText = pending_->matchesAppliedText(incoming);
+            if (!appliedText || !pending_->applied.samePositions(incoming)) {
                 const bool newSelection = incoming.selected() &&
                                           observed_ != incoming && previous_ != incoming;
-                if (!moved && !newSelection) {
+                if (!appliedText && !newSelection) {
                     // The client can report the old text or the state between
                     // DeleteSurroundingText and CommitText. Wait for both effects.
                     return false;
@@ -565,8 +601,8 @@ private:
         editor_.adoptSurrounding(std::string_view(start, caret - start), std::move(strokes));
     }
 
-    bool applyImmediate(IBusEngine *engine, std::string_view before,
-                        const std::vector<viet::Edit> &edits) {
+    bool deliverTrackedEdits(IBusEngine *engine, std::string_view before,
+                             const std::vector<viet::Edit> &edits, bool preeditCommit = false) {
         if (edits.empty()) {
             return true;
         }
@@ -604,7 +640,7 @@ private:
         if (length > G_MAXINT) {
             return false;
         }
-        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {}};
+        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), {}, {}, preeditCommit};
         if (remove) {
             if (length) {
                 pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);

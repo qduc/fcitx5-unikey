@@ -568,6 +568,41 @@ void testFirefoxPreeditAndRetone(IBusBus *bus) {
         check(client.deletions() == 1, "Firefox password text receives untreated keys");
         client.focusOut();
     }
+
+    Client client(bus, true, false, "gtk3-im:firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("má", 2, 2);
+    client.key('x');
+    client.feedback(false);
+    client.key(' ');
+    client.expectField("máx ", 4);
+    client.key('2');
+    client.report("má", 2, 2); // The location before the preedit was committed.
+    client.report("máx", 3, 3); // A preedit report from before the boundary.
+    client.expectField("máx ", 4, "2");
+    check(client.deletions() == 0, "A preedit commit fences the old caret before retoning");
+    client.focusOut();
+}
+
+void testFirefoxPreeditSpaceFeedback(IBusBus *bus) {
+    Client client(bus, true, false, "gtk3-im:org.mozilla.firefox");
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("má ", 3, 3);
+    client.key('a');
+    client.feedback(false);
+    client.key(' ');
+    client.expectField("má a ", 5);
+    // Firefox contenteditable can substitute a nonbreaking space.
+    client.field("má a\u00a0", 5, 5);
+    client.key(IBUS_KEY_Left, 0, false);
+    client.move(4, 4);
+    client.feedback(true);
+    client.key('2');
+    client.expectField("má à\u00a0", 4);
+    check(client.deletions() == 1, "A confirmed preedit commit permits retoning at the new caret");
+    client.focusOut();
 }
 #endif
 
@@ -749,6 +784,7 @@ int main() {
     testRetoneAfterResetAndNavigation(bus);
 #if IBUS_CHECK_VERSION(1, 5, 27)
     testFirefoxPreeditAndRetone(bus);
+    testFirefoxPreeditSpaceFeedback(bus);
 #endif
     testDeferredInputAtSelection(bus);
     testCaretReturnsToPendingPosition(bus);
