@@ -81,7 +81,17 @@ public:
               std::string("Set global engine ") + std::string(engine));
         check(waitFor([&] {
             auto *description = ibus_input_context_get_engine(context_);
-            return description && ibus_engine_desc_get_name(description) == engine;
+            if (!description) {
+                return false;
+            }
+            const bool selected = ibus_engine_desc_get_name(description) == engine;
+            // IBus 1.5.35 returns a fresh floating descriptor despite the
+            // transfer-none annotation. Leave borrowed references untouched.
+            if (g_object_is_floating(description)) {
+                g_object_ref_sink(description);
+                g_object_unref(description);
+            }
+            return selected;
         }), std::string("Select ") + std::string(engine));
         if (feedback_) {
             check(waitFor([&] { return ibus_input_context_needs_surrounding_text(context_); }),
