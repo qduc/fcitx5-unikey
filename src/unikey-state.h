@@ -116,6 +116,7 @@ private:
         std::string prefix;
         std::string suffix;
         std::optional<std::string_view> reportedWord(std::string_view text, size_t wordStart) const;
+        bool matchesEarlierPrefix(const viet::Snapshot &st, int cursor, std::string_view source) const;
     };
     std::optional<WordContext> wordContext_;
     void rememberWordContext(const viet::Snapshot &snapshot, const viet::Edit &edit);

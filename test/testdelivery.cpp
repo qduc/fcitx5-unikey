@@ -355,6 +355,43 @@ void guardChainedPriorConfirmed(TestEditor &editor) {
     editor.expect("🙂 cá â!", 6);
 }
 
+void guardChainedPriorPrefix(TestEditor &editor) {
+    editor.setDocument("! ?", 2);
+    editor.report();
+    editor.press({"c", "a", "1", "space", "a"});
+    editor.report();
+    editor.expect("! cá a?", 6);
+    editor.press("6");
+    editor.report("! c?", 3);
+    editor.report("! ?", 2);
+    editor.expect("! cá a?", 6);
+    editor.report();
+    editor.expect("! cá â?", 6);
+}
+
+void guardSameWordNewContext(TestEditor &editor) {
+    editor.setDocument("! ", 2);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    // A different document ending in the same letter cannot inherit
+    // a Telex shape change from the original field.
+    editor.setDocument("? a", 3);
+    editor.report();
+    editor.press("a");
+    editor.expect("? aa", 4);
+}
+
+void guardSameWordNewSuffix(TestEditor &editor) {
+    editor.setDocument("!", 0);
+    editor.report();
+    editor.press("a");
+    editor.setDocument("a?", 1);
+    editor.report();
+    editor.press("a");
+    editor.expect("aa?", 2);
+}
+
 void guardMoveThenPrefixBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1"});
@@ -854,6 +891,9 @@ constexpr std::array scenarios{
     Scenario{"guard-chained-rewrite-replaced", guardChainedRewriteReplaced},
     Scenario{"guard-chained-prior-replaced", guardChainedPriorReplaced},
     Scenario{"guard-chained-prior-confirmed", guardChainedPriorConfirmed},
+    Scenario{"guard-chained-prior-prefix", guardChainedPriorPrefix},
+    Scenario{"guard-same-word-new-context", guardSameWordNewContext, "Telex"},
+    Scenario{"guard-same-word-new-suffix", guardSameWordNewSuffix, "Telex"},
     Scenario{"guard-move-prefix-backspace", guardMoveThenPrefixBackspace},
     Scenario{"delayed-burst", delayedBurst},
     Scenario{"delayed-shape-then-tone", delayedShapeThenTone, "Telex"},

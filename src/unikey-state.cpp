@@ -270,8 +270,17 @@ void UnikeyState::surroundingChanged(bool current) {
                 st.expectedCursor = static_cast<int>(st.cursor);
             }
             if (viet::confirmsWord(st, editor_.history().word())) {
-                wordConfirmed_ = true;
-                expectedCursor_ = st.expectedCursor;
+                // A replacement field can contain the same word at the
+                // same offset. It must not inherit Telex shape keys or
+                // raw keystroke history from a different document.
+                if (wordContext_ && wordContext_->reportedWord(st.text, wordContext_->start) !=
+                                        editor_.history().word()) {
+                    clearImmediateCommitHistory();
+                    reset();
+                } else {
+                    wordConfirmed_ = true;
+                    expectedCursor_ = st.expectedCursor;
+                }
             } else if (!previousSource_.empty() && st.valid && !st.selected && !st.url &&
                        expectedCursor_ > 0 && st.cursor == static_cast<size_t>(expectedCursor_) &&
                        !viet::confirmsWord(st, previousSource_)) {
@@ -316,6 +325,21 @@ std::optional<std::string_view> UnikeyState::WordContext::reportedWord(
         return std::nullopt;
     }
     return text.substr(begin, end - begin);
+}
+
+bool UnikeyState::WordContext::matchesEarlierPrefix(const viet::Snapshot &st, int cursor,
+                                                   std::string_view source) const {
+    if (source.empty() || cursor < 0 || static_cast<size_t>(cursor) >= start) {
+        return false;
+    }
+    const auto length = utf8::length(source);
+    if (length > static_cast<size_t>(cursor)) {
+        return false;
+    }
+    const auto earlierStart = cursor - length;
+    const auto reported = reportedWord(st.text, earlierStart);
+    return reported && source.starts_with(*reported) && st.cursor >= earlierStart &&
+           st.cursor <= earlierStart + utf8::length(*reported);
 }
 
 // Project the active word from an edit with a synchronized source. A
@@ -435,11 +459,8 @@ void UnikeyState::checkPendingRewrite(bool final) {
         // A folded edit can span a boundary. The acknowledged source of
         // that edit may still be visible, before the new word's start.
         // The unchanged text on both sides must still match.
-        auto previous = st;
-        previous.expectedCursor = previousCursor_;
-        const bool priorWord = !word && st.cursor < wordContext_->start &&
-            viet::confirmsWord(previous, previousSource_) &&
-            wordContext_->reportedWord(st.text, st.cursor - utf8::length(previousSource_)) == previousSource_;
+        const bool priorWord = !word &&
+            wordContext_->matchesEarlierPrefix(st, previousCursor_, previousSource_);
         // Revoke a pending edit as soon as a replacement is reported.
         // A matching stale report must never revive it in another field.
         if ((!word && !priorWord) ||

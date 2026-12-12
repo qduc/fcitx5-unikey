@@ -45,6 +45,7 @@ foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           guard-normalized-prefix guard-advancing-prefix
                           guard-previous-spelling-replaced guard-chained-rewrite-replaced
                           guard-chained-prior-replaced guard-chained-prior-confirmed
+                          guard-chained-prior-prefix guard-same-word-new-context guard-same-word-new-suffix
                           guard-move-prefix-backspace delayed-burst delayed-shape-then-tone
                           vscode-retone vscode-default vscode-immediate vscode-other-id
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code
