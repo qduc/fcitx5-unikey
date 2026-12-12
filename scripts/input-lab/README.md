@@ -322,6 +322,16 @@ preedit paths. Tests also cover Backspace in and between words, a non-BMP
 prefix, two lines and mixed-language text. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
 
+Firefox on the GTK Fcitx module can reset its input context on each
+commit. With the immediate option enabled and usable surrounding text,
+it composes fresh words in preedit and edits committed words directly.
+Native IBus and the [repaired Fcitx IBus bridge](qt-fixes/README.md)
+support this path too. The grade `Preedit + retone` requires all
+navigation tests, both kinds of field replacement, visible composition
+on new words and direct retoning of existing text. Native IBus also
+reports its delivery mode in the private engine trace. The ordinary
+Firefox Wayland module still uses immediate editing.
+
 ### Passwords and sensitive input
 
 Run these separately using disposable text. The ordinary control must

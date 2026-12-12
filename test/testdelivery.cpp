@@ -16,6 +16,7 @@
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
+#include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <algorithm>
 #include <array>
@@ -33,10 +34,10 @@ namespace {
 
 // Apply edits at the client's actual caret. Reports may show an earlier
 // document and caret, or they may be withheld entirely.
-class WaylandEditor final : public InputContext {
+class TestEditor final : public InputContext {
 public:
-    WaylandEditor(Instance &instance, const char *program)
-        : InputContext(instance.inputContextManager(), program) {
+    TestEditor(Instance &instance, const char *program, const char *frontend)
+        : InputContext(instance.inputContextManager(), program), frontend_(frontend) {
         created();
         setCapabilityFlags(CapabilityFlag::SurroundingText);
         focusIn();
@@ -44,9 +45,9 @@ public:
         FCITX_ASSERT(instance.inputMethod(this) == "unikey");
     }
 
-    ~WaylandEditor() override { destroy(); }
+    ~TestEditor() override { destroy(); }
 
-    const char *frontend() const override { return "wayland"; }
+    const char *frontend() const override { return frontend_; }
 
     void press(const std::string &name) {
         const Key key(name);
@@ -129,11 +130,12 @@ private:
 
     void updatePreeditImpl() override {}
 
+    const char *frontend_;
     std::string document_;
     size_t caret_ = 0;
 };
 
-void delayedReport(WaylandEditor &editor) {
+void delayedReport(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "n", "space", "c", "a", "2"});
     editor.expect("ca", 2);
@@ -143,7 +145,7 @@ void delayedReport(WaylandEditor &editor) {
     editor.expect("cán cà", 6);
 }
 
-void delayedBeforeSuffix(WaylandEditor &editor) {
+void delayedBeforeSuffix(TestEditor &editor) {
     editor.setDocument(" cuối", 0);
     editor.report();
     editor.press({"c", "a", "1"});
@@ -152,7 +154,7 @@ void delayedBeforeSuffix(WaylandEditor &editor) {
     editor.expect("cá cuối", 2);
 }
 
-void delayedCaret(WaylandEditor &editor) {
+void delayedCaret(TestEditor &editor) {
     editor.report();
     editor.press({"c", "h", "a", "o", "2", "space", "t", "i", "e", "6", "n"});
     editor.expect("chao", 4);
@@ -167,7 +169,7 @@ void delayedCaret(WaylandEditor &editor) {
     editor.expect("chào tiếng ", 11);
 }
 
-void caretMoveAndType(WaylandEditor &editor) {
+void caretMoveAndType(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "n"});
     editor.setDocument("ca", 1);
@@ -177,7 +179,7 @@ void caretMoveAndType(WaylandEditor &editor) {
     editor.expect("cxa", 2);
 }
 
-void reorderedReport(WaylandEditor &editor) {
+void reorderedReport(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a"});
     editor.report();
@@ -190,7 +192,7 @@ void reorderedReport(WaylandEditor &editor) {
     editor.expect("cá2", 3);
 }
 
-void overlappingTones(WaylandEditor &editor) {
+void overlappingTones(TestEditor &editor) {
     editor.setDocument("đã ", 3);
     editor.report();
     editor.press("a");
@@ -218,7 +220,7 @@ void overlappingTones(WaylandEditor &editor) {
     editor.expect("đã ấ â", 6);
 }
 
-void delayedRawRestore(WaylandEditor &editor) {
+void delayedRawRestore(TestEditor &editor) {
     editor.setDocument("🙂  cuối", 2);
     editor.report();
     editor.press({"c", "a"});
@@ -234,7 +236,7 @@ void delayedRawRestore(WaylandEditor &editor) {
     editor.expect("🙂 ca1  cuối", 6);
 }
 
-void unconfirmedLiteral(WaylandEditor &editor) {
+void unconfirmedLiteral(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a"});
     editor.report();
@@ -251,7 +253,7 @@ void unconfirmedLiteral(WaylandEditor &editor) {
     editor.expect("má2n", 4);
 }
 
-void surplusBackspace(WaylandEditor &editor) {
+void surplusBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "BackSpace", "BackSpace", "BackSpace"});
     editor.expect("ca", 2);
@@ -259,7 +261,7 @@ void surplusBackspace(WaylandEditor &editor) {
     editor.expect("", 0);
 }
 
-void boundaryBackspace(WaylandEditor &editor) {
+void boundaryBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "space", "BackSpace", "2"});
     editor.expect("ca", 2);
@@ -267,7 +269,7 @@ void boundaryBackspace(WaylandEditor &editor) {
     editor.expect("cà", 2);
 }
 
-void keypad(WaylandEditor &editor) {
+void keypad(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "KP_2"});
     editor.expect("ca", 2);
@@ -275,7 +277,7 @@ void keypad(WaylandEditor &editor) {
     editor.expect("cà", 2);
 }
 
-void fieldReset(WaylandEditor &editor) {
+void fieldReset(TestEditor &editor) {
     editor.setDocument("cá", 2);
     editor.report();
     editor.reset();
@@ -284,7 +286,7 @@ void fieldReset(WaylandEditor &editor) {
     editor.expect("ex2", 3);
 }
 
-void navigation(WaylandEditor &editor) {
+void navigation(TestEditor &editor) {
     editor.setDocument("abc má", 6);
     editor.report();
     editor.press("Left");
@@ -293,7 +295,7 @@ void navigation(WaylandEditor &editor) {
     editor.expect("abc mfá", 6);
 }
 
-void vniInsideWord(WaylandEditor &editor) {
+void vniInsideWord(TestEditor &editor) {
     editor.setDocument("test can", 8);
     editor.report();
     editor.press("Left");
@@ -302,7 +304,7 @@ void vniInsideWord(WaylandEditor &editor) {
     editor.expect("test cán", 7);
 }
 
-void confirmedCaretMove(WaylandEditor &editor) {
+void confirmedCaretMove(TestEditor &editor) {
     editor.setDocument("test ", 5);
     editor.report();
     for (const auto *key : {"c", "a", "n"}) {
@@ -316,7 +318,7 @@ void confirmedCaretMove(WaylandEditor &editor) {
     editor.expect("test cán", 7);
 }
 
-void caretMove(WaylandEditor &editor) {
+void caretMove(TestEditor &editor) {
     editor.setDocument("!", 0);
     editor.report();
     editor.press({"c", "a", "1", "n"});
@@ -328,7 +330,7 @@ void caretMove(WaylandEditor &editor) {
     editor.expect("ca!", 3);
 }
 
-void replaceConfirmed(WaylandEditor &editor) {
+void replaceConfirmed(TestEditor &editor) {
     editor.setDocument("đã  cuối", 3);
     editor.report();
     editor.press("c");
@@ -342,25 +344,25 @@ void replaceConfirmed(WaylandEditor &editor) {
     editor.report();
 }
 
-void changedWord(WaylandEditor &editor) {
+void changedWord(TestEditor &editor) {
     replaceConfirmed(editor);
     editor.press("2");
     editor.expect("đã mà cuối", 5);
 }
 
-void changedWordAppend(WaylandEditor &editor) {
+void changedWordAppend(TestEditor &editor) {
     replaceConfirmed(editor);
     editor.press("x");
     editor.expect("đã máx cuối", 6);
 }
 
-void changedWordBackspace(WaylandEditor &editor) {
+void changedWordBackspace(TestEditor &editor) {
     replaceConfirmed(editor);
     editor.press("BackSpace");
     editor.expect("đã m cuối", 4);
 }
 
-void vsCodePreedit(WaylandEditor &editor) {
+void vsCodePreedit(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1"});
     editor.expect("", 0);
@@ -368,7 +370,7 @@ void vsCodePreedit(WaylandEditor &editor) {
     editor.expect("cá ", 3);
 }
 
-void vsCodeRetone(WaylandEditor &editor) {
+void vsCodeRetone(TestEditor &editor) {
     vsCodePreedit(editor);
     editor.setDocument("giữ 🙂 má; cuối", 8);
     editor.report();
@@ -393,8 +395,36 @@ void vsCodeRetone(WaylandEditor &editor) {
     }
 }
 
-void vsCodeGuard(WaylandEditor &editor) {
+void vsCodeGuard(TestEditor &editor) {
     vsCodePreedit(editor);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"2", "space"});
+    editor.expect("má2 ", 4);
+}
+
+void gtkFirefox(TestEditor &editor) {
+    const auto caps = CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Preedit;
+    editor.setCapabilityFlags(caps);
+    editor.report();
+    editor.press({"c", "a", "1"});
+    editor.expect("", 0);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "cá");
+    editor.press({"Shift_R", "Shift_R", "space"});
+    editor.expect("ca1 ", 4);
+    editor.reset();
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press("2");
+    editor.expect("mà", 2);
+
+    // After a GTK reset the field can have changed at the same offset.
+    editor.reset();
+    editor.setDocument("ex", 2);
+    editor.press({"2", "space"});
+    editor.expect("ex2 ", 4);
+    editor.reset();
+    editor.setCapabilityFlags(caps | CapabilityFlag::Sensitive);
     editor.setDocument("má", 2);
     editor.report();
     editor.press({"2", "space"});
@@ -405,13 +435,16 @@ enum class Mode { Immediate, Preedit, VSCodeRetone, VSCodeImmediate };
 
 struct Scenario {
     std::string_view name;
-    void (*run)(WaylandEditor &);
+    void (*run)(TestEditor &);
     const char *inputMethod = "VNI";
     const char *program = "org.mozilla.firefox";
     Mode mode = Mode::Immediate;
+    const char *frontend = "wayland";
 };
 
 constexpr std::array scenarios{
+    Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
+    Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
     Scenario{"delayed-caret", delayedCaret},
@@ -484,7 +517,7 @@ int main(int argc, char **argv) {
 
     EventDispatcher dispatcher;
     dispatcher.attach(&instance.eventLoop());
-    std::unique_ptr<WaylandEditor> editor;
+    std::unique_ptr<TestEditor> editor;
     auto finish = [&] {
         editor.reset();
         dispatcher.detach();
@@ -492,7 +525,7 @@ int main(int argc, char **argv) {
     };
     dispatcher.schedule([&] {
         configure(instance, *scenario);
-        editor = std::make_unique<WaylandEditor>(instance, scenario->program);
+        editor = std::make_unique<TestEditor>(instance, scenario->program, scenario->frontend);
         scenario->run(*editor);
         if (scenario->run == reorderedReport) {
             // Firefox can continue reporting the earlier spelling. Deliver

@@ -66,10 +66,15 @@ ClientPolicy policyFor(std::string_view prog, bool directFcitx,
            prog == "com.opera.Opera") {
         return {.appendSuffix = true, .dismissUrlCompletion = true};
     }
-    if (prog == "firefox" || prog == "org.mozilla.firefox" ||
-            prog == "firefox-bin" || prog == "Firefox") {
+    // GTK Firefox can reset its input context on each commit, losing
+    // the strokes needed to change a tone or restore the typed keys.
+    if (prog == "gtk3-im:org.mozilla.firefox" || prog == "gtk3-im:firefox") {
+        return {.appendSuffix = true, .delayedSurrounding = true, .preeditNewWords = true};
+    }
+    const bool firefox = prog == "firefox" || prog == "org.mozilla.firefox";
+    if (firefox || prog == "firefox-bin" || prog == "Firefox") {
         return {.appendSuffix = true, .delayedSurrounding = true,
-                .refreshAfterPause = true};
+                .refreshAfterPause = true, .preeditNewWords = directFcitx && firefox};
     }
     return {};
 }

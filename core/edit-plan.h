@@ -18,6 +18,7 @@ struct ClientPolicy {
     bool delayedSurrounding = false;
     bool refreshAfterPause = false;
     bool dismissUrlCompletion = false;
+    bool preeditNewWords = false;
 };
 
 ClientPolicy policyFor(std::string_view program, bool directFcitx = false,

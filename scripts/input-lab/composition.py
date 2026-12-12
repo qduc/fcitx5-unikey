@@ -19,6 +19,8 @@ CONTEXT = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 SURROUNDING_TEXT = 0x40
+PREEDIT = 0x2
+URL = 0x1000
 PRIVATE = (1 << 3) | (1 << 36)  # Fcitx Password and Sensitive
 PROTECTED = ("password", "sensitive")
 NATIVE = os.environ.get("NATIVE_IBUS")
@@ -225,7 +227,17 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
         return True
 
     reedit = configured and caps["surrounding"]
-    hybrid = reedit and "policy=preedit-retone" in caps.get("probe", [])
+    if NATIVE:
+        hybrid = reedit and "policy=preedit-retone" in caps["probe"]
+    else:
+        # Predict the policy from the actual focused context. The DOM must
+        # independently show preedit on new words and direct committed edits.
+        flags = int(caps["flags"], 16)
+        gtk_firefox = ((module == "fcitx" and caps["program"] in
+                        ("org.mozilla.firefox", "firefox")) or
+                       (module == "ibus" and caps["program"] in
+                        ("gtk3-im:org.mozilla.firefox", "gtk3-im:firefox")))
+        hybrid = reedit and gtk_firefox and flags & PREEDIT and not flags & URL
     immediate = reedit and not hybrid
     mode = "preedit-retone" if hybrid else "immediate" if immediate else "preedit"
 
@@ -344,6 +356,10 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
                                (operation == "modifier-inside-word" and args.method == "vni")):
                     ok = "mode=immediate" in state["engine_trace"] and ok
             composing = any(event["event"] == "compositionstart" for event in states())
+            if hybrid and (operation.startswith("retone-existing") or
+                           operation in ("retone-before-suffix", "retone-unicode-prefix",
+                                         "retone-multiline", "retone-after-field-replacement")):
+                ok = not composing and ok
             if operation == "commit-boundary" or operation.startswith("restore-"):
                 committed = any(event["event"] == "compositionend" for event in states())
                 # The old field is gone when checking the second Shift gesture.

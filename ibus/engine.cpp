@@ -272,9 +272,7 @@ public:
         // Firefox resets its GTK input context on direct commits, before
         // acknowledging the new text. Start fresh words in preedit so their
         // keys stay together, and use observed text for explicit re-edits.
-        preeditWordStarts_ = immediateRequested_ &&
-                            (g_strcmp0(client, "gtk3-im:org.mozilla.firefox") == 0 ||
-                             g_strcmp0(client, "gtk3-im:firefox") == 0);
+        preeditWordStarts_ = immediateRequested_ && client && viet::policyFor(client).preeditNewWords;
         if (preeditWordStarts_) {
             trace("policy=preedit-retone");
         }

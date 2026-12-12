@@ -36,7 +36,8 @@ foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           changed-word-append changed-word-backspace
                           delayed-caret caret-move-and-type confirmed-caret-move
                           vscode-retone vscode-default vscode-immediate vscode-other-id
-                          overlapping-tones delayed-raw-restore unconfirmed-literal)
+                          overlapping-tones delayed-raw-restore unconfirmed-literal
+                          firefox-dbus firefox-ibus)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
 endforeach()
 set_tests_properties(testdelivery-reordered-report PROPERTIES TIMEOUT 5)

@@ -202,6 +202,12 @@ int main() {
     testReportOrder();
     const auto chrome = policyFor("com.google.Chrome");
     const auto firefox = policyFor("org.mozilla.firefox");
+    check(!firefox.preeditNewWords && policyFor("org.mozilla.firefox", true).preeditNewWords &&
+              policyFor("gtk3-im:org.mozilla.firefox").preeditNewWords &&
+              policyFor("gtk3-im:firefox").preeditNewWords &&
+              !policyFor("gtk3-im:firefox-other").preeditNewWords &&
+              !policyFor("firefox-bin", true).preeditNewWords,
+          "GTK Firefox starts new words in preedit on tested module routes");
     const auto generic = policyFor("unknown");
     for (auto app : {"code", "org.kde.konsole", "soffice.bin", "libreoffice-startcenter"}) {
         check(policyFor(app).preeditOnly, app);

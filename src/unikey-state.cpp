@@ -599,11 +599,21 @@ void UnikeyState::observeCursor() {
 void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey) {
     const auto sym = normalizedKey(keyEvent.rawKey().sym());
     auto state = keyEvent.rawKey().states();
+    const auto policy = clientPolicy();
+    const auto flags = ic_->capabilityFlags();
+    const bool preeditNewWords = allowImmediateCommitForThisKey && policy.preeditNewWords &&
+                                 flags.test(CapabilityFlag::Preedit) &&
+                                 !flags.test(CapabilityFlag::Url);
 
     // Ordinary preedit is owned by the input context until commit or reset.
     // A delayed cursor update for the last commit can arrive mid-composition.
-    if (allowImmediateCommitForThisKey ||
-        (*engine_->config().modifySurroundingText && !clientPolicy().preeditOnly)) {
+    if (preeditNewWords) {
+        if (!editor_.composing()) {
+            observeCursor();
+        }
+        allowImmediateCommitForThisKey = editor_.history().active();
+    } else if (allowImmediateCommitForThisKey ||
+               (*engine_->config().modifySurroundingText && !policy.preeditOnly)) {
         observeCursor();
     }
 
@@ -685,8 +695,8 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         // A collapsed snapshot after Select All can be indistinguishable
         // from a caret at the end of the word. Let the client replace its
         // selection with this first key, without deleting the preceding word.
-        if (!selectionPending_) {
-            tryReeditImmediateFromSurrounding(sym);
+        if (!selectionPending_ && tryReeditImmediateFromSurrounding(sym)) {
+            allowImmediateCommitForThisKey = true;
         }
         selectionPending_ = false;
         const bool rawSpace = state.test(KeyState::Shift) || rawAsciiRebuiltFromSurrounding_;
