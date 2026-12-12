@@ -22,11 +22,12 @@ def main(url):
     proxy = WebKit2.NetworkProxySettings.new("http://127.0.0.1:1", ["127.0.0.1"])
     context.get_website_data_manager().set_network_proxy_settings(WebKit2.NetworkProxyMode.CUSTOM, proxy)
     view = WebKit2.WebView.new_with_context(context)
-    if os.environ.get("LAB_WEBKIT_ADAPTER") == "1":
+    adapter = os.environ.get("LAB_WEBKIT_ADAPTER")
+    if adapter in ("1", "trace"):
         sys.path.insert(0, str(Path(__file__).with_name("webkit-fixes")))
         from gtk_context import install
 
-        install(view)
+        install(view, trace=adapter == "trace")
         print("Using the lab's WebKitGTK surrounding-delete adapter")
     window = Gtk.Window(title="WebKitGTK input lab")
     window.set_default_size(800, 600)

@@ -14,6 +14,19 @@ scripts/test-input-lab.sh --app webkit --field input --module wayland --module f
 LAB_WEBKIT_ADAPTER=1 scripts/test-input-lab.sh --app webkit --field input --module wayland --module fcitx --module ibus
 ```
 
+The adapter converts the GTK deletion range from Unicode characters to UTF-16
+using the current WebKit snapshot. Its isolated regression opens WebKit under
+Xvfb, requests deletion through GTK and checks the resulting WebKit snapshots.
+It covers BMP text, ranges crossing or containing an emoji, selections,
+out-of-range requests and password fields. Use system Python with GTK3 and
+WebKitGTK 4.1 introspection and put Xvfb on the path or set `XVFB`.
+[WebKit deletion signal](https://webkitgtk.org/reference/webkit2gtk/stable/signal.InputMethodContext.delete-surrounding.html)
+
+```sh
+PYTHONPATH="$PWD/scripts/browser:$PWD/scripts/input-lab" \
+  dbus-run-session -- /usr/bin/python3 -B scripts/input-lab/webkit-fixes/test-gtk-context.py
+```
+
 Use real caret navigation to verify that the client supplies a fresh snapshot
 before replacing a previously committed tone.
 
@@ -26,6 +39,12 @@ LAB_WEBKIT_ADAPTER=1 VNI_HOST=ibus scripts/test-input-lab.sh --vni --ibus-immedi
 
 The adapter is confined to the lab. A same-tick replacement of a focused
 editable can still preserve an old composition or surrounding snapshot in
-WebKit. The preedit replacement case reproduces this independently of deletion.
-The native Wayland transport can also fail immediate composition even when
-individual deletion probes pass.
+WebKit. Set `LAB_WEBKIT_ADAPTER=trace` to record input context focus, reset,
+preedit and surrounding notifications in the WebKit client log with no typed
+text. The preedit replacement case reproduces the missed focus independently
+of deletion.
+
+```sh
+LAB_WEBKIT_ADAPTER=trace scripts/test-input-lab.sh --vni --preedit --app webkit \
+  --module fcitx --field input --operation preedit-after-field-replacement
+```
