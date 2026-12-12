@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "edit-plan.h"
+#include "edit-session.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -20,9 +21,42 @@ void expect(Edit edit, Action action, size_t remove, std::string_view insert,
           description);
 }
 
+void testSession() {
+    EditSession session;
+    session.update("w", {FcitxKey_w}, 0);
+    session.update("wa", {FcitxKey_w, FcitxKey_a});
+    check(session.restorePrefix("w", [](const auto &keys) {
+        check(keys.size() == 1 && keys.front().passThrough, "literal W survives replay");
+        return "w";
+    }), "restore previous spelling");
+    check(session.snapshotCount() == 1, "discard undone history");
+
+    session.clearWord();
+    session.seed({{FcitxKey_m}, {FcitxKey_None, false, 42}}, 1);
+    session.update("mà", {FcitxKey_m, FcitxKey_2});
+    check(session.restore([](const auto &keys) {
+        check(keys.size() == 3 && keys[1].rebuilt == 42 &&
+                  keys[2].sym == FcitxKey_2, "append after rebuilt vowel");
+        return "mà";
+    }), "replay seeded word");
+    check(!session.restorePrefix("m", [](const auto &) { return "a"; }),
+          "reject same-length replay with different text");
+    check(session.word() == "mà" && session.strokeCount() == 3,
+          "failed search preserves history");
+
+    const auto space = [](unsigned char c) { return c == ' '; };
+    session.remember("mà  ", space);
+    session.clearWord();
+    check(!session.active() && session.fallback() == "mà" &&
+              session.fallbackLength() == 2, "retain one word across boundary");
+    session.remember("a b", space);
+    check(session.fallback().empty(), "reject multiword recovery");
+}
+
 } // namespace
 
 int main() {
+    testSession();
     const auto chrome = policyFor("com.google.Chrome");
     const auto firefox = policyFor("org.mozilla.firefox");
     const auto generic = policyFor("unknown");

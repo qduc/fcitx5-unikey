@@ -94,6 +94,7 @@ void printCases() {
     std::cout << " 37: LibreOffice disables immediate commit fallback to preedit\n";
     std::cout << " 38: Immediate re-edit preserves rebuilt Vietnamese chars\n";
     std::cout << " 39: Immediate BackSpace preserves prefix when deleting tone-composed char\n";
+    std::cout << " 40: Rebuilt word survives BackSpace and retone until context reset\n";
 }
 
 void announceCase(int id) {
@@ -1320,6 +1321,35 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
 
             env.expect("ch");
             env.type("BackSpace");
+        }
+
+        if (shouldRunCase(selCopy, 40)) {
+            announceCase(40);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "False");
+            cfg.setValueByPath("InputMethod", "VNI");
+            configureUnikey(unikey, cfg);
+
+            env.resetIC();
+            env.setSurrounding("má", 2);
+            env.expect("mà");
+            env.type("2");
+            env.setSurrounding("mà", 2);
+            env.expect("màn");
+            env.type("n");
+            env.setSurrounding("màn", 3);
+            env.expect("mà");
+            env.type("BackSpace");
+            env.setSurrounding("mà", 2);
+            env.expect("mả");
+            env.type("3");
+
+            // The next field starts at the same cursor position.
+            env.resetIC();
+            env.setSurrounding("ca", 2);
+            env.expect("cá");
+            env.type("1");
         }
 
         instance->deactivate();

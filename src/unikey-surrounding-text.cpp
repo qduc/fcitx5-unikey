@@ -65,7 +65,7 @@ static void replayItemsToEngine(UnikeyInputContext &uic,
                                 const std::vector<RebuildItem> &items,
                                 UnikeyState *state,
                                 std::vector<KeySym> &keyStrokes,
-                                std::vector<UnikeyState::ImmediateCommitKeyStroke>
+                                std::vector<editing::Stroke>
                                     *replayStrokes = nullptr) {
     for (const auto &item : items) {
         if (item.isAscii) {
@@ -74,15 +74,14 @@ static void replayItemsToEngine(UnikeyInputContext &uic,
             keyStrokes.push_back(static_cast<KeySym>(item.ascii));
             if (replayStrokes) {
                 replayStrokes->push_back(
-                    {static_cast<KeySym>(item.ascii), false, false,
-                     vnl_nonVnChar});
+                    {static_cast<KeySym>(item.ascii), false});
             }
         } else {
             uic.rebuildChar(item.vn);
             state->syncState();
             if (replayStrokes) {
                 replayStrokes->push_back(
-                    {FcitxKey_None, false, true, item.vn});
+                    {FcitxKey_None, false, item.vn});
             }
         }
     }
@@ -277,6 +276,8 @@ void UnikeyState::rebuildFromSurroundingText() {
 }
 
 size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
+    const auto &lastWord = session_.fallback();
+    const auto lastLength = session_.fallbackLength();
     // Reset transient stale marker for this attempt.
     lastSurroundingRebuildWasStale_ = false;
 
@@ -306,11 +307,11 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     // If we have a recent immediate-commit word but the app reports completely
     // empty surrounding text, it is very likely a stale snapshot (observed in
     // some browsers). Mark as stale so rebuildPreedit() can try the
-    // lastImmediateWord_ fallback.
-    if (deleteSurrounding && !lastImmediateWord_.empty() && text.empty()) {
+    // lastWord fallback.
+    if (deleteSurrounding && !lastWord.empty() && text.empty()) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildStateFromSurrounding] Surrounding text empty while lastImmediateWord=\""
-            << lastImmediateWord_ << "\", treating as stale";
+            << lastWord << "\", treating as stale";
         lastSurroundingRebuildWasStale_ = true;
         return 0;
     }
@@ -368,33 +369,33 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     // text doesn't match it, the surrounding text is likely stale (e.g. Firefox
     // after commit). In that case, do NOT delete/rebuild from surrounding.
     // We'll try a safer fallback path in rebuildPreedit().
-    if (deleteSurrounding && !lastImmediateWord_.empty()) {
+    if (deleteSurrounding && !lastWord.empty()) {
         const std::string wordUtf8(&*segmentStart, std::distance(segmentStart, end));
         if (wordUtf8.empty()) {
             FCITX_UNIKEY_DEBUG()
                 << "[rebuildStateFromSurrounding] Surrounding word empty while lastImmediateWord=\""
-                << lastImmediateWord_ << "\", treating as stale";
+                << lastWord << "\", treating as stale";
             lastSurroundingRebuildWasStale_ = true;
             return 0;
         }
 
-        if (wordUtf8 != lastImmediateWord_) {
+        if (wordUtf8 != lastWord) {
             // Detect stale surrounding snapshots that are likely *truncated*
             // versions of the last committed word (common in Firefox timing
             // issues). In that case, rebuilding/deleting based on surrounding
             // may delete too little and corrupt text.
             const bool lastStartsWithSurrounding =
-                lastImmediateWord_.size() > wordUtf8.size() &&
-                lastImmediateWord_.compare(0, wordUtf8.size(), wordUtf8) == 0;
+                lastWord.size() > wordUtf8.size() &&
+                lastWord.compare(0, wordUtf8.size(), wordUtf8) == 0;
             const bool lastEndsWithSurrounding =
-                lastImmediateWord_.size() > wordUtf8.size() &&
-                lastImmediateWord_.compare(lastImmediateWord_.size() - wordUtf8.size(),
+                lastWord.size() > wordUtf8.size() &&
+                lastWord.compare(lastWord.size() - wordUtf8.size(),
                                            wordUtf8.size(), wordUtf8) == 0;
 
             if (lastStartsWithSurrounding || lastEndsWithSurrounding) {
                 FCITX_UNIKEY_DEBUG()
                     << "[rebuildStateFromSurrounding] Surrounding word looks truncated (got=\""
-                    << wordUtf8 << "\", last=\"" << lastImmediateWord_
+                    << wordUtf8 << "\", last=\"" << lastWord
                     << "\"), treating as stale";
                 lastSurroundingRebuildWasStale_ = true;
                 return 0;
@@ -403,38 +404,38 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
             // Same character length but different content strongly implies a
             // stale snapshot of the SAME word (e.g. the app still reports the
             // pre-tone "ca" right after we committed "cá"). A real cursor move
-            // or navigation would have cleared lastImmediateWord_, so a
+            // or navigation would have cleared lastWord, so a
             // same-length divergence here is staleness, not a different word.
             // Replaying the stale text would re-run conversion and, for a
             // repeated tone key, re-apply the tone ("cá") instead of undoing it
             // ("ca1"); it can also delete the wrong number of characters.
             // Fall back to the internally tracked word instead.
-            if (wordLength == lastImmediateWordCharCount_) {
+            if (wordLength == lastLength) {
                 FCITX_UNIKEY_DEBUG()
                     << "[rebuildStateFromSurrounding] Surrounding word same length but differs (got=\""
-                    << wordUtf8 << "\", last=\"" << lastImmediateWord_
+                    << wordUtf8 << "\", last=\"" << lastWord
                     << "\"), treating as stale";
                 lastSurroundingRebuildWasStale_ = true;
                 return 0;
             }
 
-            // If surrounding is longer but ends with lastImmediateWord_, trust
+            // If surrounding is longer but ends with lastWord, trust
             // surrounding (it has more context, important for tone placement).
             const bool surroundingEndsWithLast =
-                wordUtf8.size() > lastImmediateWord_.size() &&
-                wordUtf8.compare(wordUtf8.size() - lastImmediateWord_.size(),
-                                 lastImmediateWord_.size(),
-                                 lastImmediateWord_) == 0;
+                wordUtf8.size() > lastWord.size() &&
+                wordUtf8.compare(wordUtf8.size() - lastWord.size(),
+                                 lastWord.size(),
+                                 lastWord) == 0;
             if (surroundingEndsWithLast) {
                 FCITX_UNIKEY_DEBUG()
                     << "[rebuildStateFromSurrounding] Surrounding word has extra prefix (got=\""
-                    << wordUtf8 << "\", last=\"" << lastImmediateWord_
+                    << wordUtf8 << "\", last=\"" << lastWord
                     << "\"), accepting surrounding";
             } else {
                 if (clientPolicy().delayedSurrounding || clientPolicy().preeditOnly) {
                     FCITX_UNIKEY_DEBUG()
                         << "[rebuildStateFromSurrounding] Known unreliable app with mismatching surrounding (got=\""
-                        << wordUtf8 << "\", last=\"" << lastImmediateWord_
+                        << wordUtf8 << "\", last=\"" << lastWord
                         << "\"), treating as stale";
                     lastSurroundingRebuildWasStale_ = true;
                     return 0;
@@ -444,7 +445,7 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
                 // and the surrounding word is authoritative.
                 FCITX_UNIKEY_DEBUG()
                     << "[rebuildStateFromSurrounding] Surrounding word differs from lastImmediateWord (got=\""
-                    << wordUtf8 << "\", last=\"" << lastImmediateWord_
+                    << wordUtf8 << "\", last=\"" << lastWord
                     << "\"), accepting surrounding";
             }
         }
@@ -462,10 +463,9 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     // ASCII, remember that the displayed preedit may be a converted view of
     // external raw text; the next key decides whether to keep editing that
     // converted view or restore the original raw word before committing.
-    std::vector<ImmediateCommitKeyStroke> replayStrokes;
+    std::vector<editing::Stroke> replayStrokes;
     replayItemsToEngine(uic_, items, this, keyStrokes_, &replayStrokes);
-    setRebuiltImmediateReplayStrokes(std::move(replayStrokes),
-                                     keyStrokes_.size());
+    session_.seed(std::move(replayStrokes), keyStrokes_.size());
     rawAsciiRebuiltFromSurrounding_ = allItemsAreAscii(items);
 
     if (deleteSurrounding) {
@@ -478,6 +478,8 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
 }
 
 size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, KeySym upcomingSym) {
+    const auto &lastWord = session_.fallback();
+    const auto lastLength = session_.fallbackLength();
     (void)upcomingSym;
 
     // Don't rebuild if there's an active selection
@@ -485,17 +487,17 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
         return 0;
     }
 
-    if (lastImmediateWord_.empty() || lastImmediateWordCharCount_ == 0 ||
-        lastImmediateWordCharCount_ > MAX_LENGTH_VNWORD) {
+    if (lastWord.empty() || lastLength == 0 ||
+        lastLength > MAX_LENGTH_VNWORD) {
         return 0;
     }
 
     // Parse the last immediate word into rebuild items.
     std::vector<RebuildItem> items;
-    items.reserve(lastImmediateWordCharCount_ + 1);
+    items.reserve(lastLength + 1);
 
-    auto it = lastImmediateWord_.begin();
-    auto end = lastImmediateWord_.end();
+    auto it = lastWord.begin();
+    auto end = lastWord.end();
     while (it != end) {
         uint32_t unicode = 0;
         auto next = utf8::getNextChar(it, end, &unicode);
@@ -515,24 +517,23 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
     }
 
     FCITX_UNIKEY_DEBUG() << "[rebuildStateFromLastImmediateWord] Rebuilding from \""
-                         << lastImmediateWord_ << "\" items=" << items.size();
+                         << lastWord << "\" items=" << items.size();
 
     // Reset local composing buffer and engine state before rebuilding.
     uic_.resetBuf();
     preeditStr_.clear();
     keyStrokes_.clear();
 
-    std::vector<ImmediateCommitKeyStroke> replayStrokes;
+    std::vector<editing::Stroke> replayStrokes;
     replayItemsToEngine(uic_, items, this, keyStrokes_, &replayStrokes);
-    setRebuiltImmediateReplayStrokes(std::move(replayStrokes),
-                                     keyStrokes_.size());
+    session_.seed(std::move(replayStrokes), keyStrokes_.size());
 
     if (deleteSurrounding) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildStateFromLastImmediateWord] Deleting surrounding text: -"
-            << lastImmediateWordCharCount_ << " " << lastImmediateWordCharCount_;
-        deleteSurroundingTextTracked(-static_cast<int>(lastImmediateWordCharCount_),
-                                     static_cast<int>(lastImmediateWordCharCount_));
+            << lastLength << " " << lastLength;
+        deleteSurroundingTextTracked(-static_cast<int>(lastLength),
+                                     static_cast<int>(lastLength));
     }
 
     return items.size();
@@ -560,6 +561,7 @@ size_t UnikeyState::rebuildStateFromLastImmediateWord(bool deleteSurrounding, Ke
  *       surrounding text updates.
  */
 void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
+    const auto &lastWord = session_.fallback();
     // Also enable this path for immediate commit.
     // NOTE: When surroundingTextUnreliable_ is true, immediateCommitMode() is
     // intentionally disabled. We still want to *probe* surrounding text to
@@ -590,8 +592,8 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
 
     // Firefox-specific path: prioritize internal state over surrounding text.
     // Firefox's surrounding text is unreliable on Wayland, so we use our
-    // tracked lastImmediateWord_ as the primary rebuild source.
-    if (clientPolicy().delayedSurrounding && !lastImmediateWord_.empty()) {
+    // tracked lastWord as the primary rebuild source.
+    if (clientPolicy().delayedSurrounding && !lastWord.empty()) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildPreedit] Firefox mode: rebuilding from internal state first";
         const size_t fallbackLen =
@@ -607,7 +609,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildPreedit] Firefox internal rebuild failed, trying surrounding";
     }
-    if (clientPolicy().delayedSurrounding && lastImmediateWord_.empty() &&
+    if (clientPolicy().delayedSurrounding && lastWord.empty() &&
         *engine_->config().immediateCommit) {
         return;
     }
@@ -617,12 +619,12 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
     // count consecutive successes to recover.
     if (surroundingTextUnreliable_) {
         // Even in unreliable mode, we can still support VNI tone/shape keys
-        // by rebuilding from our own lastImmediateWord_ history (instead of
+        // by rebuilding from our own lastWord history (instead of
         // trusting the application's surrounding snapshot). This enables fast
         // typing scenarios where surrounding updates lag behind.
         if (*engine_->config().immediateCommit &&
             *engine_->config().im == UkVni &&
-            !lastImmediateWord_.empty()) {
+            !lastWord.empty()) {
             const bool isDigit =
                 (upcomingSym >= FcitxKey_0 && upcomingSym <= FcitxKey_9) ||
                 (upcomingSym >= FcitxKey_KP_0 && upcomingSym <= FcitxKey_KP_9);
@@ -682,7 +684,7 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
     // this is likely an app (e.g. Firefox) returning stale/empty surrounding
     // right after commit. Use the last committed word as a safer rewrite
     // source.
-    if (lastSurroundingRebuildWasStale_ && !lastImmediateWord_.empty()) {
+    if (lastSurroundingRebuildWasStale_ && !lastWord.empty()) {
         FCITX_UNIKEY_DEBUG()
             << "[rebuildPreedit] Surrounding rebuild failed; trying lastImmediateWord fallback";
         size_t fallbackLen = rebuildStateFromLastImmediateWord(true, upcomingSym);
@@ -722,9 +724,9 @@ void UnikeyState::rebuildPreedit(KeySym upcomingSym) {
                 << "[rebuildPreedit] Failure threshold reached; marking surrounding unreliable";
             surroundingTextUnreliable_ = true;
         }
-    } else if (lastSurroundingRebuildWasStale_ && lastImmediateWord_.empty()) {
+    } else if (lastSurroundingRebuildWasStale_ && lastWord.empty()) {
         // Staleness detected but no fallback word available. This could
-        // indicate a problematic app even without lastImmediateWord_. Count
+        // indicate a problematic app even without lastWord. Count
         // it as a failure.
         surroundingFailureCount_++;
         surroundingSuccessCount_ = 0;

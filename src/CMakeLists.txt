@@ -1,4 +1,4 @@
-add_library(unikey-editing STATIC client-policy.cpp edit-plan.cpp)
+add_library(unikey-editing STATIC client-policy.cpp edit-plan.cpp edit-session.cpp)
 target_link_libraries(unikey-editing PUBLIC Fcitx5::Utils)
 target_include_directories(unikey-editing PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

@@ -169,13 +169,13 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     // Special-case: when surrounding text has been marked unreliable, we
     // generally fall back to preedit for safety. However, for VNI tone/shape
     // keys (digits) we can still safely rewrite using our internal
-    // lastImmediateWord_ history, without relying on the application's
+    // session_.fallback() history, without relying on the application's
     // surrounding snapshot.
     if (!allowImmediateCommitForThisKey && surroundingTextUnreliable_ &&
         !clientPolicy().preeditOnly &&
         *this->engine_->config().immediateCommit &&
         (*this->engine_->config().im == UkVni) &&
-        !lastImmediateWord_.empty()) {
+        !session_.fallback().empty()) {
         const auto sym = keyEvent.rawKey().sym();
         const bool isDigit =
             (sym >= FcitxKey_0 && sym <= FcitxKey_9) ||
@@ -251,14 +251,7 @@ void UnikeyState::reset() {
 }
 
 void UnikeyState::clearImmediateCommitHistory() {
-    clearImmediateCommitSession();
-
-    // Clear history used only for immediate-commit surrounding rewrite.
-    // This is intended for InputContextReset / focus changes where the
-    // surrounding context is no longer related to the last committed word.
-    lastImmediateWord_.clear();
-    lastImmediateWordCharCount_ = 0;
-    recordNextCommitAsImmediateWord_ = false;
+    session_ = {};
     lastSurroundingRebuildWasStale_ = false;
 
     // On focus change, give the new context a fresh chance. The new
@@ -293,24 +286,11 @@ bool UnikeyState::restorePreeditToRawAvailableHistory() {
         return restorePreeditToRawKeystrokesIfAvailable();
     }
 
-    if (!restoreImmediateCommitSession()) {
+    if (!session_.restore(replayComposition())) {
         return false;
     }
 
     return restorePreeditToRawKeystrokesIfAvailable();
-}
-
-void UnikeyState::clearImmediateCommitSession() {
-    immediateCommitWord_.clear();
-    immediateCommitWordCharCount_ = 0;
-    immediateCommitKeyStrokes_.clear();
-    immediateCommitSnapshots_.clear();
-    rebuiltImmediateReplayStrokes_.clear();
-    rebuiltImmediateReplayKeyStrokeCount_ = 0;
-}
-
-bool UnikeyState::hasImmediateCommitSession() const {
-    return !immediateCommitKeyStrokes_.empty() || !immediateCommitWord_.empty();
 }
 
 bool UnikeyState::hasActiveSelection(const SurroundingText &st) {
@@ -327,116 +307,27 @@ bool UnikeyState::canRewriteImmediateCommit() const {
            !clientPolicy().preeditOnly && !hasActiveSelection();
 }
 
-void UnikeyState::replayImmediateCommitKeyStroke(const ImmediateCommitKeyStroke &stroke) {
-    if (stroke.rebuiltVnChar) {
-        FCITX_UNIKEY_DEBUG() << "[replayImmediate] rebuildChar vn=" << stroke.vn;
-        uic_.rebuildChar(stroke.vn);
-        syncState();
-    } else if (stroke.passThrough) {
-        FCITX_UNIKEY_DEBUG() << "[replayImmediate] putChar sym=" << stroke.sym;
-        uic_.putChar(stroke.sym);
-        keyStrokes_.push_back(stroke.sym);
-        syncState(stroke.sym);
-    } else {
-        FCITX_UNIKEY_DEBUG() << "[replayImmediate] filter sym=" << stroke.sym;
-        uic_.filter(stroke.sym);
-        keyStrokes_.push_back(stroke.sym);
-        syncState(stroke.sym);
-    }
-}
-
-void UnikeyState::setRebuiltImmediateReplayStrokes(
-    std::vector<ImmediateCommitKeyStroke> strokes,
-    size_t keyStrokeCount) {
-    rebuiltImmediateReplayStrokes_ = std::move(strokes);
-    rebuiltImmediateReplayKeyStrokeCount_ = keyStrokeCount;
-}
-
-bool UnikeyState::restoreImmediateCommitSession() {
-    if (!hasImmediateCommitSession()) {
-        return false;
-    }
-
-    return restoreImmediateCommitStrokes(immediateCommitKeyStrokes_);
-}
-
-bool UnikeyState::restoreImmediateCommitStrokes(
-    const std::vector<ImmediateCommitKeyStroke> &strokes,
-    const std::string *expectedVisibleText) {
-    uic_.resetBuf();
-    preeditStr_.clear();
-    keyStrokes_.clear();
-
-    for (const auto &stroke : strokes) {
-        replayImmediateCommitKeyStroke(stroke);
-    }
-    if (expectedVisibleText && preeditStr_ != *expectedVisibleText) {
-        return false;
-    }
-
-    immediateCommitKeyStrokes_ = strokes;
-    rebuiltImmediateReplayStrokes_ = immediateCommitKeyStrokes_;
-    rebuiltImmediateReplayKeyStrokeCount_ = keyStrokes_.size();
-    return true;
-}
-
-void UnikeyState::recordImmediateCommitSnapshot() {
-    if (immediateCommitWord_.empty() || immediateCommitKeyStrokes_.empty()) {
-        return;
-    }
-
-    if (!immediateCommitSnapshots_.empty() &&
-        immediateCommitSnapshots_.back().visibleText == immediateCommitWord_) {
-        immediateCommitSnapshots_.back().strokes = immediateCommitKeyStrokes_;
-        return;
-    }
-
-    immediateCommitSnapshots_.push_back(
-        {immediateCommitWord_, immediateCommitKeyStrokes_});
-}
-
-bool UnikeyState::restoreImmediateCommitSnapshot(
-    const std::string &visibleText) {
-    for (int i = static_cast<int>(immediateCommitSnapshots_.size()) - 1;
-         i >= 0; --i) {
-        if (immediateCommitSnapshots_[i].visibleText != visibleText) {
-            continue;
+editing::EditSession::Replay UnikeyState::replayComposition() {
+    return [this](const editing::EditSession::Strokes &strokes) -> std::string_view {
+        uic_.resetBuf();
+        preeditStr_.clear();
+        keyStrokes_.clear();
+        for (const auto &stroke : strokes) {
+            if (stroke.rebuilt) {
+                uic_.rebuildChar(static_cast<VnLexiName>(*stroke.rebuilt));
+                syncState();
+                continue;
+            }
+            if (stroke.passThrough) {
+                uic_.putChar(stroke.sym);
+            } else {
+                uic_.filter(stroke.sym);
+            }
+            keyStrokes_.push_back(stroke.sym);
+            syncState(stroke.sym);
         }
-
-        if (!restoreImmediateCommitStrokes(immediateCommitSnapshots_[i].strokes,
-                                           &visibleText)) {
-            return false;
-        }
-        immediateCommitSnapshots_.resize(i + 1);
-        immediateCommitWord_ = preeditStr_;
-        const size_t charLen = utf8::lengthValidated(preeditStr_);
-        immediateCommitWordCharCount_ =
-            charLen == utf8::INVALID_LENGTH ? 0 : charLen;
-        return true;
-    }
-
-    return false;
-}
-
-bool UnikeyState::deriveImmediateCommitSnapshotForVisibleText(
-    const std::string &visibleText) {
-    for (int remIdx = static_cast<int>(immediateCommitKeyStrokes_.size()) - 1;
-         remIdx >= 0; --remIdx) {
-        auto candidate = immediateCommitKeyStrokes_;
-        candidate.erase(candidate.begin() + remIdx);
-        if (!restoreImmediateCommitStrokes(candidate, &visibleText)) {
-            continue;
-        }
-
-        immediateCommitWord_ = preeditStr_;
-        const size_t charLen = utf8::lengthValidated(preeditStr_);
-        immediateCommitWordCharCount_ =
-            charLen == utf8::INVALID_LENGTH ? 0 : charLen;
-        recordImmediateCommitSnapshot();
-        return true;
-    }
-
-    return false;
+        return preeditStr_;
+    };
 }
 
 // Firefox on Wayland can report the state preceding an IME edit until the
@@ -452,7 +343,7 @@ void UnikeyState::scheduleFirefoxRefresh() {
     firefoxRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
         [this](EventSourceTime *, uint64_t) {
-            if (ic_->hasFocus() && hasImmediateCommitSession() &&
+            if (ic_->hasFocus() && session_.active() &&
                 canRewriteImmediateCommit()) {
                 ic_->commitString("");
             }
@@ -545,7 +436,7 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
     if (!isDigit) {
         return false;
     }
-    if (hasImmediateCommitSession() || !uic_.isAtWordBeginning()) {
+    if (session_.active() || !uic_.isAtWordBeginning()) {
         return false;
     }
     if (clientPolicy().preeditOnly ||
@@ -563,77 +454,11 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
 
     // Establish the immediate session so commitImmediateDiff() treats the
     // rebuilt word as the existing text to rewrite.
-    updateImmediateCommitSessionFromPreedit();
+    session_.update(preeditStr_, keyStrokes_);
     FCITX_UNIKEY_DEBUG()
         << "[reedit] Rebuilt preceding word \"" << preeditStr_ << "\" ("
         << wordLen << " chars) from surrounding for VNI modifier " << sym;
     return true;
-}
-
-void UnikeyState::updateImmediateCommitSessionFromPreedit(int forcePassThroughIndex) {
-    const size_t charLen = utf8::lengthValidated(preeditStr_);
-    if (preeditStr_.empty() || charLen == utf8::INVALID_LENGTH) {
-        clearImmediateCommitSession();
-        return;
-    }
-
-    immediateCommitWord_ = preeditStr_;
-    immediateCommitWordCharCount_ = charLen;
-    std::vector<ImmediateCommitKeyStroke> updatedStrokes;
-    if (!rebuiltImmediateReplayStrokes_.empty() &&
-        keyStrokes_.size() >= rebuiltImmediateReplayKeyStrokeCount_) {
-        updatedStrokes = rebuiltImmediateReplayStrokes_;
-        for (size_t i = rebuiltImmediateReplayKeyStrokeCount_;
-             i < keyStrokes_.size(); ++i) {
-            const auto sym = keyStrokes_[i];
-            const bool preservePassThrough =
-                static_cast<int>(i) == forcePassThroughIndex;
-            updatedStrokes.push_back(
-                {sym, preservePassThrough, false, vnl_nonVnChar});
-        }
-        immediateCommitKeyStrokes_ = std::move(updatedStrokes);
-        recordImmediateCommitSnapshot();
-        return;
-    }
-
-    std::vector<KeySym> previousKeySyms;
-    previousKeySyms.reserve(immediateCommitKeyStrokes_.size());
-    for (const auto &stroke : immediateCommitKeyStrokes_) {
-        if (!stroke.rebuiltVnChar) {
-            previousKeySyms.push_back(stroke.sym);
-        }
-    }
-    if (!immediateCommitKeyStrokes_.empty() &&
-        keyStrokes_.size() >= previousKeySyms.size() &&
-        std::equal(previousKeySyms.begin(), previousKeySyms.end(),
-                   keyStrokes_.begin())) {
-        updatedStrokes = immediateCommitKeyStrokes_;
-        for (size_t i = previousKeySyms.size(); i < keyStrokes_.size(); ++i) {
-            const auto sym = keyStrokes_[i];
-            const bool preservePassThrough =
-                static_cast<int>(i) == forcePassThroughIndex;
-            updatedStrokes.push_back(
-                {sym, preservePassThrough, false, vnl_nonVnChar});
-        }
-        immediateCommitKeyStrokes_ = std::move(updatedStrokes);
-        recordImmediateCommitSnapshot();
-        return;
-    }
-
-    updatedStrokes.reserve(keyStrokes_.size());
-    for (size_t i = 0; i < keyStrokes_.size(); ++i) {
-        const auto sym = keyStrokes_[i];
-        const bool preservePassThrough =
-            static_cast<int>(i) == forcePassThroughIndex ||
-            (i < immediateCommitKeyStrokes_.size() &&
-             !immediateCommitKeyStrokes_[i].rebuiltVnChar &&
-             immediateCommitKeyStrokes_[i].sym == sym &&
-             immediateCommitKeyStrokes_[i].passThrough);
-        updatedStrokes.push_back(
-            {sym, preservePassThrough, false, vnl_nonVnChar});
-    }
-    immediateCommitKeyStrokes_ = std::move(updatedStrokes);
-    recordImmediateCommitSnapshot();
 }
 
 editing::Snapshot UnikeyState::editSnapshot() const {
@@ -649,13 +474,13 @@ void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
     const auto change = editing::classifyCursor(
         snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
-        hasImmediateCommitSession(), immediateCommitWord_, preeditStr_);
+        session_.active(), session_.word(), preeditStr_);
     if (change == editing::CursorChange::Ignore) {
         return;
     }
     if (change == editing::CursorChange::Moved &&
         (!keyStrokes_.empty() || !preeditStr_.empty() ||
-         !lastImmediateWord_.empty() || hasImmediateCommitSession())) {
+         !session_.fallback().empty() || session_.active())) {
         clearImmediateCommitHistory();
         reset();
     }
@@ -701,7 +526,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         keyEvent.rawKey().check(FcitxKey_Shift_R)) {
         // If we don't have any buffered keystrokes, there is nothing meaningful
         // to restore. Avoid arming the Shift+Shift sequence in that case.
-        if (keyStrokes_.empty() && !hasImmediateCommitSession()) {
+        if (keyStrokes_.empty() && !session_.active()) {
             lastShiftPressed_ = FcitxKey_None;
             return;
         }
@@ -749,18 +574,18 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             FCITX_UNIKEY_DEBUG() << "[preedit] BackSpace in immediate commit mode";
             if (!canRewriteImmediateCommit()) {
                 expectedCursor_ = -1;
-                clearImmediateCommitSession();
+                session_.clearWord();
                 reset();
                 return;
             }
-            if (!hasImmediateCommitSession()) {
+            if (!session_.active()) {
                 expectedCursor_ = -1;
                 reset();
                 return;
             }
 
-            const std::string oldWord = immediateCommitWord_;
-            restoreImmediateCommitSession();
+            const std::string oldWord = session_.word();
+            session_.restore(replayComposition());
             auto currentLen = utf8::lengthValidated(preeditStr_);
             if (currentLen == utf8::INVALID_LENGTH) {
                 currentLen = 0;
@@ -769,25 +594,21 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             FCITX_UNIKEY_DEBUG()
                 << "[backspace] immediate-commit visible-state, currentLen="
                 << currentLen << " strokes="
-                << immediateCommitKeyStrokes_.size()
-                << " snapshots=" << immediateCommitSnapshots_.size();
+                << session_.strokeCount()
+                << " snapshots=" << session_.snapshotCount();
 
             const std::string target =
                 currentLen == 0 ? std::string()
                                 : removeLastUtf8Char(preeditStr_, currentLen);
-            bool restoredVisibleState = restoreImmediateCommitSnapshot(target);
-            if (!restoredVisibleState) {
-                restoredVisibleState =
-                    deriveImmediateCommitSnapshotForVisibleText(target);
-            }
-
+            const bool restoredVisibleState =
+                session_.restorePrefix(target, replayComposition());
             if (!restoredVisibleState) {
                 FCITX_UNIKEY_DEBUG()
                     << "[backspace] no known immediate state for target \""
                     << target << "\"; rewriting visible text and clearing session";
                 preeditStr_ = target;
                 commitImmediateDiff(oldWord, preeditStr_);
-                clearImmediateCommitSession();
+                session_.clearWord();
                 reset();
                 keyEvent.filterAndAccept();
                 return;
@@ -796,10 +617,10 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
             FCITX_UNIKEY_DEBUG()
                 << "[backspace] immediate-commit restored visible state \""
                 << preeditStr_ << "\" strokes="
-                << immediateCommitKeyStrokes_.size();
+                << session_.strokeCount();
 
             commitImmediateDiff(oldWord, preeditStr_);
-            updateImmediateCommitSessionFromPreedit();
+            session_.update(preeditStr_, keyStrokes_);
 
             reset();
             keyEvent.filterAndAccept();
@@ -895,9 +716,9 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         tryReeditImmediateFromSurrounding(sym);
 
         const bool immediateCommit = allowImmediateCommitForThisKey;
-        const std::string oldImmediateWord = immediateCommitWord_;
+        const std::string oldImmediateWord = session_.word();
         if (immediateCommit) {
-            restoreImmediateCommitSession();
+            session_.restore(replayComposition());
         }
 
         if (rawAsciiRebuiltFromSurrounding_ && sym != FcitxKey_space) {
@@ -928,7 +749,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                 keyStrokes_.push_back(sym);
                 syncState(sym);
                 commitImmediateDiff(oldImmediateWord, preeditStr_, sym);
-                updateImmediateCommitSessionFromPreedit(
+                session_.update(preeditStr_, keyStrokes_,
                     static_cast<int>(keyStrokes_.size()) - 1);
                 reset();
                 keyEvent.filterAndAccept();
@@ -968,7 +789,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                     commitImmediateDiff(oldImmediateWord, preeditStr_);
                 }
                 commitStringTracked(" ");
-                clearImmediateCommitSession();
+                session_.clearWord();
                 reset();
                 keyEvent.filterAndAccept();
                 return;
@@ -992,7 +813,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         if (immediateCommit) {
             FCITX_UNIKEY_DEBUG() << "[preedit] ImmediateCommit: applying \"" << preeditStr_ << "\"";
             commitImmediateDiff(oldImmediateWord, preeditStr_, sym);
-            updateImmediateCommitSessionFromPreedit();
+            session_.update(preeditStr_, keyStrokes_);
             reset();
             keyEvent.filterAndAccept();
             return;
@@ -1002,11 +823,6 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         if (!preeditStr_.empty()) {
             if (preeditStr_.back() == sym && isWordBreakSym(sym)) {
                 FCITX_UNIKEY_DEBUG() << "[preedit] Word break symbol detected, committing \"" << preeditStr_ << "\"";
-                // If we are in modifySurroundingText mode (even if immediateCommit is disabled),
-                // we should record this word to help detect stale surrounding text (e.g. in Firefox).
-                if (*this->engine_->config().modifySurroundingText) {
-                    // recordNextCommitAsImmediateWord_ = true;
-                }
                 commit();
                 keyEvent.filterAndAccept();
                 return;
@@ -1028,15 +844,8 @@ void UnikeyState::handleIgnoredKey() {
     uic_.filter(0);
     syncState();
 
-    // This is not an immediate-commit keystroke. Avoid using it as a rewrite
-    // source.
-    recordNextCommitAsImmediateWord_ = false;
-
-    // Since we are passing an ignored key to the application, the cursor context
-    // or text content may change unpredictably. Clear immediate word tracking.
-    clearImmediateCommitSession();
-    lastImmediateWord_.clear();
-    lastImmediateWordCharCount_ = 0;
+    // The application may move the caret or change the document.
+    session_ = {};
     lastSurroundingRebuildWasStale_ = false;
 
     commit();
@@ -1044,51 +853,8 @@ void UnikeyState::handleIgnoredKey() {
 }
 
 void UnikeyState::commit() {
-    // For Firefox, always record commits to maintain internal state for forward typing.
-    // For other apps, only record when explicitly requested.
-    bool shouldRecord = recordNextCommitAsImmediateWord_;
     if (clientPolicy().delayedSurrounding && immediateCommitMode()) {
-        shouldRecord = true;
-    }
-
-    if (shouldRecord) {
-        recordNextCommitAsImmediateWord_ = false;
-
-        // Strip trailing word break symbols (e.g. space) to extract the actual word.
-        // The surrounding text checking logic expects the "word" part to match.
-        std::string candidate = preeditStr_;
-        while (!candidate.empty()) {
-            unsigned char last = static_cast<unsigned char>(candidate.back());
-            if (last < 0x80 && isWordBreakSym(last)) {
-                candidate.pop_back();
-            } else {
-                break;
-            }
-        }
-
-        // Only keep a safe "word" as rewrite source.
-        // - Must be valid UTF-8
-        // - Must not contain word-break symbols (ASCII)
-        auto charLen = utf8::lengthValidated(candidate);
-        bool ok = (charLen != utf8::INVALID_LENGTH);
-        if (ok && !candidate.empty()) {
-            for (const auto &c : candidate) {
-                // Non-ASCII bytes are allowed (Vietnamese letters).
-                if (static_cast<unsigned char>(c) < 0x80) {
-                    if (isWordBreakSym(static_cast<unsigned char>(c))) {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-        }
-        if (ok && !candidate.empty()) {
-            lastImmediateWord_ = candidate;
-            lastImmediateWordCharCount_ = static_cast<size_t>(charLen);
-        } else {
-            lastImmediateWord_.clear();
-            lastImmediateWordCharCount_ = 0;
-        }
+        session_.remember(preeditStr_, isWordBreakSym);
     }
 
     if (!preeditStr_.empty()) {

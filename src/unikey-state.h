@@ -14,7 +14,7 @@
 #include <fcitx/surroundingtext.h>
 #include "edit-plan.h"
 #include "unikeyinputcontext.h"
-#include "vnlexi.h"
+#include "edit-session.h"
 #include <string>
 #include <vector>
 
@@ -25,18 +25,6 @@ class InputContext;
 
 class UnikeyState final : public InputContextProperty {
 public:
-    struct ImmediateCommitKeyStroke {
-        KeySym sym = FcitxKey_None;
-        bool passThrough = false;
-        bool rebuiltVnChar = false;
-        VnLexiName vn = vnl_nonVnChar;
-    };
-
-    struct ImmediateCommitSnapshot {
-        std::string visibleText;
-        std::vector<ImmediateCommitKeyStroke> strokes;
-    };
-
     UnikeyState(UnikeyEngine *engine, InputContext *ic);
     ~UnikeyState() = default;
 
@@ -62,7 +50,7 @@ public:
     // Transient flag set by rebuildStateFromSurrounding(): true if the rebuild
     // failed because surrounding text appears stale/truncated compared to the
     // last immediate-commit word. Used to decide whether it's appropriate to
-    // use the lastImmediateWord_ fallback.
+    // use the session_.fallback() fallback.
     bool lastSurroundingRebuildWasStale_ = false;
 
     // If surrounding text from the application is unreliable (e.g. Firefox
@@ -110,29 +98,14 @@ private:
 
     bool restorePreeditToRawKeystrokesIfAvailable();
     bool restorePreeditToRawAvailableHistory();
-    void clearImmediateCommitSession();
-    bool restoreImmediateCommitSession();
+    editing::EditSession::Replay replayComposition();
     bool canRewriteImmediateCommit() const;
     bool hasActiveSelection() const;
     static bool hasActiveSelection(const SurroundingText &st);
     void commitImmediateDiff(const std::string &oldWord,
                              const std::string &newWord,
                              KeySym fallbackSym = FcitxKey_None);
-    void updateImmediateCommitSessionFromPreedit(int forcePassThroughIndex = -1);
-    void recordImmediateCommitSnapshot();
-    bool restoreImmediateCommitSnapshot(const std::string &visibleText);
-    bool restoreImmediateCommitStrokes(
-        const std::vector<ImmediateCommitKeyStroke> &strokes,
-        const std::string *expectedVisibleText = nullptr);
-    bool deriveImmediateCommitSnapshotForVisibleText(
-        const std::string &visibleText);
-    bool hasImmediateCommitSession() const;
-    void replayImmediateCommitKeyStroke(const ImmediateCommitKeyStroke &stroke);
     bool tryReeditImmediateFromSurrounding(KeySym sym);
-    void setRebuiltImmediateReplayStrokes(
-        std::vector<ImmediateCommitKeyStroke> strokes,
-        size_t keyStrokeCount);
-
     // DEFERRED-DECISION flag. True when the visible preedit is a re-converted
     // view of external raw-ASCII text pulled from surrounding text. Rebuild
     // replays raw codes through uic_.filter(), so external "ca1" is displayed
@@ -140,7 +113,7 @@ private:
     // raw word ("ca1 "); if the next key edits the word, clear this flag and
     // continue normal converted composition.
     // Set only by rebuildStateFromSurrounding(), not by the internal
-    // lastImmediateWord_ fallback.
+    // session_.fallback() fallback.
     bool rawAsciiRebuiltFromSurrounding_ = false;
 
     // Set by Shift+Shift restoration in immediate-commit mode. The visible
@@ -149,22 +122,7 @@ private:
     // inserting the blank.
     bool restoreRawOnNextCommit_ = false;
 
-    // Last committed word in immediate-commit mode (UTF-8) and its character
-    // count (Unicode code points). Used as a safe fallback when surrounding
-    // text is temporarily stale/empty.
-    std::string lastImmediateWord_;
-    size_t lastImmediateWordCharCount_ = 0;
-    bool recordNextCommitAsImmediateWord_ = false;
-
-    // ImmediateCommit-owned current word. This lets ImmediateCommit rewrite
-    // text from internal keystroke history instead of app-reported surrounding
-    // text, which is unreliable in many applications.
-    std::string immediateCommitWord_;
-    size_t immediateCommitWordCharCount_ = 0;
-    std::vector<ImmediateCommitKeyStroke> immediateCommitKeyStrokes_;
-    std::vector<ImmediateCommitSnapshot> immediateCommitSnapshots_;
-    std::vector<ImmediateCommitKeyStroke> rebuiltImmediateReplayStrokes_;
-    size_t rebuiltImmediateReplayKeyStrokeCount_ = 0;
+    editing::EditSession session_;
 };
 
 } // namespace fcitx
