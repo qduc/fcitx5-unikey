@@ -646,6 +646,32 @@ void testDeferredInputInReplacedField(IBusBus *bus) {
     client.focusOut();
 }
 
+void testDeferredWordInput(IBusBus *bus, const char *engine) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, engine);
+    client.field("雪 ", 2, 2);
+    client.type("ca");
+    client.expectField("雪 ca", 4);
+    client.feedback(false);
+    client.type("n1");
+    client.key(IBUS_KEY_BackSpace);
+    client.type(" ");
+    client.expectField("雪 can", 5);
+    client.feedback(true);
+    client.report("雪 can", 5, 5);
+    client.expectField("雪 cá ", 5);
+
+    // Even a very fast burst must stay ordered behind the pending edit.
+    client.feedback(false);
+    client.type("ca12 a61 ca12 a61 ca12 a61 ");
+    client.expectField("雪 cá c", 6);
+    client.feedback(true);
+    client.report("雪 cá c", 6, 6);
+    client.expectField("雪 cá cà ấ cà ấ cà ấ ", 20);
+    client.focusOut();
+}
+
 void testCaretReturnsToPendingPosition(IBusBus *bus) {
     Client client(bus, true);
     client.focusIn();
@@ -794,6 +820,7 @@ int main() {
         std::cerr << "Testing " << engine << '\n';
         testImmediate(bus, engine);
         testFallback(bus, engine);
+        testDeferredWordInput(bus, engine);
     }
     testTelexImmediate(bus);
     testCoordinateOffsets(bus);

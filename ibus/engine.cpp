@@ -23,8 +23,8 @@ constexpr char independentName[] = "viet-vni";
 constexpr char telexImmediateName[] = "fcitx5-unikey-telex-immediate";
 constexpr char vniImmediateName[] = "fcitx5-unikey-vni-immediate";
 constexpr char independentImmediateName[] = "viet-vni-immediate";
-constexpr auto feedbackWaitMs = 30;
-constexpr auto maxDeferredKeys = 16;
+constexpr auto feedbackWaitMs = 60;
+constexpr auto maxDeferredKeys = 512;
 constexpr viet::Context preeditOnly{
     {true}, {{}, 0, 0, -1, false, false, false, false}, false};
 
@@ -137,7 +137,15 @@ public:
 
     bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0,
                   HorizontalMove move = HorizontalMove::None) {
-        const bool canDefer = event.type == viet::EventType::Text || event.type == viet::EventType::Restore;
+        // A modifier can still be queued behind the last visible consonant.
+        // Apply that modifier first so Backspace erases the visible letter.
+        // With no queued word, the client owns native Backspace as usual.
+        const bool queuedWord = !deferred_.empty() &&
+                                deferred_.back().event.type == viet::EventType::Text &&
+                                !composer_->boundary(deferred_.back().event.key);
+        const bool canDefer = event.type == viet::EventType::Text ||
+                              event.type == viet::EventType::Restore ||
+                              (event.type == viet::EventType::Backspace && queuedWord);
         if (!canDefer) {
             horizontalMove_ = HorizontalMove::None;
         }
@@ -182,6 +190,7 @@ public:
     }
 
     void drainDeferred(IBusEngine *engine) {
+        const auto queued = deferred_.size();
         while (!pending_ && !waitingForInitial_ && !deferred_.empty()) {
             const auto input = deferred_.front();
             deferred_.pop_front();
@@ -189,6 +198,12 @@ public:
         }
         if (deferred_.empty()) {
             cancelFeedbackTimeout();
+        } else if (deferred_.size() < queued && feedbackTimeout_) {
+            // Acknowledging an edit lets us issue the next one. Give this
+            // edit its own feedback interval. More keys and repeated stale
+            // reports must never keep an unacknowledged edit alive.
+            auto *timer = g_main_context_find_source_by_id(nullptr, feedbackTimeout_);
+            g_source_set_ready_time(timer, g_get_monotonic_time() + feedbackWaitMs * G_TIME_SPAN_MILLISECOND);
         }
     }
 
