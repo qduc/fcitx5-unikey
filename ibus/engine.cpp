@@ -140,6 +140,20 @@ public:
 
     bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0,
                   HorizontalMove move = HorizontalMove::None) {
+        // Backspace can undo a plain space still waiting behind an
+        // immediate edit. Interrupting the wait would send the preceding
+        // tone key through preedit as a new, literal word.
+        if (event.type == viet::EventType::Backspace && pending_ &&
+            !pending_->preeditCommit && !deferred_.empty()) {
+            const auto &last = deferred_.back().event;
+            if (last.type == viet::EventType::Text && last.key == ' ' && !last.rawSpace) {
+                deferred_.pop_back();
+                if (deferred_.empty()) {
+                    cancelFeedbackTimeout();
+                }
+                return true;
+            }
+        }
         // A modifier can still be queued behind the last visible consonant.
         // Apply that modifier first so Backspace erases the visible letter.
         // With no queued word, the client owns native Backspace as usual.
@@ -328,7 +342,10 @@ public:
         trace("lifecycle=reset");
         replacementCommit_.reset();
         lastShift_ = 0;
-        nativeBackspace_ = false;
+        // GTK can send Reset between two native key deliveries. Keep
+        // only the one-key routing hint through that signal. Focus and
+        // content-type changes still discard it.
+        nativeBackspace_ = rejectLateFeedback && nativeBackspace_;
         discardDeferred();
         clearSurrounding(rejectLateFeedback && canObserve(engine));
         dispatch(engine, {viet::EventType::Reset});

@@ -565,6 +565,22 @@ void testSpaceAfterNativeBackspace(IBusBus *bus) {
     client.focusOut();
 }
 
+void testResetAfterNativeBackspace(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("xin cá ", 7, 7);
+    client.key(IBUS_KEY_BackSpace, 0, false);
+    client.key(IBUS_KEY_BackSpace, 0, false);
+    // GTK can reset the context while the second Backspace is still
+    // waiting for native delivery. Space must follow that same path.
+    client.reset();
+    client.report("xin cá", 6, 6);
+    client.key(IBUS_KEY_space, 0, false);
+    client.expectField("xin cá ", 7);
+    client.focusOut();
+}
+
 void testRetoneAfterResetAndNavigation(IBusBus *bus) {
     for (const bool confirmedReturn : {true, false}) {
         Client client(bus, true);
@@ -939,6 +955,24 @@ void testDeferredWordInput(IBusBus *bus, const char *engine) {
 }
 
 void testDeferredBackspace(IBusBus *bus, const char *engine) {
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("xin ", 4, 4);
+        client.key('c');
+        client.expectField("xin c", 5);
+        client.feedback(false);
+        client.type("a1 ");
+        client.key(IBUS_KEY_BackSpace);
+        client.key(IBUS_KEY_BackSpace);
+        client.key(' ');
+        client.expectField("xin ca", 6);
+        client.feedback(true);
+        client.report("xin ca", 6, 6);
+        client.expectField("xin c ", 6);
+        client.focusOut();
+    }
     // Once Backspace removes the entire new word, the next modifier
     // applies to the existing text at the newly acknowledged caret.
     {
@@ -1128,6 +1162,7 @@ int main() {
     testCoordinateOffsets(bus);
     testPassthroughBackspace(bus);
     testSpaceAfterNativeBackspace(bus);
+    testResetAfterNativeBackspace(bus);
     testRetoneAfterResetAndNavigation(bus);
 #if IBUS_CHECK_VERSION(1, 5, 27)
     testFirefoxDelayedPreedit(bus);
