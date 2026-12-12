@@ -265,6 +265,14 @@ void UnikeyState::surroundingChanged(bool current) {
             if (viet::confirmsWord(st, editor_.history().word())) {
                 wordConfirmed_ = true;
                 expectedCursor_ = st.expectedCursor;
+            } else if (!previousSource_.empty() && st.valid && !st.selected && !st.url &&
+                       expectedCursor_ > 0 && st.cursor == static_cast<size_t>(expectedCursor_) &&
+                       !viet::confirmsWord(st, previousSource_)) {
+                // A rewrite with a confirmed source can still elicit the old
+                // spelling. A third spelling at the predicted caret means we
+                // can no longer use that history, even before acknowledgment.
+                clearImmediateCommitHistory();
+                reset();
             }
         }
         checkPendingRewrite();
@@ -487,7 +495,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
             ic_->commitString("");
         } else {
             if (edit.remove && event.type == viet::EventType::Text &&
-                verifyRewrites() && viet::confirmsWord(snapshot, before)) {
+                viet::confirmsWord(snapshot, before)) {
                 previousSource_ = before;
                 previousCursor_ = snapshot.expectedCursor;
             }

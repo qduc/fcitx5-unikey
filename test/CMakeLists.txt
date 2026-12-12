@@ -34,6 +34,8 @@ foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           boundary-backspace keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
                           changed-word-append changed-word-backspace
+                          changed-before-confirmation stale-after-switch
+                          fresh-after-switch delayed-same-width changed-before-backspace
                           delayed-caret caret-move-and-type confirmed-caret-move
                           vscode-retone vscode-default vscode-immediate vscode-other-id
                           preedit-list preedit-list-exact preedit-list-office preedit-list-code

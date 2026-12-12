@@ -362,6 +362,60 @@ void changedWordBackspace(TestEditor &editor) {
     editor.expect("đã m cuối", 4);
 }
 
+void changedBeforeConfirmation(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("1");
+    editor.expect("cá", 2);
+    // The next report contains neither the original nor the updated spelling.
+    editor.setDocument("!!", 2);
+    editor.report();
+    editor.press("2");
+    editor.expect("!!2", 3);
+}
+
+void staleAfterSwitch(TestEditor &editor) {
+    editor.setDocument("cá", 2);
+    editor.report();
+    editor.press("Control+space");
+    editor.setDocument("!!", 2);
+    editor.press("Control+space");
+    editor.press("2");
+    editor.expect("!!2", 3);
+}
+
+void freshAfterSwitch(TestEditor &editor) {
+    editor.setDocument("!!", 2);
+    editor.report();
+    editor.press("Control+space");
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press({"Control+space", "2"});
+    editor.expect("mà", 2);
+}
+
+void delayedSameWidth(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("1");
+    editor.report("ca", 2);
+    editor.press("2");
+    editor.expect("cà", 2);
+}
+
+void changedBeforeBackspace(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press("1");
+    editor.setDocument("!!", 2);
+    editor.report();
+    editor.press("BackSpace");
+    editor.expect("!", 1);
+}
+
 void vsCodePreedit(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1"});
@@ -503,6 +557,11 @@ constexpr std::array scenarios{
     Scenario{"changed-word", changedWord, "VNI", "editor"},
     Scenario{"changed-word-append", changedWordAppend, "VNI", "editor"},
     Scenario{"changed-word-backspace", changedWordBackspace, "VNI", "editor"},
+    Scenario{"changed-before-confirmation", changedBeforeConfirmation, "VNI", "editor"},
+    Scenario{"stale-after-switch", staleAfterSwitch, "VNI", "editor"},
+    Scenario{"fresh-after-switch", freshAfterSwitch, "VNI", "editor"},
+    Scenario{"delayed-same-width", delayedSameWidth, "VNI", "editor"},
+    Scenario{"changed-before-backspace", changedBeforeBackspace, "VNI", "editor"},
     Scenario{"vscode-retone", vsCodeRetone, "VNI", "com.microsoft.VSCode", Mode::VSCodeRetone},
     Scenario{"vscode-default", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::Preedit},
     Scenario{"vscode-immediate", preeditOnly, "VNI", "com.microsoft.VSCode", Mode::VSCodeImmediate},
