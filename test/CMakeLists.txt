@@ -32,7 +32,8 @@ target_link_libraries(testdelivery Fcitx5::Core)
 add_dependencies(testdelivery unikey copy-addon copy-im)
 foreach(scenario IN ITEMS delayed-report reordered-report surplus-backspace
                           boundary-backspace keypad field-reset navigation caret-move
-                          delayed-before-suffix vni-inside-word)
+                          delayed-before-suffix vni-inside-word changed-word
+                          changed-word-append changed-word-backspace)
     add_test(NAME testdelivery-${scenario} COMMAND testdelivery ${scenario})
 endforeach()
 

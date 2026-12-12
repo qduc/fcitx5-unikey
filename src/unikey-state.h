@@ -102,6 +102,7 @@ private:
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
     bool provisionalCursor_ = false; // A new field may initially report the old offset.
+    bool wordConfirmed_ = false; // The client reported this spelling after our last edit.
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
     struct PendingRewrite {
         std::string before;

@@ -180,6 +180,7 @@ void UnikeyState::clearImmediateCommitHistory() {
     // Re-anchor from the next surrounding-text reading.
     expectedCursor_ = -1;
     provisionalCursor_ = false;
+    wordConfirmed_ = false;
 }
 
 bool UnikeyState::hasActiveSelection(const SurroundingText &st) {
@@ -198,6 +199,16 @@ void UnikeyState::surroundingChanged(bool current) {
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
                          << " valid=" << (current && ic_->surroundingText().isValid());
     if (current) {
+        if (editor_.history().active() && !pending_) {
+            auto st = editSnapshot();
+            if (st.expectedCursor < 0) {
+                st.expectedCursor = static_cast<int>(st.cursor);
+            }
+            if (viet::confirmsWord(st, editor_.history().word())) {
+                wordConfirmed_ = true;
+                expectedCursor_ = st.expectedCursor;
+            }
+        }
         checkPendingRewrite();
     }
 }
@@ -430,6 +441,7 @@ void UnikeyState::execute(const viet::Edit &edit, size_t cursor) {
     if (edit.action == viet::Action::Decline) {
         return;
     }
+    wordConfirmed_ = false;
     if (edit.action == viet::Action::DismissCompletion) {
         expectedCursor_ = static_cast<int>(cursor - edit.remove);
         // First dismiss the completion, then erase the changed suffix.
@@ -494,6 +506,15 @@ viet::Snapshot UnikeyState::editSnapshot() const {
 
 void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
+    // A client may replace a word in place without moving the caret. Once
+    // it has acknowledged our spelling, the next conflicting report is
+    // evidence of an external edit. Clients which never acknowledged it
+    // can still be reporting the old document while we type.
+    if (wordConfirmed_ && snapshot.valid && !snapshot.selected && !snapshot.url &&
+        !viet::confirmsWord(snapshot, editor_.history().word())) {
+        clearImmediateCommitHistory();
+        reset();
+    }
     const auto change = viet::classifyCursor(
         snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
         editor_.history().active(), editor_.history().word(), editor_.preedit(),

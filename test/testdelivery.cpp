@@ -33,8 +33,8 @@ namespace {
 // document and caret, or they may be withheld entirely.
 class WaylandEditor final : public InputContext {
 public:
-    explicit WaylandEditor(Instance &instance)
-        : InputContext(instance.inputContextManager(), "org.mozilla.firefox") {
+    WaylandEditor(Instance &instance, const char *program)
+        : InputContext(instance.inputContextManager(), program) {
         created();
         setCapabilityFlags(CapabilityFlag::SurroundingText);
         focusIn();
@@ -221,10 +221,43 @@ void caretMove(WaylandEditor &editor) {
     editor.expect("ca!", 3);
 }
 
+void replaceConfirmed(WaylandEditor &editor) {
+    editor.setDocument("đã  cuối", 3);
+    editor.report();
+    editor.press("c");
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.expect("đã ca cuối", 5);
+    // A completion or an external edit can change the word without
+    // causing a reset, focus change or any movement of the caret.
+    editor.setDocument("đã má cuối", 5);
+    editor.report();
+}
+
+void changedWord(WaylandEditor &editor) {
+    replaceConfirmed(editor);
+    editor.press("2");
+    editor.expect("đã mà cuối", 5);
+}
+
+void changedWordAppend(WaylandEditor &editor) {
+    replaceConfirmed(editor);
+    editor.press("x");
+    editor.expect("đã máx cuối", 6);
+}
+
+void changedWordBackspace(WaylandEditor &editor) {
+    replaceConfirmed(editor);
+    editor.press("BackSpace");
+    editor.expect("đã m cuối", 4);
+}
+
 struct Scenario {
     std::string_view name;
     void (*run)(WaylandEditor &);
     const char *inputMethod = "VNI";
+    const char *program = "org.mozilla.firefox";
 };
 
 constexpr std::array scenarios{
@@ -238,6 +271,9 @@ constexpr std::array scenarios{
     Scenario{"field-reset", fieldReset},
     Scenario{"navigation", navigation, "Telex"},
     Scenario{"caret-move", caretMove},
+    Scenario{"changed-word", changedWord, "VNI", "editor"},
+    Scenario{"changed-word-append", changedWordAppend, "VNI", "editor"},
+    Scenario{"changed-word-backspace", changedWordBackspace, "VNI", "editor"},
 };
 
 void configure(Instance &instance, const char *inputMethod) {
@@ -284,7 +320,7 @@ int main(int argc, char **argv) {
     dispatcher.attach(&instance.eventLoop());
     dispatcher.schedule([&] {
         configure(instance, scenario->inputMethod);
-        WaylandEditor editor(instance);
+        WaylandEditor editor(instance, scenario->program);
         scenario->run(editor);
         dispatcher.detach();
         instance.exit();
