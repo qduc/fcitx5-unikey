@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    project(viet-vni LANGUAGES CXX)
+    enable_testing()
+    option(ENABLE_TEST "Build Test" ON)
+    add_subdirectory(../core core)
+endif()
+
+add_library(viet-vni STATIC vni.cpp)
+target_link_libraries(viet-vni PUBLIC viet-editing)
+target_include_directories(viet-vni PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(viet-vni PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(ENABLE_TEST)
+    add_executable(testvni testvni.cpp)
+    target_link_libraries(testvni PRIVATE viet-vni)
+    add_test(NAME testvni COMMAND testvni)
+endif()
