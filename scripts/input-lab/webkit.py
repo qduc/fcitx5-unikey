@@ -1,6 +1,8 @@
 """Open the input lab's loopback editor in a disposable WebKitGTK view."""
 
+import os
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import gi
@@ -20,6 +22,12 @@ def main(url):
     proxy = WebKit2.NetworkProxySettings.new("http://127.0.0.1:1", ["127.0.0.1"])
     context.get_website_data_manager().set_network_proxy_settings(WebKit2.NetworkProxyMode.CUSTOM, proxy)
     view = WebKit2.WebView.new_with_context(context)
+    if os.environ.get("LAB_WEBKIT_ADAPTER") == "1":
+        sys.path.insert(0, str(Path(__file__).with_name("webkit-fixes")))
+        from gtk_context import install
+
+        install(view)
+        print("Using the lab's WebKitGTK surrounding-delete adapter")
     window = Gtk.Window(title="WebKitGTK input lab")
     window.set_default_size(800, 600)
     window.add(view)
