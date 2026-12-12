@@ -54,7 +54,7 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        self.wfile.write(b"""<input autofocus><input value="m&aacute;"><input value="left ca end"><script>
+        self.wfile.write(b"""<input autofocus><input value="m&aacute;"><input value="left ca end"><input value="m&aacute;"><script>
         // Serialize reports so an intermediate deletion cannot arrive last.
         let queue = Promise.resolve();
         for (const box of document.querySelectorAll('input')) {
@@ -67,7 +67,7 @@ class Page(BaseHTTPRequestHandler):
                 setTimeout(() => box.setSelectionRange(7, 7), 30);
               }
               const body = JSON.stringify([type, box.value, box.selectionStart,
-                                           e.isComposing, box.autofocus]);
+                                           e.isComposing, box.autofocus, box.selectionEnd]);
               queue = queue.then(() => fetch('/report', {method:'POST', body}));
             });
           }
@@ -188,7 +188,7 @@ def test(browser, url, kb):
         # This word was in the document before the IME saw a single key.
         press(15)  # Tab
         press(107)  # End
-        check("pre-existing word", events[-1][1:3] + events[-1][4:], ["má", 2, False])
+        check("pre-existing word", events[-1][1:3] + events[-1][4:5], ["má", 2, False])
         press(3)
         check("re-edit pre-existing word", events[-1][1], "mà")
         press(15)  # Tab to an existing sentence.
@@ -243,6 +243,13 @@ def test(browser, url, kb):
             "xin chao2 tie6ng1 vie6t5 " * repeats,
             "xin chào tiếng việt " * repeats,
         )
+        # A user selection is ordinary replacement, unlike an inline URL
+        # suggestion. Check both the visible value and the final caret.
+        press(15)
+        press(30, True)
+        check("selected field", events[-1][1:3] + events[-1][5:], ["má", 0, 2])
+        press(3)
+        check("selection replacement", events[-1][1:3], ["2", 1])
         switch("keyboard-us")
         press(38, True)  # Ctrl+L
         sp.run(["wl-copy", url.replace("127.0.0.1", "candy.localhost")], check=True)

@@ -26,13 +26,15 @@ submitting a search.
 
 See build/browser-test.*/results.txt for assertions, session.log for driver
 errors, kwin.log for Fcitx traces, and chrome.json or firefox.json for page
-events in order [type, value, selectionStart, isComposing, firstField].
+events in order [type, value, selectionStart, isComposing, firstField, selectionEnd].
 Autocomplete depends on browser defaults and history. An empty copy does
 not establish whether a suggestion dropdown appeared.
 
 The page tests also move the caret inside a prefilled sentence and use
-setSelectionRange to simulate a caret change without a navigation key. They
-exercise Backspace, mixed Vietnamese and English, and repeated phrases at
+setSelectionRange to simulate a caret change without a navigation key.
+With the caret after má, VNI 2 should produce mà. With the whole word
+selected, the driver verifies the range [0, 2] and expects a literal 2
+with the caret at position 1. The tests also exercise Backspace, mixed Vietnamese and English, and repeated phrases at
 roughly 104, 59 and 24 ms per key. Use
 `PASSAGE_REPEATS=100 scripts/test-browser.sh firefox` for a 2,500-key burst.
 These are native Wayland tests with clean profiles. They do not cover

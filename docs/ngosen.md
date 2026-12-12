@@ -43,3 +43,18 @@ distinct from retone and browser autocomplete.
 
 No Ngó Sen source was imported. See its [reuse and credit guidance](https://github.com/ngosen/ngosen/blob/50cdb600/README.en.md#reusing-ngó-sens-code-or-ideas)
 before adopting implementation details.
+
+## Follow-up on upstream 5.1.13
+
+The first integration run on 2026-12-12 passed 45/46 browser checks.
+In Firefox's 500-key passage the second `chao2` became `cào`. The page
+reported `chao`, then `co`, then `càoo` before the next space. This is
+consistent with deleting two characters one position behind the caret.
+The page events alone cannot establish which component had stale state.
+
+A repeat on `e1b2bd2` with explicit selection range checks passed 46/46.
+Keep the intermittent failure open. Reproduce with
+`PASSAGE_REPEATS=100 scripts/test-browser.sh firefox` and correlate the
+page events with the surrounding text, cursor and deletion request at
+the tone key. A delayed report ending in `cha` while the field contains
+`chao` is a useful case for a simulated client.
