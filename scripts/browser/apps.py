@@ -301,6 +301,53 @@ def observed_carets(lines, expected):
     return True
 
 
+def observed_vscode_retone(lines, carets, expected):
+    """Verify the hybrid editor's complete word replacement and trailing Space."""
+    events = [m for line in lines if (m := TEXT_INPUT.search(line))]
+    edits = [(i, m) for i, m in enumerate(events) if m["action"] == "delete_surrounding_text"]
+    if len(edits) != 1 or not carets:
+        return False
+    index, edit = edits[0]
+    original, position = carets[-1]
+    word = original[:position].rpartition(" ")[-1]
+    if not word or position >= len(expected) or edit["protocol"] != "zwp_text_input_v3":
+        return False
+    if edit["arguments"] != f"{len(word.encode())}, 0":
+        return False
+
+    # Electron can append a phantom suffix to the report. Require the
+    # entire expected document up to that suffix and both byte offsets.
+    # The caller separately checks the saved file for exact equality.
+    def report(event, text, pos):
+        match = re.fullmatch(r'"(.*)", (\d+), (\d+)', event["arguments"])
+        offset = len(text[:pos].encode())
+        if (match and match[1].startswith(text) and
+                int(match[2]) == int(match[3]) == offset):
+            return match[1]
+        return None
+
+    before = [m for m in events[:index] if m["resource"] == edit["resource"]
+              and m["action"] == "set_surrounding_text"]
+    if len(before) < len(carets):
+        return False
+    texts = {report(event, text, pos)
+             for event, (text, pos) in zip(before[-len(carets):], carets)}
+    if None in texts or len(texts) != 1:
+        return False
+    final = None
+    committed = ""
+    for event in events[index + 1:]:
+        if event["resource"] != edit["resource"]:
+            continue
+        if event["action"] == "commit_string":
+            # The synthetic test words contain no escaped characters.
+            committed += event["arguments"][1:-1]
+            final = None
+        elif event["action"] == "set_surrounding_text":
+            final = report(event, expected, position + 1)
+    return final is not None and committed == expected[position - len(word):position + 1]
+
+
 def debug_context(kb):
     debug, = kb.bus.call_sync(
         "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1",

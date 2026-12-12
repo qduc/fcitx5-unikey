@@ -204,8 +204,21 @@ a protected field cancels held input. If a tone key appears literally,
 select the word and type it again.
 
 The rapid test sends the arrows after setup, the tone key and Space at
-1 ms intervals. It checks saved text and a surrounding deletion. During
-one overloaded session the emoji case saved `giữ 🙂 má2 ; cuối` twice in
+1 ms intervals. For hybrid retone, `rewrite_verified` requires the
+correct caret and anchor before and after the edit, one deletion of
+the original word and the expected commit, all on the same Wayland
+text input. Offsets and lengths are in UTF-8 bytes. A missing confirmation
+leaves the result unverified. An incorrect saved document fails.
+
+VS Code can report `cáac` while the file contains `cá`. The separate
+`carets` field compares the whole reported buffer and can therefore be
+false even with correct offsets. The checker accepts a trailing fragment
+only after the entire expected document. It requires the same report
+text for the Left and Right steps, and exact saved file contents.
+This exception applies to the test's interpretation of VS Code reports.
+It grants the addon no additional permission to delete text.
+
+During one overloaded session the emoji case saved `giữ 🙂 má2 ; cuối` twice in
 30 navigation trials. In both traces the first new caret report followed
 the literal commit. The original CLI launcher left detached editors alive
 until the private display closed. The runner now starts the installed

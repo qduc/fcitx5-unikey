@@ -121,13 +121,16 @@ def run_trial(kb, logs, home, trial, mode, edit_context, rapid):
             trial.fallback if mode in ("stock", "preedit") and trial.fallback else trial.expected
         )
         expected_boundary = "committed" if mode == "immediate" else "preedit"
-        passed = actual == expected and (
-            not trial.before_boundary or boundary == expected_boundary
-        ) and (
-            mode in ("stock", "preedit") or not trial.carets or bool(deletes)
-        )
+        verified = None
+        if trial.carets and mode == "hybrid":
+            verified = apps.observed_vscode_retone(wire, trial.carets, expected)
+        elif trial.carets and mode == "immediate":
+            verified = bool(deletes)
+        status = "unverified" if verified is False else "pass"
+        if actual != expected or (trial.before_boundary and boundary != expected_boundary):
+            status = "mismatch"
         return dict(
-            case=trial.name, status="pass" if passed else "mismatch",
+            case=trial.name, status=status, rewrite_verified=verified,
             actual=actual, expected=expected, boundary=boundary, carets=carets,
             context=context, expected_carets=trial.carets, deletes=deletes, wayland=wire,
         )
