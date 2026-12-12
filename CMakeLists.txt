@@ -16,6 +16,7 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR};\$ORIGIN")
 
 
+option(ENABLE_IBUS "Build native IBus input method" OFF)
 option(ENABLE_QT "Enable Qt based macro editor" On)
 option(ENABLE_TEST "Build Test" On)
 option(ENABLE_COVERAGE "Build the project with gcov support (Need ENABLE_TEST=On)" Off)
@@ -48,8 +49,12 @@ if(ENABLE_TEST)
     enable_testing()
 endif()
 add_subdirectory(core)
+add_subdirectory(vni)
 add_subdirectory(src)
 add_subdirectory(data)
+if(ENABLE_IBUS)
+    add_subdirectory(ibus)
+endif()
 
 if (ENABLE_TEST)
     add_subdirectory(test)
@@ -69,4 +74,3 @@ fcitx5_translate_desktop_file(org.fcitx.Fcitx5.Addon.Unikey.metainfo.xml.in
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.fcitx.Fcitx5.Addon.Unikey.metainfo.xml" DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
-
