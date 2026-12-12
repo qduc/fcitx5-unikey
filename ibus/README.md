@@ -23,9 +23,30 @@ Once IBus reloads its components, add **UniKey (Telex)**, **UniKey (VNI)** or **
 from the Vietnamese input sources. Their engine IDs are
 `fcitx5-unikey-telex`, `fcitx5-unikey-vni` and `viet-vni`.
 
-The IBus host uses the shared editor in preedit mode and commits UTF-8.
-Navigation and shortcuts finish composition before passing through.
-Escape, focus loss and reset clear pending preedit. Tap Shift twice
-to restore the typed keys, or use Shift+Space to commit the raw spelling
-with a space. The host does not expose Fcitx settings, macros, custom
-layouts or surrounding-text editing.
+These three engines use preedit. Navigation and shortcuts finish
+composition before passing through. Escape, focus loss and reset clear
+pending preedit. Tap Shift twice to restore the typed keys, or use
+Shift+Space to commit the raw spelling with a space. The host commits UTF-8.
+
+**UniKey (VNI, Immediate Commit)** and **Standalone VNI (Immediate Commit)**
+are opt-in variants with engine IDs `fcitx5-unikey-vni-immediate` and
+`viet-vni-immediate`. Use them with clients that implement both surrounding
+text and surrounding deletion. They can retone a word before the caret,
+including existing text, and restore the typed spelling during an active
+composition. The engine needs client-reported text for the current focus
+before enabling immediate commits. A word that starts in preedit finishes
+in preedit. Missing, invalid or inconsistent feedback can switch the field
+to preedit for the current focus. Private fields avoid surrounding edits.
+Hidden, password and PIN fields receive the original keys.
+
+IBus sends the deletion and insertion separately. A client that advertises
+surrounding text and then ignores a deletion can leave the insertion beside
+the original text. The engine stops rewriting when it detects this result.
+Use a preedit engine for clients with unreliable deletion. See the
+[compatibility matrix](../docs/compatibility.md) for tested application and
+field combinations.
+
+The native host uses its own configuration and does not expose Fcitx
+settings, macros or custom layouts. Lab runs can set `UNIKEY_IBUS_TRACE=1`
+and `UNIKEY_IBUS_LOG` to the absolute path of a private daemon log. The
+trace records capability and mode changes without field text or key values.

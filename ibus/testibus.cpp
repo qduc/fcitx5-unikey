@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <ibus.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -30,19 +32,30 @@ bool waitFor(Predicate ready) {
 
 class Client {
 public:
-    explicit Client(IBusBus *bus) : context_(ibus_bus_create_input_context(bus, "testibus")) {
+    explicit Client(IBusBus *bus, bool surrounding = false)
+        : context_(ibus_bus_create_input_context(bus, "testibus")), feedback_(surrounding) {
         check(context_ != nullptr, "Create IBus input context");
         g_signal_connect(context_, "commit-text",
                          G_CALLBACK(+[](IBusInputContext *, IBusText *text, Client *client) {
-                             client->committed_ += ibus_text_get_text(text);
+                             client->replace(std::min(client->caret_, client->anchor_),
+                                             std::max(client->caret_, client->anchor_),
+                                             ibus_text_get_text(text));
+                         }), this);
+        g_signal_connect(context_, "delete-surrounding-text",
+                         G_CALLBACK(+[](IBusInputContext *, gint offset, guint count, Client *client) {
+                             const auto start = static_cast<int>(client->caret_) + offset;
+                             check(start >= 0 && start + count <= client->length(),
+                                   "IBus deletion is inside the field in character coordinates");
+                             ++client->deletions_;
+                             client->replace(start, start + count, "");
                          }), this);
         g_signal_connect(context_, "update-preedit-text",
                          G_CALLBACK(+[](IBusInputContext *, IBusText *text, guint cursor,
                                         gboolean visible, Client *client) {
                              client->preedit_ = visible ? ibus_text_get_text(text) : "";
-                             client->cursor_ = cursor;
+                             client->preeditCaret_ = cursor;
                          }), this);
-        ibus_input_context_set_capabilities(context_, IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS);
+        capabilities(surrounding);
     }
 
     ~Client() { g_object_unref(context_); }
@@ -50,6 +63,13 @@ public:
     void focusIn() { ibus_input_context_focus_in(context_); }
     void focusOut() { ibus_input_context_focus_out(context_); }
     void reset() { ibus_input_context_reset(context_); }
+    void capabilities(bool surrounding) {
+        ibus_input_context_set_capabilities(context_, IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS |
+                                            (surrounding ? IBUS_CAP_SURROUNDING_TEXT : 0));
+    }
+    void contentType(guint purpose, guint hints = 0) {
+        ibus_input_context_set_content_type(context_, purpose, hints);
+    }
 
     void select(IBusBus *bus, std::string_view engine) {
         check(ibus_bus_set_global_engine(bus, engine.data()),
@@ -58,6 +78,10 @@ public:
             auto *description = ibus_input_context_get_engine(context_);
             return description && ibus_engine_desc_get_name(description) == engine;
         }), std::string("Select ") + std::string(engine));
+        if (feedback_) {
+            check(waitFor([&] { return ibus_input_context_needs_surrounding_text(context_); }),
+                  "Receive the engine's surrounding-text request");
+        }
     }
 
     void type(std::string_view keys) {
@@ -69,6 +93,7 @@ public:
     void key(guint keyval, guint modifiers = 0, bool handled = true) {
         check(!!ibus_input_context_process_key_event(context_, keyval, 0, modifiers) == handled,
               "Unexpected handling for key " + std::to_string(keyval));
+        while (g_main_context_iteration(nullptr, false)) {}
     }
 
     void expect(std::string_view committed, std::string_view preedit = {}) {
@@ -79,16 +104,248 @@ public:
             std::exit(1);
         }
         if (!preedit.empty()) {
-            check(cursor_ == g_utf8_strlen(preedit_.c_str(), -1), "Preedit cursor counts characters");
+            check(preeditCaret_ == g_utf8_strlen(preedit_.c_str(), -1), "Preedit cursor counts characters");
         }
     }
 
+    void expectField(std::string_view committed, guint caret, std::string_view preedit = {}) {
+        expect(committed, preedit);
+        check(caret_ == caret && anchor_ == caret, "Unexpected caret or selection in committed text");
+    }
+
+    void report(std::string_view text, guint caret, guint anchor) {
+        ibus_input_context_set_surrounding_text(context_, ibus_text_new_from_string(std::string(text).c_str()),
+                                                caret, anchor);
+    }
+
+    void field(std::string text, guint caret, guint anchor) {
+        committed_ = std::move(text);
+        move(caret, anchor);
+    }
+
+    void move(guint caret, guint anchor) {
+        caret_ = caret;
+        anchor_ = anchor;
+        report(committed_, caret_, anchor_);
+    }
+
+    unsigned deletions() const { return deletions_; }
+    void feedback(bool enabled) { feedback_ = enabled; }
+
 private:
+    guint length() const { return g_utf8_strlen(committed_.c_str(), -1); }
+
+    void replace(guint start, guint end, const char *insert) {
+        const auto *first = g_utf8_offset_to_pointer(committed_.c_str(), start);
+        const auto *last = g_utf8_offset_to_pointer(first, end - start);
+        committed_.replace(first - committed_.c_str(), last - first, insert);
+        caret_ = anchor_ = start + g_utf8_strlen(insert, -1);
+        if (feedback_) {
+            report(committed_, caret_, anchor_);
+        }
+    }
+
     IBusInputContext *context_;
     std::string committed_;
     std::string preedit_;
-    guint cursor_ = 0;
+    guint caret_ = 0;
+    guint anchor_ = 0;
+    guint preeditCaret_ = 0;
+    unsigned deletions_ = 0;
+    bool feedback_;
 };
+
+void testImmediate(IBusBus *bus, const char *engine) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, engine);
+    // Both sides of the caret contain multibyte text. Report the widget's
+    // selection and deletion feedback in IBus character coordinates.
+    client.field("🙂 !đ", 2, 2);
+    client.key('c');
+    client.expectField("🙂 c!đ", 3);
+    client.key('a');
+    client.expectField("🙂 ca!đ", 4);
+    client.key('1');
+    client.expectField("🙂 cá!đ", 4);
+    client.key('2');
+    client.expectField("🙂 cà!đ", 4);
+
+    client.key(IBUS_KEY_Left, 0, false);
+    client.move(3, 3);
+    client.key(IBUS_KEY_Right, 0, false);
+    client.move(4, 4);
+    client.key('1');
+    client.expectField("🙂 cá!đ", 4);
+
+    client.key(IBUS_KEY_space);
+    client.expectField("🙂 cá !đ", 5);
+    client.type("a61");
+    client.expectField("🙂 cá ấ!đ", 6);
+    client.key(IBUS_KEY_Shift_L, 0, false);
+    client.key(IBUS_KEY_Shift_L, IBUS_RELEASE_MASK, false);
+    client.key(IBUS_KEY_Shift_R);
+    client.expectField("🙂 cá a61!đ", 8);
+    client.key(IBUS_KEY_space);
+    client.type("can1");
+    client.expectField("🙂 cá a61 cán!đ", 12);
+    client.key(IBUS_KEY_BackSpace);
+    client.expectField("🙂 cá a61 cá!đ", 11);
+    client.key(IBUS_KEY_space, IBUS_SHIFT_MASK);
+    client.expectField("🙂 cá a61 ca1 !đ", 13);
+
+    client.type("xin chao2 tie6ng1 vie6t5.");
+    client.expectField("🙂 cá a61 ca1 xin chào tiếng việt.!đ", 33);
+    client.focusOut();
+
+    Client second(bus, true);
+    second.focusIn();
+    second.select(bus, engine);
+    second.field("é má 🙂", 4, 4);
+    second.key('2');
+    second.expectField("é mà 🙂", 4);
+    const auto deletions = second.deletions();
+    second.move(4, 2); // Reversed selection replaces only the selected word.
+    second.key('1');
+    second.expectField("é 1 🙂", 3);
+    check(second.deletions() == deletions, "No surrounding deletion through a selection");
+
+    // A toolkit can move the caret but omit the anchor after Ctrl+A.
+    second.field("má", 0, 0);
+    second.key(IBUS_KEY_a, IBUS_CONTROL_MASK, false);
+    second.reset(); // GtkEntry resets its IM context when the selection changes.
+    second.report("má", 2, 2);
+    second.key('2', 0, false);
+    second.field("2", 1, 1); // The unhandled key replaced the widget's actual selection.
+    second.expectField("2", 1);
+    check(second.deletions() == deletions, "Select All never rewrites the word beside a missing anchor");
+    second.focusOut();
+}
+
+void testFallback(IBusBus *bus, const char *engine) {
+    {
+        Client client(bus);
+        client.focusIn();
+        client.select(bus, engine);
+        client.type("ca1");
+        client.expectField("", 0, "cá");
+        client.key(IBUS_KEY_space);
+        client.expectField("cá ", 3);
+        check(client.deletions() == 0, "No deletes without the surrounding-text capability");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.type("ca1");
+        client.expectField("", 0, "cá");
+        client.key(IBUS_KEY_space);
+        client.expectField("cá ", 3);
+        check(client.deletions() == 0, "No deletes before the first surrounding-text report");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.key('2');
+        client.field("🙂 má", 4, 4);
+        client.expectField("🙂 mà", 4);
+        check(client.deletions() == 1, "First key can retone after the requested observation arrives");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 ", 2, 2);
+        client.key('c');
+        client.expectField("🙂 c", 3);
+        client.feedback(false);
+        client.type("a12");
+        client.expectField("🙂 ca", 4);
+        client.report("🙂 c", 3, 3);
+        client.feedback(true);
+        client.report("🙂 ca", 4, 4);
+        client.expectField("🙂 cà", 4);
+        check(client.deletions() == 2, "Held keys wait for each replacement before applying");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 ", 2, 2);
+        client.key('c');
+        client.expectField("🙂 c", 3);
+        client.feedback(false);
+        client.key('a');
+        client.expectField("🙂 ca", 4);
+        client.key('1');
+        client.expectField("🙂 ca", 4, "1");
+        client.report("🙂 ca", 4, 4); // A late report cannot resurrect the old composition.
+        client.type(" ");
+        client.expectField("🙂 ca1 ", 6);
+        check(client.deletions() == 0, "No deletes when feedback lags behind a key");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("cá", 2, 2);
+        client.key('2');
+        client.expectField("cà", 2);
+        client.report("cá", 2, 2); // The old snapshot arrives after the replacement is confirmed.
+        client.key('1');
+        client.expectField("cà", 2, "1");
+        client.type(" ");
+        client.expectField("cà1 ", 4);
+        check(client.deletions() == 1, "A reordered report cannot authorize a second delete");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 má", 4, 4);
+        client.key('2');
+        client.expectField("🙂 mà", 4);
+        client.field("🙂 vá", 4, 4);
+        client.key('2');
+        client.expectField("🙂 vá", 4, "2");
+        check(client.deletions() == 1, "Unsolicited replacement invalidates active composition");
+        client.reset();
+        client.expectField("🙂 vá", 4);
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 má", 4, 4);
+        client.report("🙂 má", 7, 4); // A byte offset is outside this four-character string.
+        client.type("ca1");
+        client.expectField("🙂 má", 4, "cá");
+        check(client.deletions() == 0, "Out-of-range surrounding-text positions fall back to preedit");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 má", 4, 4);
+        client.capabilities(false);
+        client.type("ca1");
+        client.expectField("🙂 má", 4, "cá");
+        client.contentType(IBUS_INPUT_PURPOSE_PASSWORD);
+        client.key('1', 0, false);
+        client.expectField("🙂 má", 4);
+        check(client.deletions() == 0, "No deletes when capability is revoked or the field is private");
+        client.focusOut();
+    }
+}
 
 } // namespace
 
@@ -174,6 +431,12 @@ int main() {
         first.select(bus, "fcitx5-unikey-telex");
         first.type("cas ");
         first.expect("tiếng cácácá ");
+    }
+
+    for (auto engine : {"fcitx5-unikey-vni-immediate", "viet-vni-immediate"}) {
+        std::cerr << "Testing " << engine << '\n';
+        testImmediate(bus, engine);
+        testFallback(bus, engine);
     }
 
     g_object_unref(bus);

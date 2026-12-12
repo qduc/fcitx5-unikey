@@ -22,11 +22,15 @@ unset IBUS_USE_PORTAL DISPLAY WAYLAND_DISPLAY
 export IBUS_COMPONENT_PATH="$2"
 export IBUS_ADDRESS_FILE="$runtime/bus-address"
 export IBUS_ADDRESS="unix:path=$runtime/bus"
-"$1" --address="$IBUS_ADDRESS" --single --emoji-extension=disable --cache=none >"$runtime/daemon.log" 2>&1 &
+daemon_log=${UNIKEY_IBUS_LOG:-"$runtime/daemon.log"}
+if [ "${UNIKEY_IBUS_TRACE:-}" = 1 ]; then
+    daemon_verbose=--verbose
+fi
+"$1" --address="$IBUS_ADDRESS" --single --emoji-extension=disable --cache=none ${daemon_verbose:-} >"$daemon_log" 2>&1 &
 daemon_pid=$!
 
 shift 2
 if ! "$@"; then
-    cat "$runtime/daemon.log"
+    cat "$daemon_log"
     exit 1
 fi

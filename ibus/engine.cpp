@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "composition.h"
+#include "utf8.h"
 #include "vni.h"
 
 #include <ibus.h>
 
+#include <algorithm>
+#include <deque>
 #include <memory>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -13,20 +17,155 @@ constexpr char componentName[] = "org.freedesktop.IBus.Fcitx5Unikey";
 constexpr char telexName[] = "fcitx5-unikey-telex";
 constexpr char vniName[] = "fcitx5-unikey-vni";
 constexpr char independentName[] = "viet-vni";
+constexpr char vniImmediateName[] = "fcitx5-unikey-vni-immediate";
+constexpr char independentImmediateName[] = "viet-vni-immediate";
+constexpr auto feedbackWaitMs = 30;
+constexpr auto maxDeferredKeys = 16;
 constexpr viet::Context preeditOnly{
     {true}, {{}, 0, 0, -1, false, false, false, false}, false};
+
+void trace(const char *status) {
+    if (g_strcmp0(g_getenv("UNIKEY_IBUS_TRACE"), "1") == 0) {
+        g_printerr("unikey-ibus %s\n", status);
+    }
+}
+
+bool selectionGesture(guint keyval, guint state) {
+    if ((state & IBUS_CONTROL_MASK) && (keyval == IBUS_KEY_a || keyval == IBUS_KEY_A)) {
+        return true;
+    }
+    return (state & IBUS_SHIFT_MASK) &&
+           ((keyval >= IBUS_KEY_Home && keyval <= IBUS_KEY_End) ||
+            (keyval >= IBUS_KEY_KP_Home && keyval <= IBUS_KEY_KP_End));
+}
+
+struct SurroundingText {
+    std::string text;
+    std::size_t cursor;
+    std::size_t anchor;
+
+    bool operator==(const SurroundingText &) const = default;
+    bool selected() const { return cursor != anchor; }
+    viet::Snapshot snapshot() const {
+        return {text, cursor, anchor, static_cast<int>(cursor), true, selected(), true, false};
+    }
+};
+
+struct ExpectedChange {
+    SurroundingText applied;
+    std::optional<SurroundingText> ignoredDeletion;
+};
+
+SurroundingText afterEdit(const SurroundingText &source, std::size_t remove,
+                          std::string_view insert, std::size_t insertLength) {
+    const auto start = source.selected() ? std::min(source.cursor, source.anchor)
+                                        : source.cursor - remove;
+    const auto end = std::max(source.cursor, source.anchor);
+    const auto startByte = viet::utf8::byteOffset(source.text, start);
+    const auto endByte = viet::utf8::byteOffset(source.text, end);
+    SurroundingText result = source;
+    result.text.replace(startByte, endByte - startByte, insert);
+    result.cursor = result.anchor = start + insertLength;
+    return result;
+}
+
+class Session;
+Session &session(IBusEngine *engine);
 
 class Session {
 public:
     explicit Session(std::string_view engineName)
-        : composer_(makeComposer(engineName)), editor_(*composer_) {}
+        : independent_(engineName == independentName || engineName == independentImmediateName),
+          immediateRequested_(engineName == vniImmediateName || engineName == independentImmediateName),
+          composer_(makeComposer(engineName)), editor_(*composer_) {}
+    ~Session() { cancelFeedbackTimeout(); }
 
-    bool dispatch(IBusEngine *engine, viet::Event event) {
-        const auto result = editor_.handle(event, preeditOnly);
-        for (const auto &edit : result.edits) {
-            if (edit.action == viet::Action::Commit && !edit.remove) {
-                ibus_engine_commit_text(
-                    engine, ibus_text_new_from_string(edit.insert.c_str()));
+    bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0) {
+        const bool canDefer = event.type == viet::EventType::Text || event.type == viet::EventType::Restore;
+        if (event.type == viet::EventType::Text && !observed_ && !waitingForInitial_ &&
+            !editor_.composing() && canObserve(engine)) {
+            // Some clients only sample the current widget on request after
+            // a field changes or an IM reset. Let the first key wait for it.
+            waitingForInitial_ = true;
+            requestSurrounding(engine);
+        }
+        if (pending_ || waitingForInitial_) {
+            // A text key can overtake its predecessor's feedback. Wait for
+            // evidence briefly; the timer only chooses when to use preedit.
+            if (canDefer && deferred_.size() < maxDeferredKeys) {
+                deferred_.push_back({event, state});
+                if (!feedbackTimeout_) {
+                    feedbackTimeout_ = g_timeout_add(feedbackWaitMs, [](gpointer data) -> gboolean {
+                        auto *engine = IBUS_ENGINE(data);
+                        auto &self = session(engine);
+                        self.feedbackTimeout_ = 0;
+                        if (std::exchange(self.waitingForInitial_, false)) {
+                            trace("fallback=no-initial-feedback");
+                        } else {
+                            self.usePreedit("fallback=missing-feedback");
+                        }
+                        self.drainDeferred(engine);
+                        return G_SOURCE_REMOVE;
+                    }, engine);
+                }
+                return true;
+            }
+            if (std::exchange(waitingForInitial_, false)) {
+                trace("fallback=initial-wait-interrupted");
+            } else {
+                usePreedit(deferred_.size() == maxDeferredKeys ? "fallback=too-many-held-keys"
+                                                              : "fallback=unconfirmed-before-passthrough");
+            }
+            drainDeferred(engine);
+        }
+        return apply(engine, event, state);
+    }
+
+    void drainDeferred(IBusEngine *engine) {
+        while (!pending_ && !waitingForInitial_ && !deferred_.empty()) {
+            const auto input = deferred_.front();
+            deferred_.pop_front();
+            apply(engine, input.event, input.state);
+        }
+        if (deferred_.empty()) {
+            cancelFeedbackTimeout();
+        }
+    }
+
+    bool apply(IBusEngine *engine, viet::Event event, guint state) {
+        if (event.type == viet::EventType::Text) {
+            if (auto *unikey = dynamic_cast<fcitx::UnikeyComposer *>(composer_.get())) {
+                unikey->setCapsState(state & IBUS_SHIFT_MASK, state & IBUS_LOCK_MASK);
+            }
+        }
+        const bool immediate = observed_ && !editor_.composing() &&
+                               event.type != viet::EventType::Flush;
+        if (immediateRequested_) {
+            trace(immediate ? "mode=immediate" : "mode=preedit");
+        }
+        if (immediate && event.type == viet::EventType::Text &&
+            event.key >= '0' && event.key <= '9' && !editor_.history().active()) {
+            rebuildWord();
+        }
+
+        const auto before = immediate ? editor_.history().word() : std::string();
+        auto result = editor_.handle(event, immediate
+            ? viet::Context{{.appendSuffix = true, .delayedSurrounding = true},
+                            observed_->snapshot(), true, true}
+            : preeditOnly);
+        const bool appliedImmediate = immediate && applyImmediate(engine, before, result.edits);
+        if (immediate && !appliedImmediate) {
+            usePreedit("fallback=unconfirmed-source");
+            result = editor_.handle(event, preeditOnly);
+        } else if (immediate && event.type == viet::EventType::Text &&
+                   composer_->boundary(event.key)) {
+            editor_.clearHistory();
+        }
+        if (!appliedImmediate) {
+            for (const auto &edit : result.edits) {
+                if (edit.action == viet::Action::Commit && !edit.remove) {
+                    ibus_engine_commit_text(engine, ibus_text_new_from_string(edit.insert.c_str()));
+                }
             }
         }
         if (result.refreshPreedit && (visible_ || !editor_.preedit().empty())) {
@@ -37,20 +176,124 @@ public:
                 static_cast<guint>(g_utf8_strlen(text.c_str(), -1)), visible_,
                 IBUS_ENGINE_PREEDIT_CLEAR);
         }
+        if (!result.consumed && observed_) {
+            // Passthrough may move the caret or edit the field. Wait for the
+            // application to report a different state before using it again.
+            beforePassthrough_ = std::exchange(observed_, std::nullopt);
+        }
         return result.consumed;
     }
 
     void reset(IBusEngine *engine) {
         lastShift_ = 0;
+        cancelFeedbackTimeout();
+        deferred_.clear();
+        clearSurrounding();
         dispatch(engine, {viet::EventType::Reset});
     }
 
-    void setContentType(IBusEngine *engine, guint purpose) {
-        privateInput_ = purpose == IBUS_INPUT_PURPOSE_PASSWORD ||
-                        purpose == IBUS_INPUT_PURPOSE_PIN;
-        if (privateInput_) {
+    void focusIn(IBusEngine *engine) {
+        focused_ = true;
+        if (immediateRequested_) {
+            trace("focus=in");
+        }
+        requestSurrounding(engine);
+    }
+
+    void focusOut(IBusEngine *engine) {
+        if (immediateRequested_) {
+            trace("focus=out");
+        }
+        focused_ = false;
+        preeditForFocus_ = false;
+        selectionGesture_ = false;
+        reset(engine);
+    }
+
+    void requestSurrounding(IBusEngine *engine) const {
+        if (immediateRequested_ && !privateSurrounding_) {
+            ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
+        }
+    }
+
+    void setCapabilities(IBusEngine *engine, guint capabilities) {
+        if (immediateRequested_) {
+            trace(capabilities & IBUS_CAP_SURROUNDING_TEXT ? "capability=surrounding" : "capability=preedit");
+        }
+        if (!(capabilities & IBUS_CAP_SURROUNDING_TEXT)) {
+            clearSurrounding();
+            editor_.clearHistory();
+            drainDeferred(engine);
+        }
+    }
+
+    void setContentType(IBusEngine *engine, guint purpose, guint hints) {
+        bool hidden = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN;
+        bool sensitive = false;
+#if IBUS_CHECK_VERSION(1, 5, 34)
+        hidden |= (hints & IBUS_INPUT_HINT_HIDDEN_TEXT) != 0;
+#endif
+#if IBUS_CHECK_VERSION(1, 5, 26)
+        sensitive = (hints & IBUS_INPUT_HINT_PRIVATE) != 0;
+#else
+        (void)hints;
+#endif
+        sensitive |= hidden;
+        if (hidden != privateInput_ || sensitive != privateSurrounding_) {
+            selectionGesture_ = false;
             reset(engine);
         }
+        const bool becamePublic = privateSurrounding_ && !sensitive;
+        privateInput_ = hidden;
+        privateSurrounding_ = sensitive;
+        if (becamePublic && focused_) {
+            requestSurrounding(engine);
+        }
+    }
+
+    bool observe(IBusEngine *engine, IBusText *text, guint cursor, guint anchor) {
+        if (!canObserve(engine)) {
+            if (immediateRequested_) {
+                trace("surrounding=unavailable");
+            }
+            return false;
+        }
+        const auto *bytes = text ? ibus_text_get_text(text) : nullptr;
+        const auto length = bytes ? viet::utf8::lengthValidated(bytes) : viet::utf8::INVALID_LENGTH;
+        if (length > G_MAXINT || cursor > length || anchor > length) {
+            usePreedit("fallback=invalid-feedback");
+            return false;
+        }
+        SurroundingText incoming{bytes, cursor, anchor};
+        if (pending_) {
+            if (pending_->ignoredDeletion == incoming) {
+                usePreedit("fallback=client-ignored-deletion");
+                return false;
+            }
+            if (pending_->applied != incoming) {
+                // The client can report the old text or the state between
+                // DeleteSurroundingText and CommitText. Wait for both effects.
+                return false;
+            }
+            previous_ = std::move(observed_);
+            pending_.reset();
+        } else if (previous_ == incoming ||
+                   (observed_ && editor_.history().active() && observed_->text != incoming.text)) {
+            // An unsolicited replacement at the same position could be an
+            // earlier report. Either way, the active history is invalid.
+            usePreedit("fallback=reordered-or-unexpected-feedback");
+            return false;
+        } else if (beforePassthrough_ == incoming) {
+            return false;
+        } else if (observed_ != incoming) {
+            editor_.clearHistory();
+            lastShift_ = 0;
+        }
+        beforePassthrough_.reset();
+        observed_ = std::move(incoming);
+        waitingForInitial_ = false;
+        trace("surrounding=observed");
+        return true;
     }
 
     bool key(IBusEngine *engine, guint keyval, guint state) {
@@ -62,27 +305,31 @@ public:
                                        IBUS_HYPER_MASK | IBUS_META_MASK;
         if (!(state & shortcutMask) &&
             (keyval == IBUS_KEY_Shift_L || keyval == IBUS_KEY_Shift_R)) {
-            if (editor_.composing() && lastShift_) {
+            const bool composing = editor_.composing() || editor_.history().active();
+            if (composing && lastShift_) {
                 lastShift_ = 0;
                 return dispatch(engine, {viet::EventType::Restore});
             }
-            lastShift_ = editor_.composing() ? keyval : 0;
+            lastShift_ = composing ? keyval : 0;
             return false;
         }
 
         lastShift_ = 0;
         if (keyval == IBUS_KEY_Escape && !(state & shortcutMask) &&
-            editor_.composing()) {
+            (editor_.composing() || !deferred_.empty())) {
+            selectionGesture_ = false;
             reset(engine);
             return true;
         }
         if (state & shortcutMask) {
+            selectionGesture_ = immediateRequested_ && selectionGesture(keyval, state);
             return dispatch(engine, {viet::EventType::Flush});
         }
         if (keyval >= IBUS_KEY_Shift_L && keyval <= IBUS_KEY_Hyper_R) {
             return false;
         }
         if (keyval == IBUS_KEY_BackSpace) {
+            selectionGesture_ = false;
             return dispatch(engine, {viet::EventType::Backspace});
         }
         if (keyval >= IBUS_KEY_KP_0 && keyval <= IBUS_KEY_KP_9) {
@@ -91,33 +338,153 @@ public:
             keyval = IBUS_KEY_space;
         }
         if (keyval >= IBUS_KEY_space && keyval <= IBUS_KEY_asciitilde) {
-            if (auto *unikey =
-                    dynamic_cast<fcitx::UnikeyComposer *>(composer_.get())) {
-                unikey->setCapsState(state & IBUS_SHIFT_MASK,
-                                     state & IBUS_LOCK_MASK);
+            if (std::exchange(selectionGesture_, false)) {
+                // A client may report an empty selection even after Select
+                // All. Let the widget perform the first literal replacement.
+                return dispatch(engine, {viet::EventType::Flush});
             }
             return dispatch(engine, {viet::EventType::Text,
                                      static_cast<viet::Key>(keyval),
-                                     (state & IBUS_SHIFT_MASK) != 0});
+                                     (state & IBUS_SHIFT_MASK) != 0}, state);
         }
+        selectionGesture_ = immediateRequested_ && selectionGesture(keyval, state);
         return dispatch(engine, {viet::EventType::Flush});
     }
 
 private:
+    bool canObserve(IBusEngine *engine) const {
+        return immediateRequested_ && !privateSurrounding_ && focused_ && !preeditForFocus_ &&
+               (engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT);
+    }
+
+    void cancelFeedbackTimeout() {
+        if (feedbackTimeout_) {
+            g_source_remove(std::exchange(feedbackTimeout_, 0));
+        }
+    }
+
+    void clearSurrounding() {
+        observed_.reset();
+        previous_.reset();
+        pending_.reset();
+        beforePassthrough_.reset();
+        waitingForInitial_ = false;
+    }
+
+    void usePreedit(const char *reason) {
+        trace(reason);
+        preeditForFocus_ = true;
+        clearSurrounding();
+        editor_.clearHistory();
+    }
+
+    void rebuildWord() {
+        if (observed_->selected()) {
+            return;
+        }
+        const auto *begin = observed_->text.c_str();
+        const auto *caret = begin + viet::utf8::byteOffset(observed_->text, observed_->cursor);
+        const auto inWord = [](gunichar ch) { return g_unichar_isalnum(ch) || g_unichar_ismark(ch); };
+        if (inWord(g_utf8_get_char(caret))) {
+            // An edit plan replaces a suffix before the cursor. It cannot
+            // recompose a word that extends to the right of the cursor.
+            return;
+        }
+        auto *start = caret;
+        viet::EditSession::Strokes strokes;
+        while (auto *prior = g_utf8_find_prev_char(begin, start)) {
+            const auto ch = g_utf8_get_char(prior);
+            if (!inWord(ch)) {
+                break;
+            }
+            const auto stroke = independent_ ? viet::VniComposer::strokeFor(ch)
+                                             : fcitx::UnikeyComposer::strokeFor(ch);
+            if (!stroke || strokes.size() == 64) {
+                return;
+            }
+            strokes.push_back(*stroke);
+            start = prior;
+        }
+        if (strokes.empty()) {
+            return;
+        }
+        std::reverse(strokes.begin(), strokes.end());
+        editor_.adoptSurrounding(std::string_view(start, caret - start), std::move(strokes));
+    }
+
+    bool applyImmediate(IBusEngine *engine, std::string_view before,
+                        const std::vector<viet::Edit> &edits) {
+        if (edits.empty()) {
+            return true;
+        }
+        const auto &snapshot = *observed_;
+        const auto remove = edits.front().remove;
+        if (remove && (remove > snapshot.cursor ||
+                       !viet::confirmsWord(snapshot.snapshot(), before) ||
+                       viet::utf8::lengthValidated(before) < remove)) {
+            return false;
+        }
+        // Shift+Space can produce a rewrite and a following space. Send the
+        // insertion together so the client observes only one final commit.
+        std::string insert;
+        for (const auto &edit : edits) {
+            if (edit.action != viet::Action::Commit || (&edit != &edits.front() && edit.remove)) {
+                return false;
+            }
+            insert += edit.insert;
+        }
+        if (!remove && insert.empty()) {
+            return true;
+        }
+        const auto length = viet::utf8::lengthValidated(insert);
+        if (length > G_MAXINT) {
+            return false;
+        }
+        pending_ = ExpectedChange{afterEdit(snapshot, remove, insert, length), std::nullopt};
+        if (remove) {
+            if (length) {
+                pending_->ignoredDeletion = afterEdit(snapshot, 0, insert, length);
+            }
+            ibus_engine_delete_surrounding_text(engine, -static_cast<gint>(remove),
+                                                static_cast<guint>(remove));
+        }
+        if (length) {
+            ibus_engine_commit_text(engine, ibus_text_new_from_string(insert.c_str()));
+        }
+        return true;
+    }
+
     std::unique_ptr<viet::Composer> makeComposer(std::string_view engineName) {
-        if (engineName == independentName) {
+        if (independent_) {
             return std::make_unique<viet::VniComposer>();
         }
-        method_.setInputMethod(engineName == vniName ? UkVni : UkTelex);
+        method_.setInputMethod(engineName == telexName ? UkTelex : UkVni);
         return std::make_unique<fcitx::UnikeyComposer>(&method_);
     }
 
+    const bool independent_;
+    const bool immediateRequested_;
     UnikeyInputMethod method_;
     std::unique_ptr<viet::Composer> composer_;
     viet::Editor editor_;
+    std::optional<SurroundingText> observed_;
+    std::optional<SurroundingText> previous_;
+    std::optional<SurroundingText> beforePassthrough_;
+    std::optional<ExpectedChange> pending_;
+    struct DeferredInput {
+        viet::Event event;
+        guint state;
+    };
+    std::deque<DeferredInput> deferred_;
+    guint feedbackTimeout_ = 0;
     guint lastShift_ = 0;
     bool visible_ = false;
+    bool focused_ = false;
+    bool preeditForFocus_ = false;
+    bool waitingForInitial_ = false;
+    bool selectionGesture_ = false;
     bool privateInput_ = false;
+    bool privateSurrounding_ = false;
 };
 
 struct VietEngine {
@@ -155,10 +522,22 @@ void viet_engine_class_init(VietEngineClass *klass) {
         return session(engine).key(engine, keyval, state);
     };
     engineClass->reset = [](IBusEngine *engine) { session(engine).reset(engine); };
-    engineClass->focus_out = [](IBusEngine *engine) { session(engine).reset(engine); };
-    engineClass->disable = [](IBusEngine *engine) { session(engine).reset(engine); };
-    engineClass->set_content_type = [](IBusEngine *engine, guint purpose, guint) {
-        session(engine).setContentType(engine, purpose);
+    engineClass->enable = [](IBusEngine *engine) { session(engine).requestSurrounding(engine); };
+    engineClass->focus_in = [](IBusEngine *engine) { session(engine).focusIn(engine); };
+    engineClass->focus_out = [](IBusEngine *engine) { session(engine).focusOut(engine); };
+    engineClass->disable = [](IBusEngine *engine) { session(engine).focusOut(engine); };
+    engineClass->set_capabilities = [](IBusEngine *engine, guint capabilities) {
+        session(engine).setCapabilities(engine, capabilities);
+    };
+    engineClass->set_content_type = [](IBusEngine *engine, guint purpose, guint hints) {
+        session(engine).setContentType(engine, purpose, hints);
+    };
+    engineClass->set_surrounding_text = [](IBusEngine *engine, IBusText *text, guint cursor,
+                                           guint anchor) {
+        if (session(engine).observe(engine, text, cursor, anchor)) {
+            IBUS_ENGINE_CLASS(viet_engine_parent_class)->set_surrounding_text(engine, text, cursor, anchor);
+        }
+        session(engine).drainDeferred(engine);
     };
 }
 
@@ -179,8 +558,9 @@ int main() {
     auto *factory = ibus_factory_new(ibus_bus_get_connection(bus));
     ibus_factory_add_engine(factory, telexName, viet_engine_get_type());
     ibus_factory_add_engine(factory, vniName, viet_engine_get_type());
-
     ibus_factory_add_engine(factory, independentName, viet_engine_get_type());
+    ibus_factory_add_engine(factory, vniImmediateName, viet_engine_get_type());
+    ibus_factory_add_engine(factory, independentImmediateName, viet_engine_get_type());
 
     constexpr guint primaryOwner = 1; // org.freedesktop.DBus RequestName reply
     if (ibus_bus_request_name(bus, componentName,
