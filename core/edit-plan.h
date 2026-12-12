@@ -21,7 +21,8 @@ struct ClientPolicy {
     bool dismissUrlCompletion = false;
 };
 
-ClientPolicy policyFor(std::string_view program);
+ClientPolicy policyFor(std::string_view program, bool directFcitx = false,
+                       bool trustedLibreOffice = false);
 
 // Cursor, anchor and deletion counts are Unicode characters, never bytes.
 // The text is borrowed only for the duration of each call.

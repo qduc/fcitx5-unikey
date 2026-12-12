@@ -37,20 +37,22 @@ bool ClientFeedback::observe(const Snapshot &snapshot) {
     return ignoredDelete_;
 }
 
-ClientPolicy policyFor(std::string_view prog) {
+ClientPolicy policyFor(std::string_view prog, bool directFcitx,
+                       bool trustedLibreOffice) {
     // These clients can advertise surrounding text but ignore deletions,
     // appending each rewritten word to the previous one.
     if (prog == "com.microsoft.VSCode" || prog == "code" ||
         prog == "org.kde.konsole" || prog == "konsole") {
         return {.preeditOnly = true};
     }
-    // Treat various LibreOffice frontends as unsupported for surrounding-text
-    // handling due to inconsistent surrounding snapshots.
+    // The GTK Wayland path reports stale surrounding snapshots. Direct Fcitx
+    // modules can provide current text, but the same program can open other
+    // LibreOffice components. Keep direct editing opt-in.
     if (prog == "libreoffice" || prog == "LibreOffice" ||
         prog == "soffice" || prog == "soffice.bin" ||
         prog == "libreoffice-writer" || prog == "libreoffice-startcenter" ||
         prog == "org.libreoffice.LibreOffice") {
-        return {.preeditOnly = true};
+        return {.preeditOnly = !(directFcitx && trustedLibreOffice)};
     }
 
     if (prog == "google-chrome" || prog == "Google Chrome" ||

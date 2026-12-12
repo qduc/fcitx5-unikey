@@ -212,6 +212,18 @@ int main() {
     for (auto app : {"code", "org.kde.konsole", "soffice.bin", "libreoffice-startcenter"}) {
         check(policyFor(app).preeditOnly, app);
     }
+    for (auto app : {"soffice", "soffice.bin", "libreoffice-writer",
+                     "libreoffice-startcenter"}) {
+        check(policyFor(app, true).preeditOnly,
+              "LibreOffice direct Fcitx requires explicit opt-in");
+        check(policyFor(app, false, true).preeditOnly,
+              "LibreOffice opt-in still requires direct Fcitx");
+        check(!policyFor(app, true, true).preeditOnly,
+              "LibreOffice opt-in allows direct Fcitx editing");
+    }
+    check(policyFor("code", true, true).preeditOnly &&
+              policyFor("org.kde.konsole", true, true).preeditOnly,
+          "LibreOffice opt-in cannot affect other fallback clients");
 
     check(firefox.refreshAfterPause && !chrome.refreshAfterPause &&
               !generic.refreshAfterPause, "empty refresh is Firefox-specific");
