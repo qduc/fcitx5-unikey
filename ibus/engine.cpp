@@ -163,7 +163,7 @@ public:
         }
         const bool immediate = observed_ && !editor_.composing() &&
                                event.type != viet::EventType::Flush;
-        if (immediateRequested_) {
+        if (immediateRequested_ || event.type == viet::EventType::Text) {
             trace(immediate ? "mode=immediate" : "mode=preedit");
         }
         if (immediate && event.type == viet::EventType::Text && reeditKey(event.key) &&
