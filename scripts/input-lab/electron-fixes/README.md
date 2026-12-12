@@ -4,14 +4,15 @@ The Fedora 45 test used VS Code 1.150.0, Electron 43.8.13, Chromium
 150.0.7871.250, KWin 6.8.4, Fcitx 5.1.25, and GTK 3.24.52. VS Code launched
 with a new temporary profile, extensions disabled, and a fresh synthetic file
 for each saved-file test. The normal UniKey policy keeps VS Code in preedit.
-The optional diagnostics below exercise surrounding edits without changing that
-policy or any live settings.
+The experimental VS Code option keeps ordinary composition in preedit and
+allows tone keys to retone marked Vietnamese text in the native Wayland editor.
+The runner uses a private profile for every setting change.
 
 | Route | Observed result |
 | --- | --- |
 | Stock VS Code, Ozone text-input-v3 | Ordinary preedit works. Navigation and existing-text retone preserve the original tone and insert the literal modifier. |
 | Diagnostic addon, text-input-v3, immediate commit | Fresh VNI `ca1 ` produced `cacá ` with EditContext enabled and `ccacá ` with it disabled. EditContext enabled allowed retone of a prepared sentence and a sentence with an emoji before the caret. |
-| Diagnostic addon, text-input-v3, preedit with surrounding edits | Fresh composition stays in preedit. With the default EditContext setting, all 12 saved-file cases passed for each of UniKey VNI, standalone VNI, and Telex. This includes navigation, existing-text retone, and selection replacement. |
+| Production addon, text-input-v3, experimental surrounding editing | Fresh composition stays in preedit. With the default EditContext setting, all 12 saved-file cases passed for each of UniKey VNI, standalone VNI, and Telex. This includes navigation, existing-text retone, and selection replacement. |
 | Ozone X11 with GTK 3 Fcitx or GTK 3 IBus | With both EditContext settings, preedit works and retone after caret movement inserts the literal modifier. XWayland with EditContext enabled gives the same result. |
 | Native Wayland with `GTK_IM_MODULE=fcitx` | With default Ozone IME selection, this build still uses text-input-v3. With `--disable-wayland-ime`, neither GTK module produced a focused Fcitx context in this compositor. |
 | Ozone text-input-v1 | This private KWin advertises v2 and v3. Chromium logged that v1 was unavailable. |
@@ -26,7 +27,7 @@ the editor selection and handle GTK retrieve/delete requests.
 [Chromium GTK input method implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/150.0.7871.250/ui/gtk/input_method_context_impl_gtk.cc)
 
 Native Wayland v3 reports `program:com.microsoft.VSCode frontend:wayland cap:72`
-and sends surrounding text. In the preedit-with-surrounding trial, the seeded
+and sends surrounding text. With the experimental option enabled, the seeded
 sentence and emoji cases advertised the exact seed and caret, then processed
 `delete_surrounding_text(3, 0)` and saved the expected edit. The navigation
 trial also saved `cà ` and processed the deletion, though the editor advertised
@@ -55,7 +56,11 @@ suite expects the documented preedit behavior, including literal modifiers
 when editing already committed text. The hybrid suite sets
 `VSCodeSurroundingEditing=True`, `ModifySurroundingText=True`, and
 `ImmediateCommit=False` in the temporary profile. It expects preedit during
-ordinary composition and surrounding deletion during retone.
+ordinary composition and surrounding deletion during retone. This policy
+matches the native Wayland program `com.microsoft.VSCode` and accepts only
+marked text whose spelling can be reproduced in preedit. The GTK routes lack
+the required surrounding capability. The 12-case stock control passed on the
+same production build, with the expected literal retone modifiers.
 
 ```sh
 /usr/bin/python3 -B scripts/browser/vscode-surrounding.py stock --build-dir build
