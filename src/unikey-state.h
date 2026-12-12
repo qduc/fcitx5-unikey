@@ -114,13 +114,14 @@ private:
         viet::Edit edit;
         char literal = 0; // Only a printable modifier that has not yet been committed.
         std::string following;
+        std::string appended = {}; // Literal input already sent to advance the caret.
     };
     std::optional<PendingRewrite> pending_;
     std::string previousSource_;
     int previousCursor_ = -1;
     viet::ClientFeedback feedback_;
     bool verifyRewrites() const;
-    bool pendingCaretMoved(const viet::Snapshot &snapshot) const;
+    bool pendingSourceChanged(const viet::Snapshot &snapshot) const;
     void appendPendingKey(const viet::Snapshot &snapshot);
     void scheduleSurroundingRefresh();
     void observeCursor();

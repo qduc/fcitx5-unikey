@@ -253,6 +253,30 @@ void unconfirmedLiteral(TestEditor &editor) {
     editor.expect("má2n", 4);
 }
 
+void replacedWhileWaiting(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a", "1", "n"});
+    editor.expect("ca", 2);
+    editor.setDocument("!!", 2);
+    editor.report();
+    editor.press("Tab");
+    editor.expect("!!", 2);
+}
+
+void replacedAfterLiteral(TestEditor &editor) {
+    editor.report();
+    editor.press({"c", "a"});
+    editor.report();
+    editor.press({"1", "2"});
+    editor.report("ca", 2);
+    editor.expect("cá2", 3);
+    editor.press("n");
+    editor.setDocument("!!!", 3);
+    editor.report();
+    editor.press("x");
+    editor.expect("!!!x", 4);
+}
+
 void surplusBackspace(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "BackSpace", "BackSpace", "BackSpace"});
@@ -548,6 +572,8 @@ constexpr std::array scenarios{
     Scenario{"overlapping-tones", overlappingTones, "Telex"},
     Scenario{"delayed-raw-restore", delayedRawRestore},
     Scenario{"unconfirmed-literal", unconfirmedLiteral},
+    Scenario{"replaced-while-waiting", replacedWhileWaiting},
+    Scenario{"replaced-after-literal", replacedAfterLiteral},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},
     Scenario{"keypad", keypad},

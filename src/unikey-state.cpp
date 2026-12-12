@@ -71,7 +71,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
     if (pending_ && pending_->following.size() < maxHeldKeys - 1 &&
         !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
         ic_->hasFocus() && verifyRewrites() && !hasActiveSelection() &&
-        !pendingCaretMoved(editSnapshot())) {
+        !pendingSourceChanged(editSnapshot())) {
         const auto key = normalizedKey(keyEvent.rawKey().sym());
         if ((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
             key == FcitxKey_BackSpace) {
@@ -290,10 +290,16 @@ bool UnikeyState::verifyRewrites() const {
            !ic_->capabilityFlags().test(CapabilityFlag::Url);
 }
 
-bool UnikeyState::pendingCaretMoved(const viet::Snapshot &snapshot) const {
-    return pending_ &&
-           viet::classifyCursor(snapshot, true, true, pending_->before, {}) ==
-               viet::CursorChange::Moved;
+bool UnikeyState::pendingSourceChanged(const viet::Snapshot &st) const {
+    if (viet::classifyCursor(st, true, true, pending_->before, {}) == viet::CursorChange::Moved) {
+        return true;
+    }
+    // A replacement field can reuse the exact same caret offset. A repeated
+    // source or an echo of our appended literal still permits waiting. Only
+    // a match for the entire source can authorize the eventual rewrite.
+    return st.valid && st.expectedCursor > 0 && st.cursor == static_cast<size_t>(st.expectedCursor) &&
+           !viet::confirmsWord(st, pending_->before) && !viet::confirmsWord(st, previousSource_) &&
+           !viet::confirmsWord(st, pending_->appended);
 }
 
 // Firefox can coalesce the delete and insert of a same-length tone
@@ -312,6 +318,7 @@ void UnikeyState::appendPendingKey(const viet::Snapshot &snapshot) {
     const auto suffix = held.literal ? std::string(1, held.literal)
                                      : target.substr(previousSource_.size());
     previousSource_.clear();
+    held.appended = suffix;
     held.before += suffix;
     held.edit.remove += utf8::length(suffix);
     held.literal = 0;
@@ -333,9 +340,9 @@ void UnikeyState::checkPendingRewrite(bool final) {
     }
     const bool active = ic_->hasFocus() && verifyRewrites() && !st.selected;
     // Firefox can expose the new text before its matching caret. Keep the
-    // request inert while reports settle. If the caret is still elsewhere
-    // at the next key press or deadline, discard even the literal fallback.
-    if (active && pendingCaretMoved(st)) {
+    // request inert while reports settle. If the caret or document still
+    // conflicts at the next key or deadline, discard even the literal fallback.
+    if (active && pendingSourceChanged(st)) {
         if (final) {
             clearImmediateCommitHistory();
         }
