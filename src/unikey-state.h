@@ -98,6 +98,8 @@ private:
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
     bool panelForSelection_ = false;
+    // Last replacement committed from preedit, awaiting a fresh caret.
+    std::string replacementCommit_;
     bool surroundingCurrent_ = true;
     bool passwordWithoutHint_ = false;
 

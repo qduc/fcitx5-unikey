@@ -730,6 +730,14 @@ void testFirefoxPreeditAndRetone(IBusBus *bus) {
         client.expectField("x ấ ", 4);
         client.type("linux 123 ");
         client.expectField("x ấ linux 123 ", 14);
+        client.field("má", 2, 2);
+        client.key(IBUS_KEY_a, IBUS_CONTROL_MASK, false);
+        client.reset();
+        client.move(2, 0);
+        client.key('a');
+        client.expectSelection("má", 2, 0, "a");
+        client.type(telex ? "as " : "61 ");
+        client.expectField("ấ ", 2);
         check(client.deletions() == 0, "Firefox new words and literal text stay in preedit");
 
         client.field("má đ", 2, 2);

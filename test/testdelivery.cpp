@@ -839,6 +839,42 @@ void passwordReset(TestEditor &editor) {
     immediateControl(editor);
 }
 
+void composeReplacement(TestEditor &editor) {
+    editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
+                              CapabilityFlag::Preedit);
+    editor.setDocument("má", 2);
+    editor.report();
+    editor.press("Control+a");
+    // The toolkit reports the old collapsed caret until preedit starts.
+    editor.press("a");
+    editor.expect("má", 2);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "a");
+    editor.setDocument("", 0);
+    editor.report();
+    editor.press({"6", "1"});
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "ấ");
+    editor.press("space");
+    editor.expect("ấ ", 2);
+    editor.report();
+    editor.press({"c", "a"});
+    editor.expect("ấ ca", 4);
+    editor.report();
+    editor.press("1");
+    editor.expect("ấ cá", 4);
+
+    editor.press("Control+a");
+    editor.setDocument("", 0);
+    editor.report("đầu má cuối", 0);
+    editor.press({"a", "6", "1", "space"});
+    // Firefox can still report fragments of the old selection at zero.
+    editor.report("đầu má cuốiầu má cuối", 0);
+    editor.press({"c", "a", "1", "space"});
+    editor.expect("ấ cá ", 5);
+    editor.report("ấ cá\u00a0", 5);
+    editor.press("x");
+    editor.expect("ấ cá x", 6);
+}
+
 void gtk4Selection(TestEditor &editor) {
     editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
                               CapabilityFlag::Preedit);
@@ -900,6 +936,7 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
+    Scenario{"compose-replacement", composeReplacement},
     Scenario{"gtk4-ibus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "ibus"},
     Scenario{"gtk4-dbus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "dbus"},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},

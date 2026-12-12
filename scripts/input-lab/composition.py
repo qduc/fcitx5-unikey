@@ -444,6 +444,9 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
     trial("replace-selection", literal, literal, initial="má", selected=True)
     if "replace-selection-word" in requested:
         trial("replace-selection-word", "ấ ", shaped + " ", initial="má", selected=True)
+    if "replace-selection-continue" in requested:
+        trial("replace-selection-continue", "ấ cá ", f"{shaped} {acute} ",
+              initial="đầu má cuối", selected=True)
     for name, first in (("restore-keystrokes", "ShiftLeft"), ("restore-right-shift", "ShiftRight")):
         trial(name, acute + " ", " ", checkpoints=(([*acute, first, "ShiftRight"], acute),))
     trial("restore-after-punctuation", "xin," + acute + " ", " ",

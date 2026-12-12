@@ -304,6 +304,10 @@ scripts/test-input-lab.sh --vni --preedit --gtk 4.0 --module ibus --field input 
   --operation replace-selection --operation replace-selection-word
 ```
 
+The optional `--operation replace-selection-continue` replaces a longer
+selection and immediately composes a second word. It checks for stale
+caret reports across the first commit.
+
 The optional `--operation shifted-punctuation` sends physical Shift
 chords for `!` and `?` immediately after tone and shape keys. Use
 `--key-delay-ms 1` to check whether a pending edit survives the modifier

@@ -541,6 +541,14 @@ public:
         }
         if (keyval >= IBUS_KEY_space && keyval <= IBUS_KEY_asciitilde) {
             if (std::exchange(selectionGesture_, false)) {
+                // Keep the first letter with the rest of its composition.
+                // A native key can trigger an IM reset while the next
+                // tone or shape key is already being processed.
+                if (!reeditKey(keyval) && !composer_->boundary(keyval)) {
+                    clearSurrounding(true);
+                    return apply(engine, {viet::EventType::Text,
+                                          static_cast<viet::Key>(keyval)}, state);
+                }
                 // A client may report an empty selection even after Select
                 // All. Let the widget perform the first literal replacement.
                 return dispatch(engine, {viet::EventType::Flush});

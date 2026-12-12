@@ -196,6 +196,7 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset(bool preserveSelection) {
+    replacementCommit_.clear();
     if (!preserveSelection) {
         selectionPending_ = false;
     }
@@ -215,6 +216,7 @@ void UnikeyState::reset(bool preserveSelection) {
 }
 
 void UnikeyState::clearImmediateCommitHistory() {
+    replacementCommit_.clear();
     previousSource_.clear();
     wordContext_.reset();
     pending_.reset();
@@ -277,6 +279,23 @@ void UnikeyState::surroundingChanged(bool current) {
     FCITX_UNIKEY_DEBUG() << "[surrounding] current=" << current
                          << " valid=" << (current && ic_->surroundingText().isValid());
     if (current) {
+        if (!replacementCommit_.empty()) {
+            // Firefox can echo fragments of the old selection long after
+            // committing preedit. Only resume direct input at a caret
+            // following our actual replacement (including its delimiter).
+            const auto st = editSnapshot();
+            const auto n = utf8::length(replacementCommit_);
+            if (st.valid && !st.selected && st.cursor >= n && st.cursor <= utf8::length(st.text)) {
+                const auto start = viet::utf8::byteOffset(st.text, st.cursor - n);
+                const auto end = viet::utf8::byteOffset(st.text, st.cursor);
+                if (viet::utf8::sameTextWithNormalizedSpaces(
+                        st.text.substr(start, end - start), replacementCommit_)) {
+                    replacementCommit_.clear();
+                    expectedCursor_ = static_cast<int>(st.cursor);
+                    provisionalCursor_ = false;
+                }
+            }
+        }
         if (editor_.history().active() && !pending_) {
             auto st = editSnapshot();
             if (st.expectedCursor < 0) {
@@ -681,6 +700,10 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                 rememberWordContext(snapshot, edit);
             }
             feedback_.sent(snapshot, before, edit);
+            if (!immediate && event.type == viet::EventType::Text && immediateCommitMode() &&
+                !clientPolicy().preeditNewWords && !edit.insert.empty()) {
+                replacementCommit_ = edit.insert;
+            }
             execute(edit, snapshot.cursor);
         }
     }
@@ -829,7 +852,10 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
 
     // Ordinary preedit is owned by the input context until commit or reset.
     // A delayed cursor update for the last commit can arrive mid-composition.
-    if (preeditNewWords) {
+    if (!replacementCommit_.empty() ||
+        (allowImmediateCommitForThisKey && editor_.composing() && !editor_.history().active())) {
+        allowImmediateCommitForThisKey = false;
+    } else if (preeditNewWords) {
         if (!editor_.composing()) {
             observeCursor();
         }
@@ -914,17 +940,23 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         if (!standalone_) {
             unikey_.setCapsState(state.test(KeyState::Shift), state.test(KeyState::CapsLock));
         }
-        // A collapsed snapshot after Select All can be indistinguishable
-        // from a caret at the end of the word. Let the client replace its
-        // selection with this first key, without deleting the preceding word.
-        if (!selectionPending_ && tryReeditImmediateFromSurrounding(sym)) {
+        // A collapsed snapshot can hide a selection. Keep a new word in
+        // preedit until it can replace the selection in one commit. A
+        // standalone tone key must still replace the selection literally.
+        const bool replacement = selectionPending_ || hasActiveSelection();
+        if (replacement && !editor_.history().active() && !flags.test(CapabilityFlag::Url) &&
+            flags.test(CapabilityFlag::Preedit) && !isModifier(*engine_->config().im, sym) &&
+            !isWordBreakSym(sym)) {
+            allowImmediateCommitForThisKey = false;
+        } else if (!selectionPending_ && replacementCommit_.empty() &&
+                   tryReeditImmediateFromSurrounding(sym)) {
             allowImmediateCommitForThisKey = true;
         }
         // GtkText clears the selection on preedit-start. Over the IBus
         // bridge this can reset the input context and commit the first
         // character at the wrong caret. Keep just this composition in
         // Fcitx's panel so the widget replaces its selection in one commit.
-        if (!allowImmediateCommitForThisKey && (selectionPending_ || hasActiveSelection()) &&
+        if (!allowImmediateCommitForThisKey && replacement &&
             ic_->frontendName() == "ibus" && ic_->program().starts_with("gtk4-im:")) {
             panelForSelection_ = true;
         }
@@ -943,6 +975,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
 }
 
 void UnikeyState::handleIgnoredKey() {
+    replacementCommit_.clear();
     dispatch({viet::EventType::Flush}, immediateCommitMode());
     lastSurroundingRebuildWasStale_ = false;
     expectedCursor_ = -1;
