@@ -31,6 +31,9 @@ struct Context {
     ClientPolicy policy;
     Snapshot snapshot;
     bool immediateRequested;
+    // The host can defer a printable rewrite for feedback. For native
+    // Backspace and raw-space gestures a stale source must pass through.
+    bool requireConfirmedSource = false;
 
     bool immediate() const {
         return immediateRequested && snapshot.surrounding && !policy.preeditOnly;

@@ -47,6 +47,24 @@ int main() {
               "restoring the last word must preserve punctuation and earlier words");
     }
 
+    for (bool backspace : {false, true}) {
+        fcitx::UnikeyComposer engine(&method);
+        Host delayed(engine);
+        delayed.type("chao2");
+        Snapshot stale{"ch", 2, 2, 4, true, false, true, false};
+        auto event = backspace ? Event{EventType::Backspace}
+                               : Event{EventType::Text, ' ', true};
+        auto result = delayed.editor.handle(event, {policyFor("firefox"), stale, true, true});
+        check(!delayed.editor.history().active(), "abandon stale editing state");
+        if (backspace) {
+            check(!result.consumed && result.edits.empty(), "native backspace on stale source");
+        } else {
+            check(result.consumed && result.edits.size() == 1 &&
+                      !result.edits[0].remove && result.edits[0].insert == " ",
+                  "no restoration at a stale caret");
+        }
+    }
+
     fcitx::UnikeyComposer composer(&method);
     Host host(composer);
     host.type("ca1");

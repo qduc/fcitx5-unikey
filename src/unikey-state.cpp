@@ -260,7 +260,8 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
             return true;
         }
     }
-    const auto result = editor_.handle(event, {clientPolicy(), snapshot, immediate});
+    const auto result = editor_.handle(
+        event, {clientPolicy(), snapshot, immediate, immediate && verifyRewrites()});
     for (const auto &edit : result.edits) {
         FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
                              << " cursor=" << snapshot.cursor

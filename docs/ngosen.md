@@ -142,3 +142,8 @@ the edit. A late report after clearing a long field can also leave an old
 offset. The cursor classifier can re-anchor to a shorter document when it
 ends in the complete active word. Test this with a long passage immediately
 followed by a shorter one in the same input.
+
+When the source is unconfirmed, Backspace passes through to the client
+and Shift+Space inserts a space without restoring the old word. These
+paths are covered by `testcomposer`. An identical word at an identical
+caret in a different field cannot be distinguished by this check alone.

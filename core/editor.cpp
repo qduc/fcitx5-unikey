@@ -131,9 +131,15 @@ Result Editor::handle(Event event, const Context &context) {
     if (!immediate && session_.active()) {
         clearHistory();
     }
-    if (immediate && (event.type == EventType::Restore ||
-                      (event.type == EventType::Text && event.key == ' ' && event.rawSpace)) &&
-        !canRestore(context, session_.word())) {
+    const bool backspace = event.type == EventType::Backspace;
+    const bool rawSpace = event.type == EventType::Text && event.key == ' ' && event.rawSpace;
+    if (immediate && context.requireConfirmedSource && (backspace || rawSpace) &&
+        session_.active() && !confirmsWord(context.snapshot, session_.word())) {
+        clearHistory();
+        resetComposition();
+        event.rawSpace = false;
+    } else if (immediate && (event.type == EventType::Restore || rawSpace) &&
+               !canRestore(context, session_.word())) {
         session_.clearWord();
         resetComposition();
         event.rawSpace = false;
