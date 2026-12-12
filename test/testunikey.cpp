@@ -5,9 +5,10 @@
  *
  */
 #include "testdir.h"
+#include "unikeyinputcontext.h"
 #include "testconfig.h"
-#include "testfrontend_public.h"
 #include "testhelpers.h"
+#include "testfrontend_public.h"
 #include <fcitx-config/rawconfig.h>
 #include <fcitx-utils/capabilityflags.h>
 #include <fcitx-utils/eventdispatcher.h>
@@ -20,11 +21,14 @@
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
+#include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <map>
 #include <string>
 
 using namespace fcitx;
+
+namespace {
 
 std::map<std::string, std::string> expectedTelexData{
     {"a", "a"},
@@ -1750,8 +1754,8 @@ std::map<std::string, std::string> expectedTelexData{
     {"yxx", "yx"},
 };
 
-void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
-    dispatcher->schedule([dispatcher, instance]() {
+void setup(Instance *instance) {
+    instance->eventDispatcher().schedule([instance]() {
         auto *unikey = instance->addonManager().addon("unikey", true);
         FCITX_ASSERT(unikey);
         auto defaultGroup = instance->inputMethodManager().currentGroup();
@@ -1762,15 +1766,22 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
             InputMethodGroupItem("unikey"));
         defaultGroup.setDefaultInputMethod("");
         instance->inputMethodManager().setGroup(defaultGroup);
+    });
+}
+
+void testBasic(Instance *instance) {
+    instance->eventDispatcher().schedule([instance]() {
+        auto *unikey = instance->addonManager().addon("unikey", true);
+        FCITX_ASSERT(unikey);
         auto *testfrontend = instance->addonManager().addon("testfrontend");
         auto uuid =
             testfrontend->call<ITestFrontend::createInputContext>("testapp");
         auto *ic = instance->inputContextManager().findByUUID(uuid);
         ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
-        TestEnv env{testfrontend, uuid, ic};
-#if 0
         testfrontend->call<ITestFrontend::pushCommitExpectation>("ăo ");
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("âo ");
+        // This fork keeps initial consonants in preedit for late modifiers.
+        // Upstream passes the b through separately, producing the same text.
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("bâo ");
         testfrontend->call<ITestFrontend::pushCommitExpectation>("ăo ");
         testfrontend->call<ITestFrontend::pushCommitExpectation>("ăo");
         testfrontend->call<ITestFrontend::pushCommitExpectation>("awoo ");
@@ -1780,19 +1791,18 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::pushCommitExpectation>("aao");
         testfrontend->call<ITestFrontend::pushCommitExpectation>("aao");
         testfrontend->call<ITestFrontend::pushCommitExpectation>("aao");
-
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Control+space"),
                                                     false);
         RawConfig config;
         config.setValueByPath("SpellCheck", "False");
-        setTestConfig(unikey, config);
+        unikey->setConfig(config);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("w"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("o"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
 
         config.setValueByPath("Macro", "False");
-        setTestConfig(unikey, config);
+        unikey->setConfig(config);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("b"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
@@ -1800,7 +1810,7 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
 
         config.setValueByPath("AutoNonVnRestore", "True");
-        setTestConfig(unikey, config);
+        unikey->setConfig(config);
 
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("w"), false);
@@ -1813,7 +1823,7 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
 
         config.setValueByPath("SpellCheck", "True");
-        setTestConfig(unikey, config);
+        unikey->setConfig(config);
 
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("w"), false);
@@ -1851,13 +1861,11 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("o"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key(FcitxKey_ssharp),
                                                     false);
-#endif
-        RawConfig config;
+
         config.setValueByPath("AutoNonVnRestore", "False");
         config.setValueByPath("SpellCheck", "False");
         config.setValueByPath("Macro", "True");
-        setTestConfig(unikey, config);
-#if 0
+        unikey->setConfig(config);
         for (const auto &[_, expect] : expectedTelexData) {
             testfrontend->call<ITestFrontend::pushCommitExpectation>(expect);
         }
@@ -1888,8 +1896,32 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("e"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
 
-        config.setValueByPath("ImmediateCommit", "True");
-        setTestConfig(unikey, config);
+        ic->reset();
+        ic->surroundingText().setText("", 0, 0);
+        ic->updateSurroundingText();
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("á");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        ic->reset();
+        ic->surroundingText().setText("q", 0, 0);
+        ic->updateSurroundingText();
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("ủe");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("u"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("e"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("r"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        ic->reset();
+        ic->surroundingText().setText("ngả", 4, 4);
+        ic->updateSurroundingText();
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        config.setValueByPath("ModifySurroundingText", "True");
+        unikey->setConfig(config);
 
         ic->reset();
         ic->surroundingText().setText("nga", 3, 3);
@@ -1919,193 +1951,240 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance) {
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
 
-        // Immediate commit mode: commit on every keystroke, rebuilding from
-        // surrounding text and replacing the previous word.
-        config.setValueByPath("ImmediateCommit", "True");
-        setTestConfig(unikey, config);
-
         ic->reset();
-        ic->surroundingText().setText("", 0, 0);
+        ic->surroundingText().setText("nga", 0, 0);
         ic->updateSurroundingText();
-
-        // The test frontend doesn't automatically mirror committed text back
-        // into surrounding text, so we simulate the application's surrounding
-        // updates between keystrokes.
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-        ic->surroundingText().setText("a", 1, 1);
-        ic->updateSurroundingText();
-
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("â");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-        ic->surroundingText().setText("â", 1, 1);
-        ic->updateSurroundingText();
-
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("ấ");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
-        ic->surroundingText().setText("ấ", 1, 1);
-        ic->updateSurroundingText();
-
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("ấ ");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
-
-        // Regression test: Some applications (notably Firefox under Wayland)
-        // may return stale/empty surrounding text immediately after commits.
-        // Unikey should still behave correctly in immediate commit mode by
-        // using the last committed word as a fallback rewrite source.
-        {
-            config.setValueByPath("ImmediateCommit", "True");
-            setTestConfig(unikey, config);
-
-            ic->reset();
-            ic->surroundingText().setText("", 0, 0);
-            ic->updateSurroundingText();
-
-            // Simulate typing "aas" with NO surrounding updates between
-            // keystrokes.
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("â");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("ấ");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
-        }
-
-        /*
-        // Regression test: Stale surrounding text (e.g. only "e" visible while
-        // the actual committed word is "ex") should not cause Unikey to delete
-        // the wrong length and corrupt the text.
-        {
-            config.setValueByPath("ImmediateCommit", "True");
-            setTestConfig(unikey, config);
-
-            ic->reset();
-            ic->surroundingText().setText("", 0, 0);
-            ic->updateSurroundingText();
-
-            // Type "exa" without surrounding updates.
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("e");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("e"), false);
-
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("ex");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("x"), false);
-
-            // Now simulate a stale surrounding snapshot: only "e" reported.
-            ic->surroundingText().setText("e", 1, 1);
-            ic->updateSurroundingText();
-
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("exa");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-        }
-        */
-
-        // Regression test: If lastImmediateWord is a suffix (e.g. "ua") but the
-        // application provides a longer surrounding word with a stable prefix
-        // (e.g. "qua"), we should trust the surrounding word. Otherwise tone
-        // placement can be wrong ("qúa" instead of "quá").
-        {
-            config.setValueByPath("ImmediateCommit", "True");
-            setTestConfig(unikey, config);
-
-            ic->reset();
-            // Start with no surrounding text updates.
-            ic->surroundingText().setText("", 0, 0);
-            ic->updateSurroundingText();
-
-            // Build lastImmediateWord = "ua".
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("u");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("u"), false);
-
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("ua");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
-
-            // Now the app reports surrounding "qua" (with extra prefix).
-            ic->surroundingText().setText("qua", 3, 3);
-            ic->updateSurroundingText();
-
-            // Telex acute is 's': expect "quá" not "qúa".
-            testfrontend->call<ITestFrontend::pushCommitExpectation>("quá");
-            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
-        }
-
-        // Regression: ModifySurroundingText with cursor==0 should not underflow
-        // when attempting to inspect the character before cursor.
-        config.setValueByPath("ImmediateCommit", "True");
-        setTestConfig(unikey, config);
-
-        ic->reset();
-        ic->surroundingText().setText("", 0, 0);
-        ic->updateSurroundingText();
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("a");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("r");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("r"), false);
         testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
 
-        // Regression test for browser omnibox double character insertion.
-        // If there is an active selection (e.g. auto-suggestion), Unikey should NOT try to
-        // rebuild state/delete surrounding, because it often conflicts with the browser's behavior.
-        // Instead, it should just commit the new character.
-        config.setValueByPath("ImmediateCommit", "True");
+        ic->reset();
+        ic->surroundingText().setText("ngả", 4, 4);
+        ic->updateSurroundingText();
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("s");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        // Keep the initial consonants available for a late VNI tone digit.
+        TestEnv env{testfrontend, uuid, ic};
+        config.setValueByPath("ModifySurroundingText", "False");
+        config.setValueByPath("ImmediateCommit", "False");
+        config.setValueByPath("InputMethod", "VNI");
         setTestConfig(unikey, config);
-
-        ic->reset();
-        // Simulate "e" typed, "xample" auto-completed and selected.
-        // Text: "example" (7 chars).
-        // Cursor at 1 (after 'e'). Selection from 1 to 7 ("xample").
-        ic->surroundingText().setText("example", 1, 7);
-        ic->updateSurroundingText();
-
-        // Expect simple commit of "x" without trying to delete "e" or rebuild "ex".
-        testfrontend->call<ITestFrontend::pushCommitExpectation>("x");
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("x"), false);
-
-        // Bug #2 test: Backspace with selection should NOT be consumed.
-        // When text is selected and user presses backspace, Unikey should let
-        // the application handle deletion of the selected text.
-        ic->reset();
-        // Simulate "hello" typed, entire text selected.
-        ic->surroundingText().setText("hello", 0, 5);
-        ic->updateSurroundingText();
-
-        // Backspace should pass through (not filtered) when there's a selection.
-        // The test frontend logs "KeyEvent key: BackSpace ... accepted: 0" when not filtered.
-        // We don't push a commit expectation because nothing should be committed.
-        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("BackSpace"), false);
-#endif
-
-        // Verify that word-initial consonants (c, h) are NOT auto-committed, so
-        // a trailing VNI tone digit still places the tone correctly ("chép"),
-        // and plain Space commits that converted word.
-        if (!skipPreeditOnlyCaseInForcedImmediateMode("testunikey", 1)) {
-            // Switch to Unikey (since we disabled previous tests that did this)
-            env.type("Control+space");
-
-            config.setValueByPath("ImmediateCommit", "False");
-            config.setValueByPath("InputMethod", "VNI");
-            setTestConfig(unikey, config);
-
-            env.resetIC();
-
-            // Type "chep1" -> "chép" (VNI sắc on "ê" via correct tone placement)
-            env.type("c");
-            env.type("h");
-            env.type("e");
-            env.type("p");
-            env.type("1");
-
+        env.resetIC();
+        if (forceImmediateCommitForTests()) {
+            env.expectThenType("c", "c");
+            env.expectThenType("ch", "h");
+            env.expectThenType("che", "e");
+            env.expectThenType("chep", "p");
+            env.expectThenType("chép", "1");
+            env.expectThenType(" ", "space");
+        } else {
+            env.typeChars("chep1");
             env.expectThenType("chép ", "space");
         }
 
         instance->deactivate();
-        dispatcher->schedule([dispatcher, instance]() {
-            dispatcher->detach();
-            instance->exit();
-        });
     });
 }
 
-void runInstance() {}
+void testType(Instance *instance) {
+    instance->eventDispatcher().schedule([instance]() {
+        auto *unikey = instance->addonManager().addon("unikey", true);
+        FCITX_ASSERT(unikey);
+        auto *testfrontend = instance->addonManager().addon("testfrontend");
+        auto uuid =
+            testfrontend->call<ITestFrontend::createInputContext>("testapp");
+        auto *ic = instance->inputContextManager().findByUUID(uuid);
+        ic->focusIn();
+        instance->setCurrentInputMethod(ic, "unikey", false);
+
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("f"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("0"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("BackSpace"),
+                                                    false);
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("f");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        // This fork keeps digits in preedit. Exercise the upstream pass()
+        // buffer boundary directly as well as the full input context below.
+        UnikeyInputMethod method;
+        UnikeyInputContext context(&method);
+        for (int i = 0; i < 140; ++i) {
+            context.putChar('1');
+        }
+
+        RawConfig config;
+        config.setValueByPath("InputMethod", "Telex");
+        config.setValueByPath("OutputCharset", "XUTF8");
+        config.setValueByPath("SpellCheck", "True");
+        config.setValueByPath("AutoNonVnRestore", "True");
+        config.setValueByPath("Macro", "False");
+        config.setValueByPath("ModifySurroundingText", "False");
+        unikey->setConfig(config);
+        for (int i = 0; i < 140; ++i) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("1"), false);
+        }
+
+        testfrontend->call<ITestFrontend::pushCommitExpectation>(
+            std::string(140, '1'));
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        // Exercise UkEngine::restoreKeyStrokes() replay when m_buffer is near
+        // full.
+        config.setValueByPath("Macro", "True");
+        unikey->setConfig(config);
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("bà ");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("b"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        for (int i = 0; i < 63; ++i) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("f"), false);
+        }
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
+
+        testfrontend->call<ITestFrontend::pushCommitExpectation>(
+            std::string(110, 'x') + " ");
+        for (int i = 0; i < 110; ++i) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("x"), false);
+        }
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
+
+        std::string expectedRestored = "ba";
+        for (int i = 0; i < 10; ++i) {
+            expectedRestored += "sf";
+        }
+        expectedRestored += "l ";
+        testfrontend->call<ITestFrontend::pushCommitExpectation>(
+            expectedRestored);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("b"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        for (int i = 0; i < 10; ++i) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("f"), false);
+        }
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("l"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("space"), false);
+
+        // Also test direct Shift+space restoreKeyStrokes() when m_keyCurrent ==
+        // 127.
+        ic->reset();
+        std::string expectedShiftRestore = "ba";
+        for (int i = 0; i < 63; ++i) {
+            expectedShiftRestore += "sf";
+        }
+        testfrontend->call<ITestFrontend::pushCommitExpectation>(
+            expectedShiftRestore + " ");
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("b"), false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("a"), false);
+        for (int i = 0; i < 63; ++i) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("s"), false);
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("f"), false);
+        }
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Shift+space"),
+                                                    false);
+        testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"), false);
+
+        FCITX_INFO() << "done";
+    });
+}
+
+void testInvalidConsonant(Instance *instance) {
+    instance->eventDispatcher().schedule([instance]() {
+        auto *unikey = instance->addonManager().addon("unikey", true);
+        FCITX_ASSERT(unikey);
+        auto *testfrontend = instance->addonManager().addon("testfrontend");
+        auto uuid =
+            testfrontend->call<ITestFrontend::createInputContext>("testapp");
+        auto *ic = instance->inputContextManager().findByUUID(uuid);
+        ic->focusIn();
+        instance->setCurrentInputMethod(ic, "unikey", false);
+
+        auto typeAndCommit = [&](std::initializer_list<const char *> keys,
+                                 const std::string &expect) {
+            testfrontend->call<ITestFrontend::pushCommitExpectation>(expect);
+            for (const char *key : keys) {
+                testfrontend->call<ITestFrontend::keyEvent>(uuid, Key(key),
+                                                            false);
+            }
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key("Return"),
+                                                        false);
+        };
+
+        // Test with default config (Telex, SpellCheck=True,
+        // AutoNonVnRestore=True, Macro=True).
+        RawConfig config;
+        config.setValueByPath("InputMethod", "Telex");
+        config.setValueByPath("OutputCharset", "XUTF8");
+        config.setValueByPath("SpellCheck", "True");
+        config.setValueByPath("AutoNonVnRestore", "True");
+        config.setValueByPath("Macro", "True");
+        config.setValueByPath("ModifySurroundingText", "False");
+        unikey->setConfig(config);
+
+        // Lone "z" at word start followed by consonants (vnw_c with cs_nil).
+        typeAndCommit({"z", "z"}, "zz");
+        typeAndCommit({"z", "t"}, "zt");
+        typeAndCommit({"z", "z", "a", "BackSpace", "z"}, "zzz");
+        typeAndCommit({"z", "a", "BackSpace", "z"}, "zz");
+
+        // Colloquial initial "z" words and valid "dz" cluster.
+        typeAndCommit({"z", "o", "o"}, "zô");
+        typeAndCommit({"z", "e", "e"}, "zê");
+        typeAndCommit({"z", "a", "w", "c", "s"}, "zắc");
+        typeAndCommit({"z", "a", "a", "y", "j"}, "zậy");
+        typeAndCommit({"d", "z", "o", "o"}, "dzô");
+        typeAndCommit({"d", "z", "o", "o", "s"}, "dzố");
+
+        // "z" is never a valid ending consonant after vowel(s).
+        typeAndCommit({"a", "z", "z"}, "azz");
+        typeAndCommit({"b", "a", "z", "t"}, "bazt");
+        typeAndCommit({"a", "z", "s"}, "azs");
+        typeAndCommit({"b", "a", "z", "s"}, "bazs");
+        typeAndCommit({"b", "a", "i", "z", "s"}, "baizs");
+        typeAndCommit({"h", "u", "o", "w", "z"}, "huowz");
+
+        // "dd" enables singleMode (processNoSpellCheck), followed by "zz".
+        typeAndCommit({"d", "d", "z", "z"}, "đzz");
+
+        // Telex tone removal with "z", then another "z".
+        typeAndCommit({"b", "a", "s", "z"}, "ba");
+        typeAndCommit({"b", "a", "s", "z", "z"}, "baz");
+
+        // VNI: "z" after vowel must not shift tone position or accept tone.
+        config.setValueByPath("InputMethod", "VNI");
+        config.setValueByPath("AutoNonVnRestore", "False");
+        unikey->setConfig(config);
+        typeAndCommit({"h", "o", "a", "1", "z"}, "hóaz");
+        typeAndCommit({"h", "u", "o", "7", "z"}, "huơz");
+        typeAndCommit({"b", "a", "z", "1"}, "baz1");
+
+        config.setValueByPath("InputMethod", "Telex");
+        config.setValueByPath("AutoNonVnRestore", "True");
+        // Exercise the upstream pass() path and check the complete preedit
+        // commit separately because this fork retains both consonants.
+        UnikeyInputMethod method;
+        UnikeyInputContext context(&method);
+        context.putChar('z');
+        context.putChar('z');
+        config.setValueByPath("Macro", "False");
+        unikey->setConfig(config);
+        testfrontend->call<ITestFrontend::pushCommitExpectation>("zz ");
+        for (const char *key : {"z", "z", "space"}) {
+            testfrontend->call<ITestFrontend::keyEvent>(uuid, Key(key), false);
+        }
+
+        // SpellCheck=False exercises processNoSpellCheck() resetting "z" to
+        // vnw_c.
+        config.setValueByPath("Macro", "True");
+        config.setValueByPath("SpellCheck", "False");
+        config.setValueByPath("AutoNonVnRestore", "False");
+        unikey->setConfig(config);
+        typeAndCommit({"z", "z", "a", "BackSpace", "z"}, "zzz");
+    });
+}
+
+} // namespace
 
 int main() {
     setupTestingEnvironmentPath(TESTING_BINARY_DIR, {"bin"},
@@ -2118,9 +2197,14 @@ int main() {
     fcitx::Log::setLogRule("default=5,unikey=5");
     Instance instance(FCITX_ARRAY_SIZE(argv), argv);
     instance.addonManager().registerDefaultLoader(nullptr);
-    EventDispatcher dispatcher;
-    dispatcher.attach(&instance.eventLoop());
-    scheduleEvent(&dispatcher, &instance);
+    setup(&instance);
+    testBasic(&instance);
+    testType(&instance);
+    testInvalidConsonant(&instance);
+    instance.eventDispatcher().schedule([&instance]() {
+        instance.eventDispatcher().detach();
+        instance.exit();
+    });
     instance.exec();
 
     return 0;

@@ -734,14 +734,14 @@ ConSeqInfo CSeqList[] = {{1, {vnl_b, vnl_nonVnChar, vnl_nonVnChar}, false},
                          {1, {vnl_v, vnl_nonVnChar, vnl_nonVnChar}, false},
                          {1, {vnl_x, vnl_nonVnChar, vnl_nonVnChar}, false}};
 
-const int VSeqCount = sizeof(VSeqList) / sizeof(VowelSeqInfo);
+constexpr int VSeqCount = sizeof(VSeqList) / sizeof(VowelSeqInfo);
 struct VSeqPair {
     VnLexiName v[3];
     VowelSeq vs;
 };
 VSeqPair SortedVSeqList[VSeqCount];
 
-const int CSeqCount = sizeof(CSeqList) / sizeof(ConSeqInfo);
+constexpr int CSeqCount = sizeof(CSeqList) / sizeof(ConSeqInfo);
 struct CSeqPair {
     VnLexiName c[3];
     ConSeq cs;
@@ -906,10 +906,16 @@ int VCPairCompare(const void *p1, const void *p2) {
     return 0;
 }
 
+bool isValidVSeq(VowelSeq v) { return v >= 0 && v < VSeqCount; }
+bool isValidCSeq(ConSeq c) { return c >= 0 && c < CSeqCount; }
+
 //----------------------------------------------------------
 bool isValidCV(ConSeq c, VowelSeq v) {
     if (c == cs_nil || v == vs_nil)
         return true;
+
+    if (!isValidCSeq(c) || !isValidVSeq(v))
+        return false;
 
     VowelSeqInfo &vInfo = VSeqList[v];
 
@@ -940,6 +946,9 @@ bool isValidCV(ConSeq c, VowelSeq v) {
 bool isValidVC(VowelSeq v, ConSeq c) {
     if (v == vs_nil || c == cs_nil)
         return true;
+
+    if (!isValidVSeq(v) || !isValidCSeq(c))
+        return false;
 
     VowelSeqInfo &vInfo = VSeqList[v];
     if (!vInfo.conSuffix)
@@ -2155,7 +2164,7 @@ int UkEngine::appendConsonnant(UkKeyEvent &ev) {
             c1 = m_buffer[m_current - 1 - prev.c1Offset].cseq;
 
         newCs = lookupCSeq(lowerSym);
-        isValid = isValidCVC(c1, newVs, newCs);
+        isValid = isValidCSeq(newCs) && isValidCVC(c1, newVs, newCs);
 
         if (isValid) {
             // check u+o -> u+o+
@@ -2216,7 +2225,10 @@ int UkEngine::appendConsonnant(UkKeyEvent &ev) {
     case vnw_vc:
     case vnw_cvc:
         cs = prev.cseq;
-        if (CSeqList[cs].len == 3)
+        // A lone letter that is not a consonant sequence by itself (e.g.
+        // "z") is stored with cs_nil, which must not be used as a table
+        // index.
+        if (!isValidCSeq(cs) || CSeqList[cs].len == 3)
             newCs = cs_nil;
         else if (CSeqList[cs].len == 2)
             newCs = lookupCSeq(CSeqList[cs].c[0], CSeqList[cs].c[1], lowerSym);
@@ -2283,6 +2295,7 @@ int UkEngine::processEscChar(UkKeyEvent &ev) {
 
 //----------------------------------------------------------
 void UkEngine::pass(int keyCode) {
+    prepareBuffer();
     UkKeyEvent ev;
     m_pCtrl->input.keyCodeToEvent(keyCode, ev);
     processAppend(ev);
@@ -2566,7 +2579,8 @@ int UkEngine::processBackspace(int &backs, unsigned char *outBuf, int &outSize,
         m_buffer[m_current].form == vnw_c ||
         m_buffer[m_current - 1].form == vnw_c ||
         m_buffer[m_current - 1].form == vnw_cvc ||
-        m_buffer[m_current - 1].form == vnw_vc) {
+        m_buffer[m_current - 1].form == vnw_vc ||
+        !isValidVSeq(m_buffer[m_current - 1].vseq)) {
 
         m_current--;
         backs = m_backs;
@@ -2633,6 +2647,7 @@ UkEngine::UkEngine() {
     m_reverted = false;
     m_toEscape = false;
     m_keyRestored = false;
+    m_keyRestoring = false;
 }
 
 //----------------------------------------------------
@@ -2658,7 +2673,8 @@ void UkEngine::prepareBuffer() {
     }
 
     // prepare key stroke buffer
-    if (m_keyCurrent > 0 && m_keyCurrent + 1 >= m_keyBufSize) {
+    if (!m_keyRestoring && m_keyCurrent > 0 &&
+        m_keyCurrent + 1 >= m_keyBufSize) {
         // Get rid of at least half of the current entries
         rid = m_keyCurrent / 2;
         memmove(m_keyStrokes, m_keyStrokes + rid,
@@ -2848,6 +2864,7 @@ int UkEngine::restoreKeyStrokes(int &backs, unsigned char *outBuf, int &outSize,
         }
         m_pCtrl->input.keyCodeToSymbol(m_keyStrokes[i].ev.keyCode, ev);
         m_keyStrokes[i].converted = false;
+        prepareBuffer();
         processAppend(ev);
     }
     outSize = count;

@@ -126,7 +126,7 @@ static size_t probeWordLengthFromSurrounding(const SurroundingText &st) {
     if (length == utf8::INVALID_LENGTH) {
         return 0;
     }
-    if (cursor > length) {
+    if (cursor == 0 || cursor > length) {
         return 0;
     }
 
@@ -318,7 +318,7 @@ size_t UnikeyState::rebuildStateFromSurrounding(bool deleteSurrounding) {
     if (length == utf8::INVALID_LENGTH) {
         return 0;
     }
-    if (cursor > length) {
+    if (cursor == 0 || cursor > length) {
         return 0;
     }
 

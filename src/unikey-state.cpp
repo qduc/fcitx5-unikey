@@ -1235,15 +1235,13 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
 
         autoCommit_ = false;
 
-        if (sym == FcitxKey_space) {
-            // Plain Space commits the current visible preedit without re-running
-            // IM conversion. Restore the raw keystrokes first only for explicit
-            // Shift+Space, or for the deferred raw-ASCII surrounding-text case
-            // where replay displayed external raw input like "ca1" as converted
-            // "cá".
-            const bool restoreRaw =
-                state.test(KeyState::Shift) ||
-                rawAsciiRebuiltFromSurrounding_ || restoreRawOnNextCommit_;
+        // Ordinary preedit space must reach UniKey for spell checking,
+        // non-Vietnamese restoration and macros. Immediate text is already
+        // committed. Explicit raw restoration also owns its word boundary.
+        const bool restoreRaw = state.test(KeyState::Shift) ||
+                                rawAsciiRebuiltFromSurrounding_ ||
+                                restoreRawOnNextCommit_;
+        if (sym == FcitxKey_space && (immediateCommit || restoreRaw)) {
             if (restoreRaw) {
                 restorePreeditToRawKeystrokesIfAvailable();
             }
@@ -1423,11 +1421,24 @@ void UnikeyState::updatePreedit() {
     if (!preeditStr_.empty()) {
         const auto useClientPreedit =
             ic_->capabilityFlags().test(CapabilityFlag::Preedit);
-        Text preedit(preeditStr_,
-                     useClientPreedit && *this->engine_->config().displayUnderline
-                         ? TextFormatFlag::Underline
-                         : TextFormatFlag::NoFlag);
-        preedit.setCursor(preeditStr_.size());
+        TextFormatFlags formatFlags = TextFormatFlag::NoFlag;
+        size_t cursor = preeditStr_.size();
+        if (useClientPreedit) {
+            switch (*engine_->config().preeditStyle) {
+            case EmbeddedPreeditStyle::None:
+                formatFlags = TextFormatFlag::NoFlag;
+                break;
+            case EmbeddedPreeditStyle::Underline:
+                formatFlags = TextFormatFlag::Underline;
+                break;
+            case EmbeddedPreeditStyle::Highlight:
+                formatFlags = TextFormatFlag::HighLight;
+                cursor = 0;
+                break;
+            }
+        }
+        Text preedit(preeditStr_, formatFlags);
+        preedit.setCursor(cursor);
         if (useClientPreedit) {
             inputPanel.setClientPreedit(preedit);
         } else {
