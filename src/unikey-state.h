@@ -97,6 +97,7 @@ private:
     KeySym lastShiftPressed_ = FcitxKey_None;
     // GTK can report cursor == anchor after a keyboard selection.
     bool selectionPending_ = false;
+    bool nativeBackspace_ = false;
     enum class FirefoxLocation { None, Shortcut, FocusHandoff, Word };
     FirefoxLocation firefoxLocation_ = FirefoxLocation::None;
     uint64_t firefoxLocationHandoffUntil_ = 0;

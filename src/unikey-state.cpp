@@ -323,6 +323,7 @@ bool UnikeyState::immediateCommitMode() const {
 
 void UnikeyState::reset(std::optional<EventType> cause) {
     earlyInput_.reset();
+    nativeBackspace_ = false;
     replacementCommit_.clear();
     // Moving from a page field to the address bar can disable and re-enable
     // text input immediately after Ctrl+L. Allow that one local handoff.
@@ -1077,6 +1078,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
     // Firefox Wayland can advertise the normal text purpose in its address bar.
     // Keep the Ctrl+L hint through Ctrl+A, then consume it on the next key.
     const auto &raw = keyEvent.rawKey();
+    const bool afterNativeBackspace = std::exchange(nativeBackspace_, false);
     const bool afterLocationShortcut = firefoxLocation_ == FirefoxLocation::Shortcut;
     if (allowImmediateCommitForThisKey && raw.check(FcitxKey_l, KeyState::Ctrl) &&
         ic_->frontendName() == "wayland" && !flags.test(CapabilityFlag::Url) &&
@@ -1171,10 +1173,22 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
     if (sym == FcitxKey_BackSpace) {
         if (dispatch({viet::EventType::Backspace}, allowImmediateCommitForThisKey)) {
             keyEvent.filterAndAccept();
-        } else if (allowImmediateCommitForThisKey) {
-            expectedCursor_ = -1;
-            surroundingChanged(false);
+        } else {
+            nativeBackspace_ = true;
+            if (allowImmediateCommitForThisKey) {
+                expectedCursor_ = -1;
+                surroundingChanged(false);
+            }
         }
+        return;
+    }
+    // Firefox can apply a later IM commit before a native Backspace.
+    // Keep plain Space on the same keyboard path when there is no word
+    // to commit, just as the native IBus host does.
+    if (afterNativeBackspace && sym == FcitxKey_space && !textModifiers(raw) &&
+        !editor_.composing() && !editor_.history().active()) {
+        handleIgnoredKey();
+        surroundingChanged(false);
         return;
     }
     if (sym >= FcitxKey_KP_Multiply && sym <= FcitxKey_KP_9) {

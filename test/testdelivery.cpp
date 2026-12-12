@@ -50,15 +50,17 @@ public:
 
     const char *frontend() const override { return frontend_; }
 
-    void press(const std::string &name) {
-        press(Key(name));
+    bool press(const std::string &name) {
+        return press(Key(name));
     }
 
-    void press(const Key &key) {
+    bool press(const Key &key) {
         KeyEvent event(this, key, false);
-        if (!keyEvent(event)) {
+        const bool handled = keyEvent(event);
+        if (!handled) {
             applyKey(key);
         }
+        return handled;
     }
 
     void press(std::initializer_list<const char *> keys) {
@@ -806,6 +808,23 @@ void boundaryBackspace(TestEditor &editor) {
     editor.expect("cà", 2);
 }
 
+void nativeBackspaceSpace(TestEditor &editor) {
+    editor.setDocument("xin cá ", 7);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    // Native key callbacks can run later than the next IM commit.
+    // Space must stay in the same stream as the previous Backspace.
+    FCITX_ASSERT(!editor.press("space"));
+    editor.expect("xin c ", 6);
+    editor.report();
+    editor.press("a");
+    editor.report();
+    editor.press("1");
+    editor.expect("xin c á", 7);
+}
+
 void keypad(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "KP_2"});
@@ -1286,6 +1305,7 @@ constexpr std::array scenarios{
     Scenario{"replaced-after-literal", replacedAfterLiteral},
     Scenario{"surplus-backspace", surplusBackspace},
     Scenario{"boundary-backspace", boundaryBackspace},
+    Scenario{"native-backspace-space", nativeBackspaceSpace},
     Scenario{"keypad", keypad},
     Scenario{"field-reset", fieldReset},
     Scenario{"navigation", navigation, "Telex"},
