@@ -156,6 +156,18 @@ int main() {
         second.type("ca1");
         second.key(IBUS_KEY_space, IBUS_SHIFT_MASK);
         second.expect("tiếng ca1 ");
+        std::string expected = "tiếng ca1 ";
+        for (auto engine : {"fcitx5-unikey-vni", "viet-vni"}) {
+            second.select(bus, engine);
+            second.type("xin chao2 tie6ng1 vie6t5. ");
+            second.type("ca1");
+            second.key(IBUS_KEY_Shift_R, 0, false);
+            second.key(IBUS_KEY_Shift_R, IBUS_RELEASE_MASK, false);
+            second.key(IBUS_KEY_Shift_R);
+            second.key(IBUS_KEY_space);
+            expected += "xin chào tiếng việt. ca1 ";
+            second.expect(expected);
+        }
         second.focusOut();
 
         first.focusIn();

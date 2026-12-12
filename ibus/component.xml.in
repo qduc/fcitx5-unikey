@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component>
   <name>org.freedesktop.IBus.Fcitx5Unikey</name>
-  <description>Vietnamese input using the UniKey composition core</description>
+  <description>Vietnamese input with UniKey or standalone VNI</description>
   <exec>"@IBUS_ENGINE_EXEC@"</exec>
   <version>@PROJECT_VERSION@</version>
   <license>GPL-2.0-or-later</license>
@@ -17,6 +17,14 @@
     <engine>
       <name>fcitx5-unikey-vni</name>
       <longname>UniKey (VNI)</longname>
+      <language>vi</language>
+      <license>GPL-2.0-or-later</license>
+      <layout>default</layout>
+      <symbol>Vi</symbol>
+    </engine>
+    <engine>
+      <name>viet-vni</name>
+      <longname>Standalone VNI</longname>
       <language>vi</language>
       <license>GPL-2.0-or-later</license>
       <layout>default</layout>

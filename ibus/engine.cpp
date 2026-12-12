@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "composition.h"
+#include "vni.h"
 
 #include <ibus.h>
 
@@ -11,6 +12,7 @@ namespace {
 constexpr char componentName[] = "org.freedesktop.IBus.Fcitx5Unikey";
 constexpr char telexName[] = "fcitx5-unikey-telex";
 constexpr char vniName[] = "fcitx5-unikey-vni";
+constexpr char independentName[] = "viet-vni";
 constexpr viet::Context preeditOnly{
     {true}, {{}, 0, 0, -1, false, false, false, false}, false};
 
@@ -60,7 +62,7 @@ public:
                                        IBUS_HYPER_MASK | IBUS_META_MASK;
         if (!(state & shortcutMask) &&
             (keyval == IBUS_KEY_Shift_L || keyval == IBUS_KEY_Shift_R)) {
-            if (editor_.composing() && lastShift_ && lastShift_ != keyval) {
+            if (editor_.composing() && lastShift_) {
                 lastShift_ = 0;
                 return dispatch(engine, {viet::EventType::Restore});
             }
@@ -103,6 +105,9 @@ public:
 
 private:
     std::unique_ptr<viet::Composer> makeComposer(std::string_view engineName) {
+        if (engineName == independentName) {
+            return std::make_unique<viet::VniComposer>();
+        }
         method_.setInputMethod(engineName == vniName ? UkVni : UkTelex);
         return std::make_unique<fcitx::UnikeyComposer>(&method_);
     }
@@ -174,6 +179,8 @@ int main() {
     auto *factory = ibus_factory_new(ibus_bus_get_connection(bus));
     ibus_factory_add_engine(factory, telexName, viet_engine_get_type());
     ibus_factory_add_engine(factory, vniName, viet_engine_get_type());
+
+    ibus_factory_add_engine(factory, independentName, viet_engine_get_type());
 
     constexpr guint primaryOwner = 1; // org.freedesktop.DBus RequestName reply
     if (ibus_bus_request_name(bus, componentName,

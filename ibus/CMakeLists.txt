@@ -1,7 +1,7 @@
 pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0>=1.5.11)
 
 add_executable(ibus-engine-fcitx5-unikey engine.cpp)
-target_link_libraries(ibus-engine-fcitx5-unikey PRIVATE PkgConfig::IBUS unikey-composition)
+target_link_libraries(ibus-engine-fcitx5-unikey PRIVATE PkgConfig::IBUS unikey-composition viet-vni)
 target_include_directories(ibus-engine-fcitx5-unikey PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 set(IBUS_ENGINE_EXEC "${CMAKE_INSTALL_FULL_LIBEXECDIR}/ibus-engine-fcitx5-unikey")
