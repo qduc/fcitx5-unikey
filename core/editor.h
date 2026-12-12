@@ -34,6 +34,8 @@ struct Context {
     // The host can defer a printable rewrite for feedback. For native
     // Backspace and raw-space gestures a stale source must pass through.
     bool requireConfirmedSource = false;
+    // Verified source of our last replacement, while still reported unchanged.
+    std::string_view previousSource{};
 
     bool immediate() const {
         return immediateRequested && snapshot.surrounding && !policy.preeditOnly;

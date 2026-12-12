@@ -105,5 +105,19 @@ int main() {
         editing(immediate);
     }
     existingWords();
+    for (const auto report : {"ca", "mẹ"}) {
+        VniComposer composer;
+        Host host(composer);
+        host.type("ca1");
+        const auto undo = host.editor.handle({EventType::Restore},
+            {policyFor("firefox"), {report, 2, 2, 2, true, false, true, false},
+             true, true, "ca"});
+        if (std::string_view(report) == "ca") {
+            check(undo.edits.size() == 1 && undo.edits.front().remove == 1 &&
+                  undo.edits.front().insert == "a1", "recover raw spelling from delayed report");
+        } else {
+            check(undo.edits.empty(), "leave same-length replacement untouched");
+        }
+    }
     check(!VniComposer::strokeFor(U'\u0301'), "reject decomposed vowel marks");
 }

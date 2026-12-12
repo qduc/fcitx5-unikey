@@ -101,6 +101,7 @@ private:
         char key;
     };
     std::optional<PendingRewrite> pending_;
+    std::string previousSource_;
     bool verifyRewrites() const;
     void scheduleSurroundingRefresh();
     void observeCursor();

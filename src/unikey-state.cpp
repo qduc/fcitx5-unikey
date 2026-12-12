@@ -95,6 +95,7 @@ bool UnikeyState::immediateCommitMode() const {
 }
 
 void UnikeyState::reset() {
+    previousSource_.clear();
     pending_.reset();
     FCITX_UNIKEY_DEBUG() << "[reset] resetBuf, clearing preedit=\"" << editor_.preedit() << "\"";
     editor_.resetComposition();
@@ -109,6 +110,7 @@ void UnikeyState::reset() {
 }
 
 void UnikeyState::clearImmediateCommitHistory() {
+    previousSource_.clear();
     pending_.reset();
     editor_.clearHistory();
     lastSurroundingRebuildWasStale_ = false;
@@ -149,16 +151,20 @@ bool UnikeyState::verifyRewrites() const {
 // Hold the entire edit until the host acknowledges its source. No text is
 // removed while waiting. Resolve before the next key so it cannot overtake us.
 void UnikeyState::checkPendingRewrite(bool final) {
+    const auto st = editSnapshot();
+    if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_)) {
+        previousSource_.clear();
+    }
     if (!pending_) {
         return;
     }
-    const auto st = editSnapshot();
     const bool active = ic_->hasFocus() && verifyRewrites() && !st.selected;
     FCITX_UNIKEY_DEBUG() << "[pending] final=" << final << " active=" << active
                          << " cursor=" << st.cursor << " expected=" << st.expectedCursor
                          << " source=" << pending_->before
                          << " matches=" << viet::confirmsWord(st, pending_->before);
     if (active && viet::confirmsWord(st, pending_->before)) {
+        previousSource_ = pending_->before;
         auto edit = std::move(pending_->edit);
         pending_.reset();
         if (edit) {
@@ -169,6 +175,15 @@ void UnikeyState::checkPendingRewrite(bool final) {
     } else if (final || !active) {
         const char key = pending_->key;
         pending_.reset();
+        if (active && !key && !previousSource_.empty()) {
+            const auto result = editor_.handle({viet::EventType::Restore},
+                {clientPolicy(), st, true, true, previousSource_});
+            if (!result.edits.empty()) {
+                previousSource_.clear();
+                execute(result.edits.front(), st.cursor);
+                return;
+            }
+        }
         clearImmediateCommitHistory();
         if (active && key) {
             // Preserve the printable key without deleting at an uncertain caret.
@@ -262,6 +277,8 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
     }
     const auto result = editor_.handle(
         event, {clientPolicy(), snapshot, immediate, immediate && verifyRewrites()});
+    auto previous = std::move(previousSource_);
+    previousSource_.clear();
     for (const auto &edit : result.edits) {
         FCITX_UNIKEY_DEBUG() << "[edit] valid=" << snapshot.valid
                              << " cursor=" << snapshot.cursor
@@ -271,10 +288,18 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
+            if (auto raw = viet::reconcileRaw(snapshot, previous, before, editor_.history().word())) {
+                execute(*raw, snapshot.cursor);
+                continue;
+            }
             pending_ = PendingRewrite{before, edit, static_cast<char>(event.key)};
             scheduleSurroundingRefresh();
             ic_->commitString("");
         } else {
+            if (edit.remove && event.type == viet::EventType::Text &&
+                verifyRewrites() && viet::confirmsWord(snapshot, before)) {
+                previousSource_ = before;
+            }
             execute(edit, snapshot.cursor);
         }
     }

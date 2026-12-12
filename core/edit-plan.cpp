@@ -72,6 +72,34 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
     return CursorChange::Anchor;
 }
 
+// A byte match may end inside a multibyte Vietnamese character.
+static size_t commonPrefixBytes(std::string_view before, std::string_view after) {
+    size_t bytes = 0;
+    while (bytes < before.size() && bytes < after.size() &&
+           before[bytes] == after[bytes]) {
+        ++bytes;
+    }
+    while (bytes < before.size() && bytes && utf8::isContinuation(before[bytes])) {
+        --bytes;
+    }
+    return bytes;
+}
+
+std::optional<Edit> reconcileRaw(const Snapshot &snapshot, std::string_view previous,
+                                 std::string_view current, std::string_view raw) {
+    const auto n = utf8::lengthValidated(previous);
+    if (!confirmsWord(snapshot, previous) || n != utf8::lengthValidated(current) ||
+        current == previous || !raw.starts_with(previous) || raw.size() <= previous.size() ||
+        utf8::lengthValidated(raw) == utf8::INVALID_LENGTH) {
+        return std::nullopt;
+    }
+    // Only replace the divergent suffix. The reported spelling is preserved
+    // in full, even if the client never applied our last edit.
+    const auto bytes = commonPrefixBytes(previous, current);
+    return Edit{Action::Commit, n - utf8::lengthValidated(previous.substr(0, bytes)),
+                std::string(raw.substr(bytes))};
+}
+
 Edit planEdit(const ClientPolicy &policy, const Snapshot &st,
               const std::string &before, const std::string &after) {
     const bool writable = st.surrounding && !policy.preeditOnly;
@@ -108,16 +136,7 @@ Edit planEdit(const ClientPolicy &policy, const Snapshot &st,
         }
     }
 
-    // A byte match may end inside a multibyte Vietnamese character.
-    std::size_t bytes = 0;
-    while (bytes < before.size() && bytes < after.size() &&
-           before[bytes] == after[bytes]) {
-        ++bytes;
-    }
-    while (bytes < before.size() && bytes &&
-           utf8::isContinuation(before[bytes])) {
-        --bytes;
-    }
+    const auto bytes = commonPrefixBytes(before, after);
     const auto common = std::string_view(before).substr(0, bytes);
     const auto remove = count - utf8::lengthValidated(common);
     if (st.selected) {

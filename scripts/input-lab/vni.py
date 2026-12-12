@@ -180,6 +180,7 @@ def run(kb, server, proc, app, module, field, out):
         trial("commit-boundary", "cá ", " ", checkpoints=(("c", "c"), ("a", "ca"), ("1", "cá")))
     else:
         trial("commit-boundary", "cá ", "ca1 ")
+    trial("repeat-tone", "ca1 ", "ca11 ")
     trial("shape-and-tone", "tiếng ", "tie6ng1 ")
     trial("grave-tone", "chào ", "chao2 ")
     trial("continuous-sentence", "xin chào tiếng việt. " * 3, "xin chao2 tie6ng1 vie6t5. " * 3)

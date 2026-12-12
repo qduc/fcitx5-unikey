@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -51,6 +52,10 @@ struct Edit {
     std::size_t remove;
     std::string insert;
 };
+
+// Produce the same raw spelling from either side of a same-width rewrite.
+std::optional<Edit> reconcileRaw(const Snapshot &snapshot, std::string_view previous,
+                                 std::string_view current, std::string_view raw);
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &snapshot,
               const std::string &before, const std::string &after);

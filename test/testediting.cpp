@@ -168,6 +168,17 @@ void testReportOrder() {
 } // namespace
 
 int main() {
+    Snapshot old{"🙂ca!", 3, 3, 3, true, false, true, false};
+    const auto undo = reconcileRaw(old, "ca", "cá", "ca1");
+    check(undo.has_value(), "allow raw undo over confirmed preceding spelling");
+    expect(*undo, Action::Commit, 1, "a1", "same raw result from ca and cá");
+    check(!reconcileRaw(old, "ca", "cá", "cà") &&
+          !reconcileRaw(old, "ca", "cán", "ca1") &&
+          !reconcileRaw(old, "mẹ", "cá", "ca1"), "reject ambiguous raw undo");
+    old.anchor = 2;
+    check(!reconcileRaw(old, "ca", "cá", "ca1"), "never restore over selection");
+    old.cursor = 2;
+    check(!reconcileRaw(old, "ca", "cá", "ca1"), "never restore after caret change");
     testSession();
     testUtf8();
     testReportOrder();

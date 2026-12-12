@@ -139,7 +139,9 @@ Result Editor::handle(Event event, const Context &context) {
         resetComposition();
         event.rawSpace = false;
     } else if (immediate && (event.type == EventType::Restore || rawSpace) &&
-               !canRestore(context, session_.word())) {
+               !canRestore(context, session_.word()) &&
+               !(event.type == EventType::Restore && context.requireConfirmedSource &&
+                 confirmsWord(context.snapshot, context.previousSource))) {
         session_.clearWord();
         resetComposition();
         event.rawSpace = false;
@@ -195,7 +197,13 @@ Result Editor::handle(Event event, const Context &context) {
                 return result;
             }
             if (composer_->restoreRaw(text_)) {
-                replace(session_.word(), text_);
+                if (!context.requireConfirmedSource ||
+                    confirmsWord(context.snapshot, session_.word())) {
+                    replace(session_.word(), text_);
+                } else if (auto edit = reconcileRaw(context.snapshot, context.previousSource,
+                                                    session_.word(), text_)) {
+                    result.edits.push_back(std::move(*edit));
+                }
                 session_.clearWord();
             }
             resetComposition();
