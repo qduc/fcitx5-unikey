@@ -31,7 +31,7 @@ add_executable(testdelivery testdelivery.cpp)
 target_link_libraries(testdelivery Fcitx5::Core)
 add_dependencies(testdelivery unikey copy-addon copy-im)
 foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-backspace
-                          chrome-delayed electron-delayed
+                          chrome-delayed electron-delayed ibus-delayed-report
                           ozone-field-change ozone-focus-change ozone-reset ozone-corrected-caret
                           ozone-editing ozone-interrupt
                           delayed-direct-append direct-confirmed-caret-move direct-changed-before-confirmation

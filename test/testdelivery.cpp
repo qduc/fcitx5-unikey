@@ -1225,6 +1225,7 @@ struct Scenario {
 
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
+    Scenario{"ibus-delayed-report", delayedReport, "VNI", "python3", Mode::Immediate, "ibus"},
     Scenario{"ozone-field-change", ozoneFieldChange, "VNI", "chromium"},
     Scenario{"ozone-focus-change", ozoneFocusChange, "VNI", "chromium"},
     Scenario{"ozone-reset", ozoneReset, "VNI", "electron"},

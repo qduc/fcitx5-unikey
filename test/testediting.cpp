@@ -257,6 +257,13 @@ int main() {
            "shared leading byte is not a shared character");
     expect(planEdit(firefox, field, "má", "mán"), Action::Commit, 0, "n",
            "append preserves prefix");
+    const auto bridge = policyFor("python3", ClientRoute::IBusBridge);
+    check(bridge.verifyRewrites && bridge.delayedSurrounding,
+          "the IBus bridge can report a previous commit");
+    expect(planEdit(bridge, {"xi", 2, 2, 2, true, false, true, false}, "xi", "xin"),
+           Action::Commit, 0, "n", "the IBus bridge appends without retyping xi");
+    check(policyFor("soffice.bin", ClientRoute::IBusBridge, true).preeditOnly,
+          "bridged clients do not inherit direct Fcitx opt-ins");
     const auto directFcitx = policyFor("unknown", ClientRoute::DirectFcitx);
     const Snapshot afterSelection{"ấ c", 3, 3, 3, true, false, true, false};
     expect(planEdit(directFcitx, afterSelection, "c", "ca"), Action::Commit, 0, "a",

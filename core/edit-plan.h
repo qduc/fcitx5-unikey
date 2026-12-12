@@ -25,7 +25,7 @@ struct ClientPolicy {
 
 // WaylandText covers ordinary text fields. URL bars have their own
 // selection and completion protocol, independent of the input frontend.
-enum class ClientRoute { Other, DirectFcitx, DirectFcitxWithoutSurrounding, WaylandText };
+enum class ClientRoute { Other, DirectFcitx, DirectFcitxWithoutSurrounding, IBusBridge, WaylandText };
 
 ClientPolicy policyFor(std::string_view program, ClientRoute route = ClientRoute::Other,
                        bool trustedLibreOffice = false);

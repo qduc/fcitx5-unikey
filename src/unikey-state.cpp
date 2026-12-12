@@ -293,8 +293,10 @@ viet::ClientPolicy UnikeyState::clientPolicy() const {
         route = flags.test(CapabilityFlag::SurroundingText)
                     ? viet::ClientRoute::DirectFcitx
                     : viet::ClientRoute::DirectFcitxWithoutSurrounding;
-    } else if (ic_->frontendName() == "wayland" &&
-               !ic_->capabilityFlags().test(CapabilityFlag::Url)) {
+    } else if (ic_->frontendName() == "ibus" && flags.test(CapabilityFlag::SurroundingText) &&
+               !flags.test(CapabilityFlag::Url)) {
+        route = viet::ClientRoute::IBusBridge;
+    } else if (ic_->frontendName() == "wayland" && !flags.test(CapabilityFlag::Url)) {
         route = viet::ClientRoute::WaylandText;
     }
     auto policy = viet::policyFor(ic_->program(), route,
