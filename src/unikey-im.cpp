@@ -204,6 +204,9 @@ void UnikeyEngine::keyEvent(const InputMethodEntry & /*entry*/,
                             KeyEvent &keyEvent) {
     auto *ic = keyEvent.inputContext();
     auto *state = ic->propertyFor(&factory_);
+    if (!keyEvent.isRelease()) {
+        state->observeDelivery();
+    }
     state->selectComposer();
     // Immediate editing replays internal strokes. It validates any
     // surrounding edits separately from preedit recovery.
@@ -224,6 +227,7 @@ void UnikeyEngine::reset(const InputMethodEntry & /*entry*/,
         event.type() == EventType::InputContextSwitchInputMethod) {
         // Reset should also clear any immediate-commit rewrite history: the
         // surrounding context may have changed (focus change, app reset, etc.).
+        state->resetDelivery();
         state->clearImmediateCommitHistory();
         if (event.inputContext()->capabilityFlags().test(
                 CapabilityFlag::SurroundingText)) {

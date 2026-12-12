@@ -179,6 +179,21 @@ int main() {
     check(!reconcileRaw(old, "ca", "cá", "ca1"), "never restore over selection");
     old.cursor = 2;
     check(!reconcileRaw(old, "ca", "cá", "ca1"), "never restore after caret change");
+    ClientFeedback feedback;
+    const Snapshot source{"🙂ca", 3, 3, 3, true, false, true, false};
+    const Edit tone{Action::Commit, 1, "á"};
+    const Snapshot duplicate{"🙂caá", 4, 4, 3, true, false, true, false};
+    feedback.sent(source, "ca", tone);
+    check(!feedback.observe(source) && !feedback.observe(duplicate),
+          "stale report expires the check after one press");
+    feedback.sent(source, "ca", tone);
+    check(!feedback.observe({"🙂mẹá", 4, 4, 3, true, false, true, false}),
+          "caret movement alone is insufficient");
+    feedback.sent(source, "ca", tone);
+    check(feedback.observe(duplicate) && feedback.preeditOnly(),
+          "detect an ignored partial deletion");
+    feedback.reset();
+    check(!feedback.preeditOnly(), "fallback belongs to one field");
     testSession();
     testUtf8();
     testReportOrder();

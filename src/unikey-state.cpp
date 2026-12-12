@@ -100,7 +100,20 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
 }
 
 viet::ClientPolicy UnikeyState::clientPolicy() const {
-    return viet::policyFor(ic_->program());
+    auto policy = viet::policyFor(ic_->program());
+    if (feedback_.preeditOnly() ||
+        ic_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
+        policy.preeditOnly = true;
+    }
+    return policy;
+}
+
+void UnikeyState::observeDelivery() {
+    if (feedback_.observe(editSnapshot())) {
+        // The first failed edit is already in the document. Never retry it.
+        clearImmediateCommitHistory();
+        lastShiftPressed_ = FcitxKey_None;
+    }
 }
 
 bool UnikeyState::immediateCommitMode() const {
@@ -183,6 +196,7 @@ void UnikeyState::checkPendingRewrite(bool final) {
         auto edit = std::move(pending_->edit);
         pending_.reset();
         if (edit) {
+            feedback_.sent(st, previousSource_, *edit);
             execute(*edit, st.cursor);
         } else {
             dispatch({viet::EventType::Restore}, true);
@@ -315,6 +329,7 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
                 verifyRewrites() && viet::confirmsWord(snapshot, before)) {
                 previousSource_ = before;
             }
+            feedback_.sent(snapshot, before, edit);
             execute(edit, snapshot.cursor);
         }
     }

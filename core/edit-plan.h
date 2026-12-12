@@ -53,6 +53,21 @@ struct Edit {
     std::string insert;
 };
 
+// One instance per focused field. Inspect the next press only, so delayed
+// reports from an earlier edit cannot disable rewriting in another word.
+class ClientFeedback {
+public:
+    void sent(const Snapshot &snapshot, std::string_view before, const Edit &edit);
+    bool observe(const Snapshot &snapshot);
+    bool preeditOnly() const { return ignoredDelete_; }
+    void reset() { *this = {}; }
+
+private:
+    std::string appended_;
+    std::size_t cursor_ = 0;
+    bool ignoredDelete_ = false;
+};
+
 // Produce the same raw spelling from either side of a same-width rewrite.
 std::optional<Edit> reconcileRaw(const Snapshot &snapshot, std::string_view previous,
                                  std::string_view current, std::string_view raw);

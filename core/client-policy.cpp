@@ -5,8 +5,37 @@
  *
  */
 #include "edit-plan.h"
+#include "utf8.h"
 
 namespace viet {
+
+void ClientFeedback::sent(const Snapshot &snapshot, std::string_view before,
+                          const Edit &edit) {
+    appended_.clear();
+    if (ignoredDelete_ || snapshot.url || edit.action != Action::Commit ||
+        !edit.remove || edit.insert.empty() || !confirmsWord(snapshot, before)) {
+        return;
+    }
+    const auto count = utf8::lengthValidated(edit.insert);
+    if (count != utf8::INVALID_LENGTH) {
+        appended_ = std::string(before) + edit.insert;
+        cursor_ = snapshot.cursor + count;
+    }
+}
+
+bool ClientFeedback::observe(const Snapshot &snapshot) {
+    if (appended_.empty()) {
+        return false;
+    }
+    // A stale report or a caret jump alone proves nothing. Require the
+    // original word and the exact insertion at the append-only position.
+    auto appended = snapshot;
+    appended.expectedCursor = static_cast<int>(cursor_);
+    ignoredDelete_ = !snapshot.url && snapshot.cursor == cursor_ &&
+                     confirmsWord(appended, appended_);
+    appended_.clear();
+    return ignoredDelete_;
+}
 
 ClientPolicy policyFor(std::string_view prog) {
     // These clients can advertise surrounding text but ignore deletions,

@@ -99,6 +99,8 @@ void printCases() {
     std::cout << " 41: Focus loss discards unconfirmed immediate word\n";
     std::cout << " 42: Switching input methods discards immediate history\n";
     std::cout << " 43: Late cursor reports preserve ordinary preedit\n";
+    std::cout << " 44: Ignored deletion disables rewriting until reset\n";
+    std::cout << " 45: Sensitive fields use preedit despite surrounding capability\n";
 }
 
 void announceCase(int id) {
@@ -1423,6 +1425,43 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             env.typeChars("ie6ng1");
             env.expect("tiếng ");
             env.type("space");
+        }
+
+        if (shouldRunCase(selCopy, 44)) {
+            announceCase(44);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+            env.resetIC();
+            env.expect("a");
+            env.type("a");
+            env.setSurrounding("a", 1);
+            env.expect("â");
+            env.type("6");
+            // The client ignored deletion but appended the replacement.
+            env.setSurrounding("aâ", 2);
+            env.typeChars("ca1");
+            env.expect("cá ");
+            env.type("space");
+            env.resetIC();
+            env.expect("a");
+            env.type("a");
+        }
+
+        if (shouldRunCase(selCopy, 45)) {
+            announceCase(45);
+            RawConfig cfg = base;
+            cfg.setValueByPath("ImmediateCommit", "True");
+            cfg.setValueByPath("ModifySurroundingText", "True");
+            configureUnikey(unikey, cfg);
+            env.resetIC();
+            ic->setCapabilityFlags({CapabilityFlag::SurroundingText, CapabilityFlag::Sensitive});
+            env.setSurrounding("má", 2);
+            env.typeChars("ca1");
+            env.expect("cá ");
+            env.type("space");
+            ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
         }
 
         instance->deactivate();

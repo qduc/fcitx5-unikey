@@ -30,6 +30,8 @@ public:
     void selectComposer();
     void keyEvent(KeyEvent &keyEvent);
     void clearImmediateCommitHistory();
+    void observeDelivery();
+    void resetDelivery() { feedback_.reset(); }
     void checkPendingRewrite(bool final = false);
     void preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKey);
     void handleIgnoredKey();
@@ -102,6 +104,7 @@ private:
     };
     std::optional<PendingRewrite> pending_;
     std::string previousSource_;
+    viet::ClientFeedback feedback_;
     bool verifyRewrites() const;
     void scheduleSurroundingRefresh();
     void observeCursor();
