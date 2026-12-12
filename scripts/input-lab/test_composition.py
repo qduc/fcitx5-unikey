@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from composition import CODES, wait_for_activation
+from composition import CODES, wait_for_activation, wait_for_browser_keyboard
 
 
 class ActivationTest(unittest.TestCase):
@@ -23,6 +23,19 @@ class ActivationTest(unittest.TestCase):
 
     def sleep(self, seconds):
         self.elapsed += seconds
+
+    def test_browser_waits_for_key_delivery_to_the_editor(self):
+        def states():
+            return [dict(event="keyup", key="ArrowRight", active=False),
+                    dict(event="keyup", key="ArrowLeft", active=True),
+                    dict(event="keyup", key="ArrowRight", active=self.kb.press.call_count >= 2)]
+        wait_for_browser_keyboard(self.kb, states)
+        self.assertEqual(self.kb.press.call_args_list, [call(CODES["Right"])] * 2)
+
+    def test_browser_without_key_delivery_fails_setup(self):
+        with self.assertRaisesRegex(RuntimeError, "focused browser editor"):
+            wait_for_browser_keyboard(self.kb, lambda: [dict(event="ready")])
+        self.assertEqual(self.kb.press.call_count, 4)
 
     def test_right_retries_until_the_input_context_is_focused(self):
         def context(*_):

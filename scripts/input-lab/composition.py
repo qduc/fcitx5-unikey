@@ -63,6 +63,24 @@ def focused_context(kb, module):
                 flags=hex(int(flags, 16)), surrounding=bool(int(flags, 16) & SURROUNDING_TEXT))
 
 
+def wait_for_browser_keyboard(kb, states):
+    # The browser window and the DOM can both report focus before keyboard
+    # events reach this page. Probe an empty setup field, never a real trial.
+    next_probe = monotonic()
+
+    def received():
+        nonlocal next_probe
+        if any(s["event"] == "keyup" and s.get("key") == "ArrowRight" and s["active"]
+               for s in states()):
+            return True
+        if monotonic() >= next_probe:
+            kb.press(CODES["Right"])
+            next_probe = monotonic() + 1
+        return False
+
+    wait_for(received, "Right key in the focused browser editor", 4)
+
+
 def wait_for_activation(kb, module, *, app, empty_setup):
     probe_focus = empty_setup and not NATIVE and app in ("gtk3", "gtk4") and module == "fcitx"
     next_probe = monotonic()
@@ -139,6 +157,9 @@ def run(kb, server, proc, app, module, field, out, args, repeat):
             # A toolkit can disconnect the IM entirely. Never force it on.
             return
         if switch and not NATIVE:
+            if (trial_id == 1 and not text and module == "fcitx" and
+                    app in ("firefox", "chromium", "electron")):
+                wait_for_browser_keyboard(kb, states)
             if text:
                 kb.press(CODES["Left"])
                 wait_for(lambda: caret_position(states()[-1]) == len(text) - 1,
