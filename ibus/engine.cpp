@@ -558,7 +558,10 @@ public:
                 // Keep the first letter with the rest of its composition.
                 // A native key can trigger an IM reset while the next
                 // tone or shape key is already being processed.
-                if ((!reeditKey(keyval) || (preeditWordStarts_ && telex_) ||
+                // Firefox can process a later IM commit before delivering
+                // an unhandled digit. Start its literal replacement in
+                // preedit so the following boundary stays in typing order.
+                if ((!reeditKey(keyval) || preeditWordStarts_ ||
                      fcitx::UnikeyComposer::isTelexToneInitial(keyval)) &&
                     !composer_->boundary(keyval)) {
                     clearSurrounding(true);

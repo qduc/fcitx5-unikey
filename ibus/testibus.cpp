@@ -798,6 +798,20 @@ void testFirefoxPreeditAndRetone(IBusBus *bus) {
         client.expectField("ấ ", 2);
         check(client.deletions() == 0, "Firefox new words and literal text stay in preedit");
 
+        if (!telex) {
+            client.field("x má đ", 4, 4);
+            client.key(IBUS_KEY_Left, IBUS_SHIFT_MASK, false);
+            client.key(IBUS_KEY_Left, IBUS_SHIFT_MASK, false);
+            client.reset();
+            client.move(2, 4);
+            client.report("x má đ", 2, 2); // The client can omit the anchor.
+            client.key('2');
+            client.expectSelection("x má đ", 2, 4, "2");
+            client.key(' ');
+            client.expectField("x 2  đ", 4);
+            check(client.deletions() == 0, "Firefox replaces only the selection");
+        }
+
         client.field("má đ", 2, 2);
         client.key(telex ? 'f' : '2');
         client.expectField("mà đ", 2);
