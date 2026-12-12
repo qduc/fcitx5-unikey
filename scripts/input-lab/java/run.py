@@ -10,10 +10,10 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from apps import KEYS, private_session, send_keys, stop, switch_to_unikey, wait_for
+from apps import KEYS, send_keys, stop, switch_to_unikey, wait_for
 from composition import focused_context
 from desktop_cases import HOME, RIGHT, Trial, cases
-from x11 import private_x11, xwayland
+from xim import desktop, verify_addon
 
 FIXTURE = Path(__file__).with_name("SwingFixture.java")
 
@@ -123,11 +123,7 @@ def main():
     args = parser.parse_args()
 
     with ExitStack() as stack:
-        if args.display == "x11":
-            kb = stack.enter_context(private_x11(args.logs))
-        else:
-            wayland_kb = stack.enter_context(private_session(args.logs, start_input_method=False))
-            kb = stack.enter_context(xwayland(args.logs, wayland_kb))
+        kb = stack.enter_context(desktop(args.logs, args.display))
         with (args.logs / "java.log").open("w") as errors:
             process = sp.Popen(
                 ["java", f"-Duser.home={Path.home()}", "-Dfile.encoding=UTF-8", FIXTURE],
@@ -137,11 +133,8 @@ def main():
         stack.callback(stop, process)
         fixture = Swing(process)
         wait_for(lambda: kb.focus() and fixture.state()["focused"], "Swing window focus")
-        fcitx_pid = kb.owner("org.fcitx.Fcitx5")
-        module = Path(os.environ["FCITX_ADDON_DIRS"].split(":")[0]) / "libunikey.so"
         switch_to_unikey()
-        if str(module) not in Path(f"/proc/{fcitx_pid}/maps").read_text():
-            raise RuntimeError("Private Fcitx did not load the build-tree UniKey addon")
+        verify_addon(kb)
         composer = os.environ["APP_COMPOSER"]
         passed = True
         with (args.logs / "swing.jsonl").open("w", encoding="utf-8", buffering=1) as report:
