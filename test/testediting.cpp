@@ -206,12 +206,25 @@ int main() {
     testUtf8();
     testReportOrder();
     const auto chrome = policyFor("com.google.Chrome");
+    const auto ozone = policyFor("com.google.Chrome", ClientRoute::WaylandText);
+    check(ozone.delayedSurrounding && !ozone.refreshAfterPause && !ozone.preeditNewWords &&
+              !chrome.delayedSurrounding && chrome.dismissUrlCompletion,
+          "Wayland web editors wait for reports without changing the URL protocol");
+    for (auto name : {"electron", "Electron"}) {
+        const auto electron = policyFor(name, ClientRoute::WaylandText);
+        check(electron.delayedSurrounding && !electron.preeditOnly && !electron.refreshAfterPause &&
+                  !policyFor(name).delayedSurrounding,
+              "Electron waits for surrounding text on Wayland");
+    }
+    check(!policyFor("my-electron", ClientRoute::WaylandText).delayedSurrounding,
+          "do not infer Electron capabilities from part of an application name");
     const auto firefox = policyFor("org.mozilla.firefox");
-    check(!firefox.preeditNewWords && policyFor("org.mozilla.firefox", true).preeditNewWords &&
+    check(!firefox.preeditNewWords &&
+              policyFor("org.mozilla.firefox", ClientRoute::DirectFcitx).preeditNewWords &&
               policyFor("gtk3-im:org.mozilla.firefox").preeditNewWords &&
               policyFor("gtk3-im:firefox").preeditNewWords &&
               !policyFor("gtk3-im:firefox-other").preeditNewWords &&
-              !policyFor("firefox-bin", true).preeditNewWords,
+              !policyFor("firefox-bin", ClientRoute::DirectFcitx).preeditNewWords,
           "GTK Firefox starts new words in preedit on tested module routes");
     const auto generic = policyFor("unknown");
     for (auto app : {"code", "org.kde.konsole", "soffice.bin", "libreoffice-startcenter"}) {
@@ -219,15 +232,15 @@ int main() {
     }
     for (auto app : {"soffice", "soffice.bin", "libreoffice-writer",
                      "libreoffice-startcenter"}) {
-        check(policyFor(app, true).preeditOnly,
+        check(policyFor(app, ClientRoute::DirectFcitx).preeditOnly,
               "LibreOffice direct Fcitx requires explicit opt-in");
-        check(policyFor(app, false, true).preeditOnly,
+        check(policyFor(app, ClientRoute::Other, true).preeditOnly,
               "LibreOffice opt-in still requires direct Fcitx");
-        check(!policyFor(app, true, true).preeditOnly,
+        check(!policyFor(app, ClientRoute::DirectFcitx, true).preeditOnly,
               "LibreOffice opt-in allows direct Fcitx editing");
     }
-    check(policyFor("code", true, true).preeditOnly &&
-              policyFor("org.kde.konsole", true, true).preeditOnly,
+    check(policyFor("code", ClientRoute::DirectFcitx, true).preeditOnly &&
+              policyFor("org.kde.konsole", ClientRoute::DirectFcitx, true).preeditOnly,
           "LibreOffice opt-in cannot affect other fallback clients");
 
     check(firefox.refreshAfterPause && !chrome.refreshAfterPause &&

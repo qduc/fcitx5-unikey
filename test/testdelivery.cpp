@@ -145,6 +145,13 @@ void delayedReport(TestEditor &editor) {
     editor.expect("cán cà", 6);
 }
 
+void ozoneDelayedReport(TestEditor &editor) {
+    // An empty commit can itself disrupt a Chromium edit. Wait for
+    // asynchronous updates without asking for Firefox-style refreshes.
+    editor.nextRefresh = [] { FCITX_ASSERT(false) << "Unexpected empty commit"; };
+    delayedReport(editor);
+}
+
 void delayedShift(TestEditor &editor) {
     editor.report();
     editor.press({"c", "a", "1", "Shift_L", "Shift+exclam"});
@@ -955,6 +962,8 @@ constexpr std::array scenarios{
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
     Scenario{"delayed-report", delayedReport},
+    Scenario{"chrome-delayed", ozoneDelayedReport, "VNI", "google-chrome"},
+    Scenario{"electron-delayed", ozoneDelayedReport, "VNI", "Electron"},
     Scenario{"delayed-shift", delayedShift},
     Scenario{"delayed-before-suffix", delayedBeforeSuffix},
     Scenario{"prefix-before-caret", prefixBeforeCaret},

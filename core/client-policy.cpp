@@ -37,8 +37,10 @@ bool ClientFeedback::observe(const Snapshot &snapshot) {
     return ignoredDelete_;
 }
 
-ClientPolicy policyFor(std::string_view prog, bool directFcitx,
+ClientPolicy policyFor(std::string_view prog, ClientRoute route,
                        bool trustedLibreOffice) {
+    const bool directFcitx = route == ClientRoute::DirectFcitx;
+    const bool waylandText = route == ClientRoute::WaylandText;
     // These clients can advertise surrounding text but ignore deletions,
     // appending each rewritten word to the previous one.
     if (prog == "com.microsoft.VSCode" || prog == "code" ||
@@ -64,7 +66,12 @@ ClientPolicy policyFor(std::string_view prog, bool directFcitx,
            prog == "com.microsoft.Edge" || prog == "vivaldi" ||
            prog == "vivaldi-stable" || prog == "opera" ||
            prog == "com.opera.Opera") {
-        return {.appendSuffix = true, .dismissUrlCompletion = true};
+        // Ozone can coalesce reports across multiple keystrokes.
+        return {.appendSuffix = true, .delayedSurrounding = waylandText,
+                .dismissUrlCompletion = true};
+    }
+    if (waylandText && (prog == "Electron" || prog == "electron")) {
+        return {.appendSuffix = true, .delayedSurrounding = true};
     }
     // GTK Firefox can reset its input context on each commit, losing
     // the strokes needed to change a tone or restore the typed keys.

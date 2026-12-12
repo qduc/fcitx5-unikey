@@ -105,6 +105,7 @@ void UnikeyState::keyEvent(KeyEvent &keyEvent) {
         // preceding key. Request feedback on release, before a fast next
         // press cancels the pause timer. Never replay a deletion here.
         if (surroundingRefresh_ && surroundingRefresh_->isEnabled() &&
+            clientPolicy().refreshAfterPause &&
             ic_->hasFocus() && (pending_ || editor_.history().active()) &&
             canRewriteImmediateCommit()) {
             ic_->commitString("");
@@ -171,7 +172,14 @@ bool UnikeyState::forcePreedit() const {
 
 viet::ClientPolicy UnikeyState::clientPolicy() const {
     const auto &config = engine_->config();
-    auto policy = viet::policyFor(ic_->program(), ic_->frontendName() == "dbus",
+    auto route = viet::ClientRoute::Other;
+    if (ic_->frontendName() == "dbus") {
+        route = viet::ClientRoute::DirectFcitx;
+    } else if (ic_->frontendName() == "wayland" &&
+               !ic_->capabilityFlags().test(CapabilityFlag::Url)) {
+        route = viet::ClientRoute::WaylandText;
+    }
+    auto policy = viet::policyFor(ic_->program(), route,
                                   *config.libreOfficeDirectEditing && *config.immediateCommit);
     if (forcePreedit() || feedback_.preeditOnly() ||
         ic_->capabilityFlags().test(CapabilityFlag::Terminal) ||
@@ -327,7 +335,7 @@ bool UnikeyState::canRewriteImmediateCommit() const {
 }
 
 bool UnikeyState::verifyRewrites() const {
-    return clientPolicy().refreshAfterPause && immediateCommitMode() &&
+    return clientPolicy().delayedSurrounding && immediateCommitMode() &&
            ic_->frontendName() == "wayland" &&
            !ic_->capabilityFlags().test(CapabilityFlag::Url);
 }
@@ -399,7 +407,9 @@ void UnikeyState::beginPendingRewrite(const viet::Snapshot &st, PendingRewrite h
     }
     pending_ = std::move(held);
     scheduleSurroundingRefresh();
-    ic_->commitString("");
+    if (clientPolicy().refreshAfterPause) {
+        ic_->commitString("");
+    }
 }
 
 bool UnikeyState::pendingSourceChanged(const viet::Snapshot &st) const {
@@ -523,7 +533,8 @@ void UnikeyState::checkPendingRewrite(bool final) {
                          << " source=" << pending_->before
                          << " matches=" << viet::confirmsWord(st, pending_->before);
     if (!confirmed && !final && active) {
-        if (pending_->appended.empty() && viet::confirmsWord(st, previousSource_)) {
+        if (clientPolicy().refreshAfterPause && pending_->appended.empty() &&
+            viet::confirmsWord(st, previousSource_)) {
             appendPendingKey(st);
         }
         return;
@@ -571,7 +582,7 @@ void UnikeyState::checkPendingRewrite(bool final) {
 // Firefox can keep reporting the state preceding an IME edit. A release
 // requests fresh text during typing. The timer covers held keys.
 void UnikeyState::scheduleSurroundingRefresh() {
-    if (!verifyRewrites()) {
+    if (!verifyRewrites() || (!pending_ && !clientPolicy().refreshAfterPause)) {
         return;
     }
     constexpr uint64_t pauseUsec = 45000;
@@ -588,13 +599,16 @@ void UnikeyState::scheduleSurroundingRefresh() {
                 ++refreshes;
                 timer->setNextInterval(pauseUsec);
                 timer->setOneShot();
-                ic_->commitString("");
+                if (clientPolicy().refreshAfterPause) {
+                    ic_->commitString("");
+                }
             } else if (pending_) {
                 // Resolving may schedule a new timer. Keep this source alive
                 // until the callback returns.
                 auto source = std::move(surroundingRefresh_);
                 checkPendingRewrite(true);
-            } else if (ic_->hasFocus() && editor_.history().active() &&
+            } else if (clientPolicy().refreshAfterPause &&
+                       ic_->hasFocus() && editor_.history().active() &&
                        canRewriteImmediateCommit()) {
                 ic_->commitString("");
             }
