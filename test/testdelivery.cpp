@@ -951,6 +951,19 @@ void nativeBackspaceLetter(TestEditor &editor) {
     editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb", 7); };
 }
 
+void nativeBackspacePreedit(TestEditor &editor) {
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    KeyEvent backspace(&editor, Key("BackSpace"), false);
+    FCITX_ASSERT(!editor.keyEvent(backspace));
+    // Firefox can dispatch a new composition ahead of that Backspace.
+    editor.press({"b", "space"});
+    editor.expect("xin cá!", 7);
+    editor.setDocument("xin cá", 6);
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin cáb ", 8); };
+}
+
 void nativeBackspaceBurst(TestEditor &editor) {
     editor.setDocument("abc", 3);
     editor.report();
@@ -1017,6 +1030,88 @@ void nativeBackspaceAcknowledged(TestEditor &editor) {
     editor.report();
     editor.press("b");
     editor.expect("xin cáb", 7);
+}
+
+enum class RewriteReport { Combined, Split, Partial, Changed };
+
+void nativeBackspaceRewrite(TestEditor &editor, RewriteReport report) {
+    editor.setDocument("xin  🙂", 4);
+    editor.report();
+    editor.press({"c", "a", "n"});
+    editor.report();
+    editor.press("1");
+    editor.expect("xin cán 🙂", 7);
+    if (report == RewriteReport::Partial) {
+        editor.report("xin c 🙂", 5);
+    }
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.expect("xin cá 🙂", 6);
+    if (report == RewriteReport::Combined) {
+        editor.report();
+        editor.press("2");
+        editor.expect("xin cà 🙂", 6);
+        return;
+    }
+    editor.press("2");
+    if (report == RewriteReport::Changed) {
+        editor.setDocument("xin cá 🚲", 6);
+        editor.report();
+        editor.afterGuard = [](TestEditor &field) { field.expect("xin cá 🚲", 6); };
+        return;
+    }
+    if (report == RewriteReport::Split) {
+        editor.report("xin can\u00a0🙂", 5);
+        editor.report("xin c\u00a0🙂", 5);
+        editor.report("xin cán\u00a0🙂", 7);
+    }
+    editor.report();
+    editor.afterGuard = [](TestEditor &field) { field.expect("xin cà 🙂", 6); };
+}
+
+enum class EarlyEcho { Removal, Burst, Append };
+
+void nativeBackspaceEarlyEcho(TestEditor &editor, EarlyEcho echo) {
+    editor.setDocument("xin ", 4);
+    editor.report();
+    editor.press({"c", "a"});
+    if (echo == EarlyEcho::Burst) {
+        editor.press("n");
+    }
+    editor.report();
+    editor.press("1");
+    if (echo == EarlyEcho::Append) {
+        editor.press("n");
+    }
+    const auto count = echo == EarlyEcho::Burst ? 2 : 1;
+    for (int i = 0; i < count; ++i) {
+        KeyEvent backspace(&editor, Key("BackSpace"), false);
+        FCITX_ASSERT(!editor.keyEvent(backspace));
+    }
+    editor.press("b");
+    // A report from before the native deletion and the final document
+    // can have exactly the same text and cursor.
+    const std::string partial = echo == EarlyEcho::Append ? "xin cá" : "xin c";
+    const auto caret = utf8::length(partial);
+    editor.setDocument(partial, caret);
+    editor.report();
+    editor.duringGuard = [=](TestEditor &field) {
+        field.expect(partial, caret);
+        field.report(echo == EarlyEcho::Removal ? "xin cá" : "xin cán",
+                     echo == EarlyEcho::Removal ? 6 : 7);
+        field.report();
+    };
+    editor.afterGuard = [=](TestEditor &field) { field.expect(partial + "b", caret + 1); };
+}
+
+void nativeBackspaceLostCapability(TestEditor &editor) {
+    editor.setDocument("xin cá!", 7);
+    editor.report();
+    FCITX_ASSERT(!editor.press("BackSpace"));
+    editor.press({"b", "space"});
+    editor.setCapabilityFlags(CapabilityFlag::Preedit);
+    editor.setDocument("other", 5);
+    editor.setCapabilityFlags(CapabilityFlag::SurroundingText);
+    editor.afterGuard = [](TestEditor &field) { field.expect("other", 5); };
 }
 
 void nativeBackspaceStaleTone(TestEditor &editor) {
@@ -1957,6 +2052,7 @@ constexpr std::array scenarios{
     Scenario{"native-backspace-space", nativeBackspaceSpace},
     Scenario{"native-backspace-switch", nativeBackspaceSwitch},
     Scenario{"native-backspace-letter", nativeBackspaceLetter},
+    Scenario{"native-backspace-preedit", nativeBackspacePreedit, "Telex", "org.mozilla.firefox", Mode::PlainPreedit},
     Scenario{"native-backspace-burst", nativeBackspaceBurst},
     Scenario{"native-backspace-text-first", [](auto &editor) { nativeBackspaceSplit(editor, true); }},
     Scenario{"native-backspace-caret-first", [](auto &editor) { nativeBackspaceSplit(editor, false); }},
@@ -1965,6 +2061,22 @@ constexpr std::array scenarios{
     Scenario{"native-backspace-coalesced", nativeBackspaceCoalesced},
     Scenario{"native-backspace-slow", nativeBackspaceSlow},
     Scenario{"native-backspace-acknowledged", nativeBackspaceAcknowledged},
+    Scenario{"native-backspace-rewrite",
+             [](auto &editor) { nativeBackspaceRewrite(editor, RewriteReport::Combined); }},
+    Scenario{"native-backspace-rewrite-split",
+             [](auto &editor) { nativeBackspaceRewrite(editor, RewriteReport::Split); }},
+    Scenario{"native-backspace-rewrite-partial",
+             [](auto &editor) { nativeBackspaceRewrite(editor, RewriteReport::Partial); }},
+    Scenario{"native-backspace-rewrite-changed",
+             [](auto &editor) { nativeBackspaceRewrite(editor, RewriteReport::Changed); }},
+    Scenario{"native-backspace-early-removal",
+             [](auto &editor) { nativeBackspaceEarlyEcho(editor, EarlyEcho::Removal); }},
+    Scenario{"native-backspace-early-burst",
+             [](auto &editor) { nativeBackspaceEarlyEcho(editor, EarlyEcho::Burst); }},
+    Scenario{"native-backspace-early-append",
+             [](auto &editor) { nativeBackspaceEarlyEcho(editor, EarlyEcho::Append); }},
+    Scenario{"native-backspace-lost-capability", nativeBackspaceLostCapability,
+             "Telex", "org.mozilla.firefox", Mode::PlainPreedit},
     Scenario{"native-backspace-unreported", nativeBackspaceUnreported},
     Scenario{"native-backspace-word", nativeBackspaceWord},
     Scenario{"native-backspace-reset", nativeBackspaceReset},
@@ -2105,6 +2217,7 @@ int main(int argc, char **argv) {
         }
         if (editor->afterGuard) {
             const bool timeout = scenario->run == nativeBackspaceUnreported ||
+                                 scenario->run == nativeBackspaceLostCapability ||
                                  scenario->run == nativeBackspaceStaleTone ||
                                  scenario->mode == Mode::VSCodeRetone;
             const auto wait = timeout ? 250000 : 150000;

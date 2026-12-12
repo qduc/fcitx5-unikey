@@ -128,12 +128,23 @@ private:
     std::optional<std::string> consumedMarkedText_;
     std::optional<MarkedNavigation> nextMarkedNavigation(KeySym sym);
     void observeMarkedNavigation();
+    struct RewriteRange {
+        size_t start;
+        size_t end;
+    };
+    struct BackspaceRewrite {
+        SurroundingText result;
+        RewriteRange range;
+    };
+    std::optional<BackspaceRewrite> backspaceRewrite() const;
     // A client reset or a pending native edit can hold up IM commits.
     struct EarlyInput {
         std::vector<Key> keys;
         size_t nativeBackspaces = 0;
         std::optional<MarkedNavigation> navigation;
         std::optional<SurroundingText> source;
+        std::optional<BackspaceRewrite> rewrite;
+        std::optional<size_t> observeBackspace(const viet::Snapshot &st);
         std::unique_ptr<EventSourceTime> timer;
     };
     uint64_t commitsAllowedAt_ = 0;
@@ -163,6 +174,7 @@ private:
         size_t start;
         std::string prefix;
         std::string suffix;
+        std::optional<RewriteRange> rewrite = std::nullopt;
         std::optional<std::string_view> reportedWord(std::string_view text, size_t wordStart) const;
         bool matchesEarlierPrefix(const viet::Snapshot &st, int cursor, std::string_view source) const;
     };

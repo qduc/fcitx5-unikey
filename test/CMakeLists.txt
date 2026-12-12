@@ -44,6 +44,10 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           native-backspace-caret-first native-backspace-empty-field
                           native-backspace-stale-tone native-backspace-coalesced
                           native-backspace-slow native-backspace-acknowledged native-backspace-unreported
+                          native-backspace-rewrite native-backspace-rewrite-split
+                          native-backspace-rewrite-partial native-backspace-rewrite-changed
+                          native-backspace-early-removal native-backspace-early-burst
+                          native-backspace-early-append native-backspace-lost-capability
                           native-backspace-word native-backspace-reset native-backspace-field-change
                           keypad field-reset navigation caret-move
                           delayed-before-suffix vni-inside-word changed-word
@@ -66,7 +70,7 @@ foreach(scenario IN ITEMS delayed-report delayed-shift reordered-report surplus-
                           vscode-consumed vscode-native-backspace vscode-fresh
                           vscode-switch vscode-coalesced-grapheme vscode-late-echo
                           vscode-switch-password password-drops-preedit native-backspace-switch
-                          switch-while-waiting
+                          switch-while-waiting native-backspace-preedit
                           vscode-nav vscode-home vscode-emoji vscode-intermediate vscode-interrupted
                           vscode-coalesced vscode-edge vscode-reordered vscode-unknown vscode-prefix
                           vscode-local-end vscode-transient vscode-private

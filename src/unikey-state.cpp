@@ -86,8 +86,8 @@ void UnikeyState::noteClientReset() {
 
 bool UnikeyState::canDeferInput() const {
     const auto policy = clientPolicy();
-    return policy.guardAfterReset || (policy.guardAfterBackspace && immediateCommitMode()) ||
-           markedPreeditEnabled();
+    return policy.guardAfterReset || markedPreeditEnabled() ||
+           (policy.guardAfterBackspace && ic_->capabilityFlags().test(CapabilityFlag::SurroundingText));
 }
 
 static constexpr uint64_t nativeEditTimeout = 180000;
@@ -482,6 +482,14 @@ bool UnikeyState::passwordField() const {
 }
 
 void UnikeyState::capabilitiesChanged(CapabilityFlags old, CapabilityFlags flags) {
+    if (nativeBackspace_ && clientPolicy().guardAfterBackspace &&
+        !flags.test(CapabilityFlag::SurroundingText)) {
+        // A new field can reuse the context without a focus event.
+        earlyInput_.reset();
+        nativeBackspace_ = false;
+        commitsAllowedAt_ = 0;
+        surroundingChanged(false);
+    }
     if (consumedMarkedText_ && !markedPreeditEnabled()) {
         consumedMarkedText_.reset();
     }
@@ -550,6 +558,68 @@ static std::optional<size_t> nativeDeletions(const SurroundingText &source,
     return start - caret + (start != end);
 }
 
+// Firefox may report "can" -> "c" -> "cá" for the rewrite to "cán"
+// followed by a native Backspace. The projected word is used only to
+// recognize the client's report, never as a source for a deletion.
+std::optional<UnikeyState::BackspaceRewrite> UnikeyState::backspaceRewrite() const {
+    if (!wordContext_ || !wordContext_->rewrite || previousSource_.empty()) {
+        return std::nullopt;
+    }
+    const auto &ctx = *wordContext_;
+    const auto &word = editor_.history().word();
+    const auto st = editSnapshot();
+    if (!st.valid || st.selected || st.url || word.empty() || st.expectedCursor < 0 ||
+        ctx.start + utf8::length(word) != static_cast<size_t>(st.expectedCursor)) {
+        return std::nullopt;
+    }
+    const auto [start, end] = *ctx.rewrite;
+    const auto reported = ctx.reportedWord(st.text, ctx.start);
+    if (!reported || end > static_cast<size_t>(st.expectedCursor)) {
+        return std::nullopt;
+    }
+    const auto caret = ctx.start + utf8::length(*reported);
+    const bool before = *reported == previousSource_ && (st.cursor == caret || st.cursor == start);
+    const bool removed = st.cursor == start && caret == start && word.starts_with(*reported);
+    if (!before && !removed) {
+        return std::nullopt;
+    }
+    BackspaceRewrite rewrite{{}, *ctx.rewrite};
+    rewrite.result.setText(ctx.prefix + word + ctx.suffix, st.expectedCursor, st.expectedCursor);
+    return rewrite;
+}
+
+std::optional<size_t> UnikeyState::EarlyInput::observeBackspace(const viet::Snapshot &st) {
+    if (!source || !nativeBackspaces) {
+        return std::nullopt;
+    }
+    if (rewrite && st.valid && !st.selected) {
+        const auto &result = rewrite->result;
+        const auto [start, end] = rewrite->range;
+        // The caret, removal and insertion of the preceding edit can
+        // arrive separately. None acknowledges a native key by itself.
+        if (st.cursor == result.cursor() &&
+            viet::utf8::sameTextWithNormalizedSpaces(st.text, result.text())) {
+            source = std::move(rewrite->result);
+            rewrite.reset();
+            return 0;
+        }
+        if ((st.cursor == start || st.cursor == source->cursor()) &&
+            viet::utf8::sameTextWithNormalizedSpaces(st.text, source->text())) {
+            return 0;
+        }
+        // "c" can be the removal half of ca -> cá, and "cá" can
+        // precede an unreported append of n. Wait for the complete
+        // spelling before treating either ambiguous echo as Backspace.
+        const auto limit = std::max(nativeBackspaces, result.cursor() - start);
+        const auto count = nativeDeletions(result, st, limit);
+        if (count && (st.cursor == start || st.cursor >= end)) {
+            return 0;
+        }
+        return count && *count <= nativeBackspaces ? count : std::nullopt;
+    }
+    return nativeDeletions(*source, st, nativeBackspaces);
+}
+
 // On direct D-Bus the first report can arrive after both appends and
 // a tone key. A single matching echo might be stale. Learn the caret
 // from a proper prefix, then require monotonic progress to the full
@@ -604,11 +674,11 @@ void UnikeyState::surroundingChanged(bool current) {
         // Mouse moves and in-place field changes can happen without reset.
         const auto st = editSnapshot();
         const auto &source = earlyInput_->source;
-        const auto deletions = nativeBackspace_ && source
-            ? nativeDeletions(*source, st, earlyInput_->nativeBackspaces) : std::nullopt;
+        const auto deletions = nativeBackspace_ ? earlyInput_->observeBackspace(st) : std::nullopt;
         if (deletions) {
             if (*deletions) {
                 earlyInput_->source = ic_->surroundingText();
+                earlyInput_->rewrite.reset();
                 earlyInput_->nativeBackspaces -= *deletions;
             }
             if (!earlyInput_->nativeBackspaces) {
@@ -761,6 +831,10 @@ void UnikeyState::rememberWordContext(const viet::Snapshot &st, const viet::Edit
     prefix.resize(prefix.size() - word.size());
     wordContext_ = WordContext{utf8::length(prefix), std::move(prefix),
                                std::string(st.text.substr(viet::utf8::byteOffset(st.text, st.cursor)))};
+    if (edit.remove && !edit.insert.empty() && st.cursor - edit.remove >= wordContext_->start) {
+        const auto start = st.cursor - edit.remove;
+        wordContext_->rewrite = RewriteRange{start, start + utf8::length(edit.insert)};
+    }
 }
 
 void UnikeyState::beginPendingRewrite(const viet::Snapshot &st, PendingRewrite held) {
@@ -1383,17 +1457,22 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         return;
     }
     if (sym == FcitxKey_BackSpace) {
+        const bool guardBackspace = policy.guardAfterBackspace &&
+                                    flags.test(CapabilityFlag::SurroundingText) &&
+                                    !flags.testAny(CapabilityFlag::PasswordOrSensitive);
+        auto rewrite = guardBackspace && allowImmediateCommitForThisKey
+                           ? backspaceRewrite() : std::nullopt;
         if (dispatch({viet::EventType::Backspace}, allowImmediateCommitForThisKey)) {
             keyEvent.filterAndAccept();
         } else {
             nativeBackspace_ = true;
             consumeMarkedSnapshot();
-            if (allowImmediateCommitForThisKey) {
+            if (allowImmediateCommitForThisKey || guardBackspace) {
                 const auto st = editSnapshot();
                 expectedCursor_ = -1;
                 surroundingChanged(false);
-                if (policy.guardAfterBackspace) {
-                    // Firefox can process a later IM commit before an earlier
+                if (guardBackspace) {
+                    // Firefox can start preedit or commit before an earlier
                     // native key. Watch the original selection or caret until
                     // its deletion arrives. Bound the wait for missing reports.
                     const bool track = st.valid && (st.cursor || st.anchor);
@@ -1401,6 +1480,7 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
                     if (track) {
                         beginEarlyInput();
                         earlyInput_->source = ic_->surroundingText();
+                        earlyInput_->rewrite = std::move(rewrite);
                     }
                 }
             }
