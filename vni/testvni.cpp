@@ -73,15 +73,25 @@ void delayedRewrite() {
     VniComposer composer;
     Host host(composer);
     host.type("vie6");
-    const Context shortReport{policyFor("firefox"),
+    Context context{policyFor("firefox"),
         {"xin vi", 6, 6, 7, true, false, true, false}, true, true};
-    auto moved = shortReport;
-    moved.snapshot.text = "xin vie";
-    check(!host.editor.extendRewrite(moved, "vie", 't'), "ignore a caret inside the word");
-    moved.snapshot.text = "xin ma";
-    check(!host.editor.extendRewrite(moved, "vie", 't'), "reject unrelated prefix");
-    check(!host.editor.extendRewrite(shortReport, "vie", '5'), "keep modifiers separate");
-    auto joined = host.editor.extendRewrite(shortReport, "vie", 't');
+    const Edit held{Action::Commit, 1, "ê"};
+    auto finish = [&](std::string_view keys) {
+        return host.editor.finishRewrite(context, "vie", held, keys);
+    };
+    check(!finish("t"), "no deletion while the report lags");
+    context.snapshot.text = "xin vie";
+    check(!finish("t"), "ignore a caret inside the word");
+    context.snapshot.cursor = context.snapshot.anchor = 7;
+    context.snapshot.text = "xin mai";
+    check(!finish("t"), "reject unrelated spelling");
+    context.snapshot.text = "xin vie";
+    context.snapshot.selected = true;
+    check(!finish("t"), "never edit over a selection");
+    context.snapshot.selected = false;
+    check(!host.editor.finishRewrite(context, "vie", {Action::Commit, 4, "ê"}, "t"),
+          "cannot delete outside the source");
+    auto joined = finish("t");
     check(joined && joined->remove == 1 && joined->insert == "êt" &&
           host.editor.history().word() == "viêt", "combine letter with held shape");
     host.document = "viêt";
@@ -90,10 +100,18 @@ void delayedRewrite() {
 
     host.send({EventType::Reset});
     host.type("tie6ng1");
-    joined = host.editor.extendRewrite({policyFor("firefox"),
-        {"tiên", 4, 4, 5, true, false, true, false}, true, true}, "tiêng", ' ');
-    check(joined && joined->remove == 3 && joined->insert == "ếng " &&
-          !host.editor.history().active(), "space ends the held word exactly once");
+    joined = host.editor.finishRewrite({policyFor("firefox"),
+        {"tiêng", 5, 5, 5, true, false, true, false}, true, true}, "tiêng",
+        {Action::Commit, 3, "ếng"}, " vie6t5. ca12 a61 ");
+    check(joined && joined->remove == 3 && joined->insert == "ếng việt. cà ấ " &&
+          !host.editor.history().active(), "continue across words, punctuation and modifiers");
+
+    host.type("can1");
+    joined = host.editor.finishRewrite({policyFor("firefox"),
+        {"can", 3, 3, 3, true, false, true, false}, true, true}, "can",
+        {Action::Commit, 2, "án"}, "\b ");
+    check(joined && joined->remove == 2 && joined->insert == "á ",
+          "Backspace edits the visible result of the buffered tone");
 }
 
 void existingWords() {

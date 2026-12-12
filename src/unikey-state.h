@@ -101,6 +101,7 @@ private:
     // cannot explain, the caret most likely moved without a key event (e.g. a
     // mouse click). -1 means "not yet anchored".
     int expectedCursor_ = -1;
+    bool provisionalCursor_ = false; // A new field may initially report the old offset.
     std::unique_ptr<EventSourceTime> surroundingRefresh_;
     struct PendingRewrite {
         std::string before;

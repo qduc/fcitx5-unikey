@@ -17,6 +17,14 @@
 #include <fcitx/text.h>
 
 namespace fcitx {
+namespace {
+
+bool telexToneKey(UkInputMethod method, viet::Key key) {
+    return (method == UkTelex || method == UkSimpleTelex || method == UkSimpleTelex2) &&
+           UnikeyComposer::isTelexToneKey(key);
+}
+
+} // namespace
 
 UnikeyState::UnikeyState(UnikeyEngine *engine, InputContext *ic)
     : engine_(engine), unikey_(engine->im()), editor_(unikey_), ic_(ic) {}
@@ -44,17 +52,18 @@ void UnikeyState::selectComposer() {
 }
 
 void UnikeyState::keyEvent(KeyEvent &keyEvent) {
-    // Keep the original deadline. At most one unmodified VNI letter or
-    // Space can join a held rewrite, before any deletion has been sent.
-    if (pending_ && pending_->edit && pending_->literal.size() == 1 &&
+    // Do not let a fast subsequent keystroke overtake an unconfirmed
+    // rewrite. Keep the original deadline and flush before any shortcut,
+    // navigation or other unhandled input.
+    constexpr size_t maxHeldKeys = 512;
+    if (pending_ && pending_->edit && pending_->literal.size() < maxHeldKeys &&
         !keyEvent.isRelease() && !keyEvent.rawKey().states() &&
-        *engine_->config().im == UkVni && ic_->hasFocus() && verifyRewrites()) {
+        ic_->hasFocus() && verifyRewrites() && !hasActiveSelection()) {
         const auto key = keyEvent.rawKey().sym();
-        if (auto edit = editor_.extendRewrite({clientPolicy(), editSnapshot(), true, true},
-                                               pending_->before, key)) {
-            pending_->edit = std::move(edit);
-            pending_->literal += static_cast<char>(key);
-            FCITX_UNIKEY_DEBUG() << "[pending] extended by one key";
+        if ((key >= FcitxKey_space && key <= FcitxKey_asciitilde) ||
+            key == FcitxKey_BackSpace) {
+            pending_->literal += key == FcitxKey_BackSpace ? '\b' : static_cast<char>(key);
+            checkPendingRewrite();
             keyEvent.filterAndAccept();
             return;
         }
@@ -195,6 +204,9 @@ bool UnikeyState::verifyRewrites() const {
 // removed while waiting. Resolve before passing any later key to the client.
 void UnikeyState::checkPendingRewrite(bool final) {
     const auto st = editSnapshot();
+    if (provisionalCursor_ && viet::confirmsWord(st, editor_.history().word())) {
+        provisionalCursor_ = false;
+    }
     if (!previousSource_.empty() && !viet::confirmsWord(st, previousSource_)) {
         previousSource_.clear();
     }
@@ -206,32 +218,49 @@ void UnikeyState::checkPendingRewrite(bool final) {
                          << " cursor=" << st.cursor << " expected=" << st.expectedCursor
                          << " source=" << pending_->before
                          << " matches=" << viet::confirmsWord(st, pending_->before);
-    if (active && viet::confirmsWord(st, pending_->before)) {
-        previousSource_ = pending_->before;
-        auto edit = std::move(pending_->edit);
-        pending_.reset();
-        if (edit) {
-            feedback_.sent(st, previousSource_, *edit);
-            execute(*edit, st.cursor);
-        } else {
+    const bool confirmed = active && viet::confirmsWord(st, pending_->before);
+    if (!confirmed && !final && active) {
+        return;
+    }
+    auto pending = std::move(*pending_);
+    pending_.reset();
+    if (confirmed) {
+        provisionalCursor_ = false;
+        previousSource_ = pending.before;
+        if (!pending.edit) {
             dispatch({viet::EventType::Restore}, true);
+            return;
         }
-    } else if (final || !active) {
-        auto literal = std::move(pending_->literal);
-        pending_.reset();
-        if (active && literal.empty() && !previousSource_.empty()) {
-            const auto result = editor_.handle({viet::EventType::Restore},
-                {clientPolicy(), st, true, true, previousSource_});
-            if (!result.edits.empty()) {
-                previousSource_.clear();
-                execute(result.edits.front(), st.cursor);
-                return;
+        const auto following = std::string_view(pending.literal).substr(1);
+        if (auto edit = editor_.finishRewrite({clientPolicy(), st, true, true},
+                                               pending.before, *pending.edit, following)) {
+            feedback_.sent(st, pending.before, *edit);
+            execute(*edit, st.cursor);
+            return;
+        }
+    } else if (active && !pending.edit && !previousSource_.empty()) {
+        const auto result = editor_.handle({viet::EventType::Restore},
+            {clientPolicy(), st, true, true, previousSource_});
+        if (!result.edits.empty()) {
+            previousSource_.clear();
+            execute(result.edits.front(), st.cursor);
+            return;
+        }
+    }
+    clearImmediateCommitHistory();
+    if (active && !pending.literal.empty()) {
+        // A timeout cannot authorize a deletion. Backspace can still undo
+        // buffered input without touching any text already in the field.
+        std::string fallback;
+        for (const char key : pending.literal) {
+            if (key != '\b') {
+                fallback += key;
+            } else if (!fallback.empty()) {
+                fallback.pop_back();
             }
         }
-        clearImmediateCommitHistory();
-        if (active && !literal.empty()) {
-            // Preserve the printable key without deleting at an uncertain caret.
-            commitStringTracked(literal);
+        if (!fallback.empty()) {
+            commitStringTracked(fallback);
         }
     }
 }
@@ -245,12 +274,12 @@ void UnikeyState::scheduleSurroundingRefresh() {
     constexpr uint64_t pauseUsec = 45000;
     surroundingRefresh_ = engine_->instance()->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + pauseUsec, 1000,
-        [this, retryRestore = pending_ && !pending_->edit](EventSourceTime *timer, uint64_t) mutable {
+        [this, retries = pending_ ? 3 : 0](EventSourceTime *timer, uint64_t) mutable {
             // Firefox may expose the old spelling even after a same-length
-            // tone change. Ask once more after the pause, while the gesture
+            // tone change. Request fresh feedback while the gesture
             // is still current. A timer never authorizes a deletion.
-            if (pending_ && retryRestore && ic_->hasFocus() && canRewriteImmediateCommit()) {
-                retryRestore = false;
+            if (pending_ && retries && ic_->hasFocus() && canRewriteImmediateCommit()) {
+                --retries;
                 timer->setNextInterval(pauseUsec);
                 timer->setOneShot();
                 ic_->commitString("");
@@ -332,8 +361,9 @@ bool UnikeyState::dispatch(viet::Event event, bool immediate) {
         if (edit.remove && event.type == viet::EventType::Text &&
             event.key != ' ' && !snapshot.selected && verifyRewrites() &&
             !viet::confirmsWord(snapshot, before)) {
-            const bool modifier = *engine_->config().im == UkVni &&
-                                  event.key >= '0' && event.key <= '9';
+            const auto method = *engine_->config().im;
+            const bool modifier = (method == UkVni && event.key >= '0' && event.key <= '9') ||
+                                  telexToneKey(method, event.key);
             if (auto replacement = viet::reconcileRewrite(
                     snapshot, previous, before, editor_.history().word(), modifier)) {
                 execute(*replacement, snapshot.cursor);
@@ -387,11 +417,17 @@ bool UnikeyState::tryReeditImmediateFromSurrounding(KeySym sym) {
         editor_.history().active() || !atBeginning()) {
         return false;
     }
+    // A report preceding the last space still names the previous word.
+    // A Telex tone letter here may be the first letter of the new word.
+    const auto snapshot = editSnapshot();
+    if (!snapshot.valid ||
+        (snapshot.expectedCursor >= 0 &&
+         snapshot.cursor != static_cast<size_t>(snapshot.expectedCursor))) {
+        return false;
+    }
     const auto method = *engine_->config().im;
     const bool vni = method == UkVni && sym >= FcitxKey_0 && sym <= FcitxKey_9;
-    const bool telex = (method == UkTelex || method == UkSimpleTelex ||
-                        method == UkSimpleTelex2) &&
-                       UnikeyComposer::isTelexToneKey(sym) &&
+    const bool telex = telexToneKey(method, sym) &&
                        !ic_->capabilityFlags().test(CapabilityFlag::Url);
     if (!vni && !telex) {
         return false;
@@ -424,7 +460,8 @@ void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
     const auto change = viet::classifyCursor(
         snapshot, clientPolicy().delayedSurrounding && immediateCommitMode(),
-        editor_.history().active(), editor_.history().word(), editor_.preedit());
+        editor_.history().active(), editor_.history().word(), editor_.preedit(),
+        provisionalCursor_);
     if (change == viet::CursorChange::Ignore) {
         return;
     }
@@ -434,6 +471,7 @@ void UnikeyState::observeCursor() {
         clearImmediateCommitHistory();
         reset();
     }
+    provisionalCursor_ = expectedCursor_ < 0 && snapshot.cursor > 0;
     expectedCursor_ = static_cast<int>(snapshot.cursor);
 }
 

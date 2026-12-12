@@ -44,7 +44,7 @@ enum class CursorChange { Ignore, Anchor, Moved };
 
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
                             bool activeSession, std::string_view word,
-                            std::string_view preedit);
+                            std::string_view preedit, bool provisionalAnchor = false);
 
 enum class Action { Commit, DismissCompletion, Decline };
 
@@ -70,10 +70,10 @@ private:
 };
 
 // Require one suffix edit that produces the target from either side of
-// a verified same-width replacement. Only a VNI modifier can retone it.
+// a verified same-width replacement. Require a recognized composer modifier.
 std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view previous,
                                      std::string_view current, std::string_view target,
-                                     bool vniModifier = false);
+                                     bool modifier = false);
 
 Edit planEdit(const ClientPolicy &policy, const Snapshot &snapshot,
               const std::string &before, const std::string &after);

@@ -22,7 +22,7 @@ bool confirmsWord(const Snapshot &st, std::string_view word) {
 
 CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
                             bool activeSession, std::string_view word,
-                            std::string_view preedit) {
+                            std::string_view preedit, bool provisionalAnchor) {
     if (!st.valid || st.selected) {
         return CursorChange::Ignore;
     }
@@ -43,10 +43,17 @@ CursorChange classifyCursor(const Snapshot &st, bool tolerateDelay,
             return CursorChange::Ignore;
         }
         const bool shortReport = length < static_cast<std::size_t>(st.expectedCursor);
+        // A committed space can still be in flight at the next key.
+        // Anchoring to the old end would make the next two-character
+        // update look like a user move and discard the new word.
+        if (delta == -1 && st.cursor == length && !activeSession && preedit.empty()) {
+            return CursorChange::Ignore;
+        }
         // Replacing a long field may leave the old offset as the first
         // anchor. A shorter document ending in our complete active word
-        // supplies a new anchor. A partial word still indicates lag.
-        if (tolerateDelay && shortReport && delta < -1 && activeSession &&
+        // supplies a new anchor. After synchronization, even a matching
+        // suffix can belong to an earlier word (e.g. "ca" before "cà a").
+        if (provisionalAnchor && tolerateDelay && shortReport && delta < -1 && activeSession &&
             !word.empty() && st.cursor == length && st.text.ends_with(word)) {
             return CursorChange::Anchor;
         }
@@ -87,7 +94,7 @@ static size_t commonPrefixBytes(std::string_view before, std::string_view after)
 
 std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view previous,
                                      std::string_view current, std::string_view target,
-                                     bool vniModifier) {
+                                     bool modifier) {
     const auto n = utf8::lengthValidated(previous);
     const auto targetLength = utf8::lengthValidated(target);
     if (!confirmsWord(snapshot, previous) || n != utf8::lengthValidated(current) ||
@@ -96,7 +103,7 @@ std::optional<Edit> reconcileRewrite(const Snapshot &snapshot, std::string_view 
     }
     const auto bytes = commonPrefixBytes(previous, current);
     const bool raw = target.starts_with(previous) && target.size() > previous.size();
-    const bool retone = vniModifier && targetLength == n &&
+    const bool retone = modifier && targetLength == n &&
                         target.starts_with(previous.substr(0, bytes));
     if (!raw && !retone) {
         return std::nullopt;

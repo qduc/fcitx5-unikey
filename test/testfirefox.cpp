@@ -54,6 +54,7 @@ void printCases() {
     std::cout << " 13: Chrome URL bar survives missing selection metadata\n";
     std::cout << " 14: Firefox URL bar stale prefix uses partial rewrite\n";
     std::cout << " 15: Firefox delayed edits retain VNI history through a tone change\n";
+    std::cout << " 16: Firefox delayed word before Space is not a new Telex target\n";
 }
 
 void announceCase(int id) {
@@ -627,6 +628,26 @@ void scheduleEvent(EventDispatcher *dispatcher, Instance *instance,
             step("tie", 3, "n", "n");
             step("tie", 2, "g", "g");
             step("tiêng", 5, "1", "ếng");
+        }
+
+        if (shouldRunCase(selCopy, 16)) {
+            announceCase(16);
+            auto id = testfrontend->call<ITestFrontend::createInputContext>("org.mozilla.firefox");
+            auto *ic = instance->inputContextManager().findByUUID(id);
+            FCITX_ASSERT(ic);
+            ic->setCapabilityFlags(CapabilityFlag::SurroundingText);
+            RawConfig cfg = base;
+            cfg.setValueByPath("InputMethod", "Telex");
+            configureUnikey(unikey, cfg);
+            testfrontend->call<ITestFrontend::keyEvent>(id, Key("Control+space"), false);
+            ic->surroundingText().setText("tiêng", 5, 5);
+            ic->updateSurroundingText();
+            testfrontend->call<ITestFrontend::pushCommitExpectation>(" ");
+            testfrontend->call<ITestFrontend::keyEvent>(id, Key("space"), false);
+            // The next word starts with x, also a Telex tone key. The
+            // previous report still describes the text before Space.
+            testfrontend->call<ITestFrontend::pushCommitExpectation>("x");
+            testfrontend->call<ITestFrontend::keyEvent>(id, Key("x"), false);
         }
 
         instance->deactivate();

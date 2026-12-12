@@ -24,9 +24,12 @@ history. It performs no platform I/O.
    The snapshot borrows text during the call. The editor never retains it.
 3. Call `handle`. Apply the returned edits in order in the same context.
    If awaiting confirmation, hold the entire rewrite and resolve it before
-   sending later input. A host may use `extendRewrite` to fold one VNI
-   continuation into a pending edit without extending its deadline.
-   Discard pending state on reset or focus loss.
+   sending later input. After confirmation, `finishRewrite` can replay
+   buffered printable ASCII and Backspace (`\b`) against a private copy of
+   the source word. It returns one replacement limited to that word.
+   The Firefox Wayland host holds up to 512 keys under the first key's
+   deadline, with three feedback requests at 45 ms intervals. A timeout
+   allows only literal insertion. Reset and focus loss discard pending state.
    Commit removes the given number of code points
    before the caret and inserts the supplied UTF-8. DismissCompletion
    first dismisses a verified completion. Decline leaves the document alone.

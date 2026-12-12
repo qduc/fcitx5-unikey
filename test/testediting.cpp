@@ -263,10 +263,16 @@ int main() {
            "current partial rewrite policy for a late report");
     check(!confirmsWord(delayed, "chao"), "short report cannot authorize a rewrite");
     Snapshot shorter{"xin chao", 8, 8, 67, true, false, true, false};
-    check(classifyCursor(shorter, true, true, "chao", "") == CursorChange::Anchor,
+    check(classifyCursor(shorter, true, true, "chao", "", true) == CursorChange::Anchor,
           "re-anchor an exact word after the previous field was cleared");
-    check(classifyCursor(shorter, true, true, "chaoo", "") == CursorChange::Ignore,
+    check(classifyCursor(shorter, true, true, "chaoo", "", true) == CursorChange::Ignore,
           "a partial word cannot re-anchor a delayed report");
+    Snapshot previous{"ca", 2, 2, 4, true, false, true, false};
+    check(classifyCursor(previous, true, true, "a", "") == CursorChange::Ignore,
+          "an earlier matching suffix must not shift an established caret");
+    Snapshot spaceInFlight{"cà", 2, 2, 3, true, false, true, false};
+    check(classifyCursor(spaceInFlight, false, false, "", "") == CursorChange::Ignore,
+          "a delayed space must not move the predicted caret backwards");
     Snapshot actual{"🙂cá!", 3, 3, 3, true, false, true, false};
     check(confirmsWord(actual, "cá"), "word confirmed at a Unicode caret");
     check(!confirmsWord(actual, "mẹ"), "same caret but different word");
