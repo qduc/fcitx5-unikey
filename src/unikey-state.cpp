@@ -1151,6 +1151,10 @@ viet::Snapshot UnikeyState::editSnapshot() const {
 
 void UnikeyState::observeCursor() {
     const auto snapshot = editSnapshot();
+    // A cached report can outlive the client's surrounding-text capability.
+    if (!snapshot.surrounding) {
+        return;
+    }
     if (!previousSource_.empty() && !wordConfirmed_ &&
         previousCursor_ > snapshot.expectedCursor && verifyRewrites()) {
         // A report from just before a shortening edit still includes the

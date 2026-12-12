@@ -1452,6 +1452,26 @@ void gtkFirefox(TestEditor &editor) {
     editor.expect("má2 ", 4);
 }
 
+void gtkFirefoxPreeditCapabilityDrop(TestEditor &editor) {
+    const auto caps = CapabilityFlags(CapabilityFlag::SurroundingText) | CapabilityFlag::Preedit;
+    editor.setCapabilityFlags(caps);
+    editor.setDocument("cà ", 3);
+    editor.report();
+    editor.press({"a", "6", "1", "space"});
+    editor.expect("cà ấ ", 5);
+    // The client has yet to report the prior commit, but can show new preedit.
+    editor.press("c");
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "c");
+    editor.setCapabilityFlags(CapabilityFlag::Preedit);
+    editor.press("a");
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "ca")
+        << editor.inputPanel().clientPreedit().toString();
+    editor.setCapabilityFlags(caps);
+    editor.report();
+    editor.press({"1", "2", "space"});
+    editor.expect("cà ấ cà ", 8);
+}
+
 void gtkFirefoxStalePreedit(TestEditor &editor) {
     editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
                               CapabilityFlag::Preedit);
@@ -1463,7 +1483,8 @@ void gtkFirefoxStalePreedit(TestEditor &editor) {
     editor.expect("cá! cá ", 7);
 }
 
-enum class Mode { Immediate, Preedit, PlainPreedit, VSCodeRetone, VSCodeImmediate };
+enum class Mode { Immediate, Preedit, PlainPreedit, ImmediateAndModify,
+                  VSCodeRetone, VSCodeImmediate };
 
 struct Scenario {
     std::string_view name;
@@ -1473,6 +1494,7 @@ struct Scenario {
     Mode mode = Mode::Immediate;
     const char *frontend = "wayland";
     bool preeditList = false;
+    bool standalone = false;
 };
 
 constexpr std::array scenarios{
@@ -1492,6 +1514,10 @@ constexpr std::array scenarios{
     Scenario{"firefox-wayland-location", firefoxWaylandLocation},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},
     Scenario{"firefox-ibus", gtkFirefox, "VNI", "gtk3-im:firefox", Mode::Immediate, "ibus"},
+    Scenario{"firefox-preedit-capability-drop", gtkFirefoxPreeditCapabilityDrop, "VNI",
+             "org.mozilla.firefox", Mode::ImmediateAndModify, "dbus"},
+    Scenario{"firefox-standalone-capability-drop", gtkFirefoxPreeditCapabilityDrop, "VNI",
+             "org.mozilla.firefox", Mode::ImmediateAndModify, "dbus", false, true},
     Scenario{"firefox-stale-preedit", gtkFirefoxStalePreedit, "Telex", "org.mozilla.firefox",
              Mode::PlainPreedit, "dbus"},
     Scenario{"delayed-report", delayedReport},
@@ -1621,9 +1647,11 @@ void configure(Instance &instance, const Scenario &scenario) {
     RawConfig config;
     const auto mode = scenario.mode;
     config.setValueByPath("InputMethod", scenario.inputMethod);
+    config.setValueByPath("StandaloneVNI", scenario.standalone ? "True" : "False");
     config.setValueByPath("OutputCharset", "Unicode");
-    config.setValueByPath("ImmediateCommit",
-                          mode == Mode::Immediate || mode == Mode::VSCodeImmediate ? "True" : "False");
+    const bool immediate = mode == Mode::Immediate || mode == Mode::ImmediateAndModify ||
+                           mode == Mode::VSCodeImmediate;
+    config.setValueByPath("ImmediateCommit", immediate ? "True" : "False");
     config.setValueByPath("ModifySurroundingText",
                           mode == Mode::Immediate || mode == Mode::PlainPreedit ? "False" : "True");
     if (mode == Mode::VSCodeRetone || mode == Mode::VSCodeImmediate) {
