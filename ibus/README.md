@@ -28,12 +28,15 @@ composition before passing through. Escape, focus loss and reset clear
 pending preedit. Tap Shift twice to restore the typed keys, or use
 Shift+Space to commit the raw spelling with a space. The host commits UTF-8.
 
-**UniKey (VNI, Immediate Commit)** and **Standalone VNI (Immediate Commit)**
-are opt-in variants with engine IDs `fcitx5-unikey-vni-immediate` and
+**UniKey (Telex, Immediate Commit)**, **UniKey (VNI, Immediate Commit)** and
+**Standalone VNI (Immediate Commit)** are the opt-in variants. Their IDs are
+`fcitx5-unikey-telex-immediate`, `fcitx5-unikey-vni-immediate` and
 `viet-vni-immediate`. Use them with clients that implement both surrounding
 text and surrounding deletion. They can retone a word before the caret,
 including existing text, and restore the typed spelling during an active
-composition. The engine needs client-reported text for the current focus
+composition. The Telex engine needs an existing Vietnamese letter to retone
+a word outside active composition and skips this re-edit in URL and email
+fields. The engine needs client-reported text for the current focus
 before enabling immediate commits. A word that starts in preedit finishes
 in preedit. Missing, invalid or inconsistent feedback can switch the field
 to preedit for the current focus. Private fields avoid surrounding edits.

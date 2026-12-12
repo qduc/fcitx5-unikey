@@ -347,6 +347,51 @@ void testFallback(IBusBus *bus, const char *engine) {
     }
 }
 
+void testTelexImmediate(IBusBus *bus) {
+    const auto *engine = "fcitx5-unikey-telex-immediate";
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("Việt: ", 6, 6);
+        client.type("casf ");
+        client.expectField("Việt: cà ", 9);
+        check(client.deletions() == 2, "Telex applies both tones during composition");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.field("🙂 má đ", 4, 4);
+        client.key(IBUS_KEY_Left, 0, false);
+        client.move(3, 3);
+        client.key(IBUS_KEY_Right, 0, false);
+        client.move(4, 4);
+        client.key('f');
+        client.expectField("🙂 mà đ", 4);
+        check(client.deletions() == 1, "Telex retones a Vietnamese word after navigation");
+        client.focusOut();
+    }
+
+    auto expectLiteral = [&](guint purpose, std::string word, guint caret, guint key,
+                             std::string_view expected) {
+        Client client(bus, true);
+        client.focusIn();
+        client.select(bus, engine);
+        client.contentType(purpose);
+        client.field(std::move(word), caret, caret);
+        client.key(key);
+        client.expectField(expected, caret + 1);
+        check(client.deletions() == 0, "Telex typed a literal key without deleting existing text");
+        client.focusOut();
+    };
+    expectLiteral(IBUS_INPUT_PURPOSE_FREE_FORM, "ma", 2, 's', "mas");
+    expectLiteral(IBUS_INPUT_PURPOSE_FREE_FORM, "mát", 2, 'f', "máft");
+    expectLiteral(IBUS_INPUT_PURPOSE_URL, "má", 2, 'f', "máf");
+    expectLiteral(IBUS_INPUT_PURPOSE_EMAIL, "má", 2, 'f', "máf");
+}
+
 } // namespace
 
 int main() {
@@ -438,6 +483,7 @@ int main() {
         testImmediate(bus, engine);
         testFallback(bus, engine);
     }
+    testTelexImmediate(bus);
 
     g_object_unref(bus);
 }

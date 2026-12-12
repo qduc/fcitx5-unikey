@@ -31,6 +31,14 @@
       <symbol>Vi</symbol>
     </engine>
     <engine>
+      <name>fcitx5-unikey-telex-immediate</name>
+      <longname>UniKey (Telex, Immediate Commit)</longname>
+      <language>vi</language>
+      <license>GPL-2.0-or-later</license>
+      <layout>default</layout>
+      <symbol>Vi</symbol>
+    </engine>
+    <engine>
       <name>fcitx5-unikey-vni-immediate</name>
       <longname>UniKey (VNI, Immediate Commit)</longname>
       <language>vi</language>

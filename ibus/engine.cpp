@@ -17,6 +17,7 @@ constexpr char componentName[] = "org.freedesktop.IBus.Fcitx5Unikey";
 constexpr char telexName[] = "fcitx5-unikey-telex";
 constexpr char vniName[] = "fcitx5-unikey-vni";
 constexpr char independentName[] = "viet-vni";
+constexpr char telexImmediateName[] = "fcitx5-unikey-telex-immediate";
 constexpr char vniImmediateName[] = "fcitx5-unikey-vni-immediate";
 constexpr char independentImmediateName[] = "viet-vni-immediate";
 constexpr auto feedbackWaitMs = 30;
@@ -76,8 +77,10 @@ class Session {
 public:
     explicit Session(std::string_view engineName)
         : independent_(engineName == independentName || engineName == independentImmediateName),
-          immediateRequested_(engineName == vniImmediateName || engineName == independentImmediateName),
-          composer_(makeComposer(engineName)), editor_(*composer_) {}
+          telex_(engineName == telexName || engineName == telexImmediateName),
+          immediateRequested_(engineName == telexImmediateName || engineName == vniImmediateName ||
+                              engineName == independentImmediateName),
+          composer_(makeComposer()), editor_(*composer_) {}
     ~Session() { cancelFeedbackTimeout(); }
 
     bool dispatch(IBusEngine *engine, viet::Event event, guint state = 0) {
@@ -143,8 +146,8 @@ public:
         if (immediateRequested_) {
             trace(immediate ? "mode=immediate" : "mode=preedit");
         }
-        if (immediate && event.type == viet::EventType::Text &&
-            event.key >= '0' && event.key <= '9' && !editor_.history().active()) {
+        if (immediate && event.type == viet::EventType::Text && reeditKey(event.key) &&
+            !editor_.history().active()) {
             rebuildWord();
         }
 
@@ -228,6 +231,7 @@ public:
     }
 
     void setContentType(IBusEngine *engine, guint purpose, guint hints) {
+        const bool addressField = purpose == IBUS_INPUT_PURPOSE_URL || purpose == IBUS_INPUT_PURPOSE_EMAIL;
         bool hidden = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN;
         bool sensitive = false;
 #if IBUS_CHECK_VERSION(1, 5, 34)
@@ -239,13 +243,15 @@ public:
         (void)hints;
 #endif
         sensitive |= hidden;
-        if (hidden != privateInput_ || sensitive != privateSurrounding_) {
+        if (hidden != privateInput_ || sensitive != privateSurrounding_ ||
+            (immediateRequested_ && telex_ && addressField != addressField_)) {
             selectionGesture_ = false;
             reset(engine);
         }
         const bool becamePublic = privateSurrounding_ && !sensitive;
         privateInput_ = hidden;
         privateSurrounding_ = sensitive;
+        addressField_ = addressField;
         if (becamePublic && focused_) {
             requestSurrounding(engine);
         }
@@ -378,6 +384,11 @@ private:
         editor_.clearHistory();
     }
 
+    bool reeditKey(viet::Key key) const {
+        return telex_ ? !addressField_ && fcitx::UnikeyComposer::isTelexToneKey(key)
+                      : key >= '0' && key <= '9';
+    }
+
     void rebuildWord() {
         if (observed_->selected()) {
             return;
@@ -392,6 +403,7 @@ private:
         }
         auto *start = caret;
         viet::EditSession::Strokes strokes;
+        bool hasVietnameseLetter = false;
         while (auto *prior = g_utf8_find_prev_char(begin, start)) {
             const auto ch = g_utf8_get_char(prior);
             if (!inWord(ch)) {
@@ -403,9 +415,10 @@ private:
                 return;
             }
             strokes.push_back(*stroke);
+            hasVietnameseLetter |= stroke->rebuilt.has_value();
             start = prior;
         }
-        if (strokes.empty()) {
+        if (strokes.empty() || (telex_ && !hasVietnameseLetter)) {
             return;
         }
         std::reverse(strokes.begin(), strokes.end());
@@ -454,15 +467,16 @@ private:
         return true;
     }
 
-    std::unique_ptr<viet::Composer> makeComposer(std::string_view engineName) {
+    std::unique_ptr<viet::Composer> makeComposer() {
         if (independent_) {
             return std::make_unique<viet::VniComposer>();
         }
-        method_.setInputMethod(engineName == telexName ? UkTelex : UkVni);
+        method_.setInputMethod(telex_ ? UkTelex : UkVni);
         return std::make_unique<fcitx::UnikeyComposer>(&method_);
     }
 
     const bool independent_;
+    const bool telex_;
     const bool immediateRequested_;
     UnikeyInputMethod method_;
     std::unique_ptr<viet::Composer> composer_;
@@ -485,6 +499,7 @@ private:
     bool selectionGesture_ = false;
     bool privateInput_ = false;
     bool privateSurrounding_ = false;
+    bool addressField_ = false;
 };
 
 struct VietEngine {
@@ -559,6 +574,7 @@ int main() {
     ibus_factory_add_engine(factory, telexName, viet_engine_get_type());
     ibus_factory_add_engine(factory, vniName, viet_engine_get_type());
     ibus_factory_add_engine(factory, independentName, viet_engine_get_type());
+    ibus_factory_add_engine(factory, telexImmediateName, viet_engine_get_type());
     ibus_factory_add_engine(factory, vniImmediateName, viet_engine_get_type());
     ibus_factory_add_engine(factory, independentImmediateName, viet_engine_get_type());
 
