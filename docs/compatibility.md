@@ -5,6 +5,9 @@ text in supported configurations. Aim for Windows UniKey-style immediate
 editing when the client can safely apply it. Standard preedit is a valid
 outcome. Keep the host and composer independently replaceable.
 
+See the [tested configurations](compatibility-results.md) for measured
+results and the [known limitations](../KNOWN_ISSUES.md) for workarounds.
+
 ## When an issue is resolved
 
 - **Fix what we control.** This includes composition, ordering, focus,

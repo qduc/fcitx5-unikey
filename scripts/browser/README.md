@@ -92,14 +92,17 @@ composers were exercised with Immediate Commit enabled.
 
 | Application and field | Input path on Wayland | Both VNI composers | Telex |
 | --- | --- | --- | --- |
-| KWrite 26.12.0 document | Qt text-input-v2 | Full | Full |
+| KWrite 26.12.0 document | Qt text-input-v2 | Full with UniKey, one preedit fallback with standalone VNI | Full |
 | Kate 26.12.0 document | Qt text-input-v2 | Full | Full |
 | VS Code 1.150.0 editor | Electron 43.8.13 text-input-v3 | Preedit only | Preedit only |
 | Konsole 26.12.0 input line | Qt text-input-v2 | Preedit only | Preedit only |
 | LibreOffice Writer 26.8.3.1 document | GTK3 text-input-v3 | Preedit only | Preedit only |
 | LibreOffice Writer 26.8.3.1 document | KF6 and direct Fcitx D-Bus, opt-in | Full | Full |
 
-The initial Telex runs inserted a literal `f` after navigation. After
+In the [latest desktop tests](../../docs/compatibility-results.md#applications-with-separate-fixtures),
+one KWrite trial committed the word on Space. The next six complete
+standalone VNI runs committed immediately. The initial Telex runs
+inserted a literal `f` after navigation. After
 enabling tone changes on previously accented words, KWrite and Kate passed
 both the navigation and the seeded sentence tests.
 

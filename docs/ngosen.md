@@ -53,11 +53,11 @@ consistent with deleting two characters one position behind the caret.
 The page events alone cannot establish which component had stale state.
 
 A repeat on `e1b2bd2` with explicit selection range checks passed 46/46.
-Keep the intermittent failure open. Reproduce with
-`PASSAGE_REPEATS=100 scripts/test-browser.sh firefox` and correlate the
-page events with the surrounding text, cursor and deletion request at
-the tone key. A delayed report ending in `cha` while the field contains
-`chao` is a useful case for a simulated client.
+The [delivery tests](../test/testdelivery.cpp) now exercise this case.
+`delayed-caret` reports `cha` at 3, then `chao` at 3 while the field
+contains `chao` at 4. The addon leaves the word alone until confirmation
+and completes `chào tiếng ` with the keys typed during the delay. Repeat
+the live passage with `PASSAGE_REPEATS=100 scripts/test-browser.sh firefox`.
 
 ## Session extraction and Firefox traces
 
@@ -118,9 +118,9 @@ asked to remove three characters and insert `ếng`. Firefox received
 The [simulated client](../test/testediting.cpp) reproduces this result
 by ending the three-character deletion after `n`. Ending it after `g`
 succeeds. The trace does not identify which component chose the endpoint.
-Keep this issue open. A delay or a rule based on lag alone risks losing
-correct edits. The separate ordinary preedit regression involves no
-deletion request and is covered by surrounding text case 43.
+The guard below removes the addon's reliance on a lagging endpoint.
+The separate ordinary preedit regression involves no deletion request
+and is covered by surrounding text case 43.
 
 ### Checking the source before a Firefox Wayland rewrite
 
@@ -129,12 +129,12 @@ In the isolated contenteditable lab a grave tone failure occurred with
 alone reduced lag but still allowed that misplaced deletion. On ordinary
 Firefox Wayland fields, the host now holds a printable-key rewrite when
 the reported word and offset do not confirm the source. It requests fresh
-feedback without first deleting anything. A matching observation authorizes
-the whole edit. A new press or the pause deadline ends the wait. If the
-context is still active but the source cannot be confirmed, the original
-printable key survives literally. A pending Shift+Shift gesture gets one
-extra refresh and can expire without modifying the field. Focus loss, reset
-or a selection cancels pending work. URL completion uses its own path.
+feedback without first deleting anything. Printable keys and Backspaces
+can wait together. A matching observation allows a single combined edit.
+If the same field remains active but the source cannot be confirmed, a
+tone key can remain literal and Shift+Shift can leave the text unchanged.
+Focus loss, reset or a selection cancels pending work. URL completion
+uses its own path. See the [delivery rules](adr/0003-composition-and-client-editing.md#delayed-feedback).
 
 The guard can trade a missed tone for avoiding a misplaced deletion.
 It cannot ensure the application still has the observed state when applying
@@ -143,7 +143,7 @@ offset. The cursor classifier can re-anchor to a shorter document when it
 ends in the complete active word. Test this with a long passage immediately
 followed by a shorter one in the same input.
 
-When the source is unconfirmed, Backspace passes through to the client
-and Shift+Space inserts a space without restoring the old word. These
-paths are covered by `testcomposer`. An identical word at an identical
-caret in a different field cannot be distinguished by this check alone.
+When the client handles Backspace itself, the addon checks for the
+deletion before sending subsequent printable keys. A missing report
+expires the old word. An identical word at an identical caret in a
+different field cannot be distinguished by the word and caret alone.

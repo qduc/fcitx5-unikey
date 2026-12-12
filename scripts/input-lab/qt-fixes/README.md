@@ -206,3 +206,7 @@ The patched bridge requests surrounding text after `FocusIn` and Firefox
 replies with `SetSurroundingText`. The public fields use preedit for new words
 and surrounding text to retone committed words. The password suite checks
 literal input, selection replacement and return to public composition.
+
+With `--display wayland --telex`, one run missed the tone after a change
+to a textarea. See the [repetitions and D-Bus checks](../../../docs/compatibility-results.md#firefox-over-the-private-ibus-bridge).
+The cause is unresolved. Use preedit and retype selected text on that path.

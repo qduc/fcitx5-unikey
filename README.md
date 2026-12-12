@@ -28,9 +28,11 @@ By committing characters immediately to the application while still maintaining 
 Our goal is **reliable Vietnamese typing on Linux**. We support immediate
 commits and editing previously committed words where the application can
 safely apply those edits. Standard preedit is a supported way to type
-Vietnamese when those capabilities are missing or unreliable. See the
-[compatibility guide](docs/compatibility.md) and
+Vietnamese when those capabilities are missing or unreliable. Check the
+[tested configurations](docs/compatibility-results.md) and
 [known limitations](KNOWN_ISSUES.md) before enabling direct editing.
+The [compatibility guide](docs/compatibility.md) explains how we evaluate
+each field.
 
 Fcitx5 defaults to preedit. Both `ImmediateCommit` and
 `ModifySurroundingText` are off. Immediate Commit requires Unicode and
