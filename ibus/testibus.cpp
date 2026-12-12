@@ -32,8 +32,9 @@ bool waitFor(Predicate ready) {
 
 class Client {
 public:
-    explicit Client(IBusBus *bus, bool surrounding = false)
-        : context_(ibus_bus_create_input_context(bus, "testibus")), feedback_(surrounding) {
+    explicit Client(IBusBus *bus, bool surrounding = false, bool utf16 = false)
+        : context_(ibus_bus_create_input_context(bus, utf16 ? "QIBusInputContext" : "testibus")),
+          feedback_(surrounding), utf16_(utf16) {
         check(context_ != nullptr, "Create IBus input context");
         g_signal_connect(context_, "commit-text",
                          G_CALLBACK(+[](IBusInputContext *, IBusText *text, Client *client) {
@@ -126,7 +127,7 @@ public:
     void move(guint caret, guint anchor) {
         caret_ = caret;
         anchor_ = anchor;
-        report(committed_, caret_, anchor_);
+        reportCurrentField();
     }
 
     unsigned deletions() const { return deletions_; }
@@ -135,13 +136,27 @@ public:
 private:
     guint length() const { return g_utf8_strlen(committed_.c_str(), -1); }
 
+    void reportCurrentField() {
+        const auto offset = [this](guint position) {
+            auto units = position;
+            if (utf16_) {
+                const auto *character = committed_.c_str();
+                for (guint i = 0; i < position; ++i, character = g_utf8_next_char(character)) {
+                    units += g_utf8_get_char(character) > 0xffff;
+                }
+            }
+            return units;
+        };
+        report(committed_, offset(caret_), offset(anchor_));
+    }
+
     void replace(guint start, guint end, const char *insert) {
         const auto *first = g_utf8_offset_to_pointer(committed_.c_str(), start);
         const auto *last = g_utf8_offset_to_pointer(first, end - start);
         committed_.replace(first - committed_.c_str(), last - first, insert);
         caret_ = anchor_ = start + g_utf8_strlen(insert, -1);
         if (feedback_) {
-            report(committed_, caret_, anchor_);
+            reportCurrentField();
         }
     }
 
@@ -153,6 +168,7 @@ private:
     guint preeditCaret_ = 0;
     unsigned deletions_ = 0;
     bool feedback_;
+    bool utf16_;
 };
 
 void testImmediate(IBusBus *bus, const char *engine) {
@@ -161,53 +177,53 @@ void testImmediate(IBusBus *bus, const char *engine) {
     client.select(bus, engine);
     // Both sides of the caret contain multibyte text. Report the widget's
     // selection and deletion feedback in IBus character coordinates.
-    client.field("🙂 !đ", 2, 2);
+    client.field("雪 !đ", 2, 2);
     client.key('c');
-    client.expectField("🙂 c!đ", 3);
+    client.expectField("雪 c!đ", 3);
     client.key('a');
-    client.expectField("🙂 ca!đ", 4);
+    client.expectField("雪 ca!đ", 4);
     client.key('1');
-    client.expectField("🙂 cá!đ", 4);
+    client.expectField("雪 cá!đ", 4);
     client.key('2');
-    client.expectField("🙂 cà!đ", 4);
+    client.expectField("雪 cà!đ", 4);
 
     client.key(IBUS_KEY_Left, 0, false);
     client.move(3, 3);
     client.key(IBUS_KEY_Right, 0, false);
     client.move(4, 4);
     client.key('1');
-    client.expectField("🙂 cá!đ", 4);
+    client.expectField("雪 cá!đ", 4);
 
     client.key(IBUS_KEY_space);
-    client.expectField("🙂 cá !đ", 5);
+    client.expectField("雪 cá !đ", 5);
     client.type("a61");
-    client.expectField("🙂 cá ấ!đ", 6);
+    client.expectField("雪 cá ấ!đ", 6);
     client.key(IBUS_KEY_Shift_L, 0, false);
     client.key(IBUS_KEY_Shift_L, IBUS_RELEASE_MASK, false);
     client.key(IBUS_KEY_Shift_R);
-    client.expectField("🙂 cá a61!đ", 8);
+    client.expectField("雪 cá a61!đ", 8);
     client.key(IBUS_KEY_space);
     client.type("can1");
-    client.expectField("🙂 cá a61 cán!đ", 12);
+    client.expectField("雪 cá a61 cán!đ", 12);
     client.key(IBUS_KEY_BackSpace);
-    client.expectField("🙂 cá a61 cá!đ", 11);
+    client.expectField("雪 cá a61 cá!đ", 11);
     client.key(IBUS_KEY_space, IBUS_SHIFT_MASK);
-    client.expectField("🙂 cá a61 ca1 !đ", 13);
+    client.expectField("雪 cá a61 ca1 !đ", 13);
 
     client.type("xin chao2 tie6ng1 vie6t5.");
-    client.expectField("🙂 cá a61 ca1 xin chào tiếng việt.!đ", 33);
+    client.expectField("雪 cá a61 ca1 xin chào tiếng việt.!đ", 33);
     client.focusOut();
 
     Client second(bus, true);
     second.focusIn();
     second.select(bus, engine);
-    second.field("é má 🙂", 4, 4);
+    second.field("é má 雪", 4, 4);
     second.key('2');
-    second.expectField("é mà 🙂", 4);
+    second.expectField("é mà 雪", 4);
     const auto deletions = second.deletions();
     second.move(4, 2); // Reversed selection replaces only the selected word.
     second.key('1');
-    second.expectField("é 1 🙂", 3);
+    second.expectField("é 1 雪", 3);
     check(second.deletions() == deletions, "No surrounding deletion through a selection");
 
     // A toolkit can move the caret but omit the anchor after Ctrl+A.
@@ -250,8 +266,8 @@ void testFallback(IBusBus *bus, const char *engine) {
         client.focusIn();
         client.select(bus, engine);
         client.key('2');
-        client.field("🙂 má", 4, 4);
-        client.expectField("🙂 mà", 4);
+        client.field("雪 má", 4, 4);
+        client.expectField("雪 mà", 4);
         check(client.deletions() == 1, "First key can retone after the requested observation arrives");
         client.focusOut();
     }
@@ -259,16 +275,16 @@ void testFallback(IBusBus *bus, const char *engine) {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 ", 2, 2);
+        client.field("雪 ", 2, 2);
         client.key('c');
-        client.expectField("🙂 c", 3);
+        client.expectField("雪 c", 3);
         client.feedback(false);
         client.type("a12");
-        client.expectField("🙂 ca", 4);
-        client.report("🙂 c", 3, 3);
+        client.expectField("雪 ca", 4);
+        client.report("雪 c", 3, 3);
         client.feedback(true);
-        client.report("🙂 ca", 4, 4);
-        client.expectField("🙂 cà", 4);
+        client.report("雪 ca", 4, 4);
+        client.expectField("雪 cà", 4);
         check(client.deletions() == 2, "Held keys wait for each replacement before applying");
         client.focusOut();
     }
@@ -276,17 +292,17 @@ void testFallback(IBusBus *bus, const char *engine) {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 ", 2, 2);
+        client.field("雪 ", 2, 2);
         client.key('c');
-        client.expectField("🙂 c", 3);
+        client.expectField("雪 c", 3);
         client.feedback(false);
         client.key('a');
-        client.expectField("🙂 ca", 4);
+        client.expectField("雪 ca", 4);
         client.key('1');
-        client.expectField("🙂 ca", 4, "1");
-        client.report("🙂 ca", 4, 4); // A late report cannot resurrect the old composition.
+        client.expectField("雪 ca", 4, "1");
+        client.report("雪 ca", 4, 4); // A late report cannot resurrect the old composition.
         client.type(" ");
-        client.expectField("🙂 ca1 ", 6);
+        client.expectField("雪 ca1 ", 6);
         check(client.deletions() == 0, "No deletes when feedback lags behind a key");
         client.focusOut();
     }
@@ -309,25 +325,25 @@ void testFallback(IBusBus *bus, const char *engine) {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 má", 4, 4);
+        client.field("雪 má", 4, 4);
         client.key('2');
-        client.expectField("🙂 mà", 4);
-        client.field("🙂 vá", 4, 4);
+        client.expectField("雪 mà", 4);
+        client.field("雪 vá", 4, 4);
         client.key('2');
-        client.expectField("🙂 vá", 4, "2");
+        client.expectField("雪 vá", 4, "2");
         check(client.deletions() == 1, "Unsolicited replacement invalidates active composition");
         client.reset();
-        client.expectField("🙂 vá", 4);
+        client.expectField("雪 vá", 4);
         client.focusOut();
     }
     {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 má", 4, 4);
-        client.report("🙂 má", 7, 4); // A byte offset is outside this four-character string.
+        client.field("雪 má", 4, 4);
+        client.report("雪 má", 7, 4); // A byte offset is outside this four-character string.
         client.type("ca1");
-        client.expectField("🙂 má", 4, "cá");
+        client.expectField("雪 má", 4, "cá");
         check(client.deletions() == 0, "Out-of-range surrounding-text positions fall back to preedit");
         client.focusOut();
     }
@@ -335,13 +351,13 @@ void testFallback(IBusBus *bus, const char *engine) {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 má", 4, 4);
+        client.field("雪 má", 4, 4);
         client.capabilities(false);
         client.type("ca1");
-        client.expectField("🙂 má", 4, "cá");
+        client.expectField("雪 má", 4, "cá");
         client.contentType(IBUS_INPUT_PURPOSE_PASSWORD);
         client.key('1', 0, false);
-        client.expectField("🙂 má", 4);
+        client.expectField("雪 má", 4);
         check(client.deletions() == 0, "No deletes when capability is revoked or the field is private");
         client.focusOut();
     }
@@ -363,13 +379,13 @@ void testTelexImmediate(IBusBus *bus) {
         Client client(bus, true);
         client.focusIn();
         client.select(bus, engine);
-        client.field("🙂 má đ", 4, 4);
+        client.field("雪 má đ", 4, 4);
         client.key(IBUS_KEY_Left, 0, false);
         client.move(3, 3);
         client.key(IBUS_KEY_Right, 0, false);
         client.move(4, 4);
         client.key('f');
-        client.expectField("🙂 mà đ", 4);
+        client.expectField("雪 mà đ", 4);
         check(client.deletions() == 1, "Telex retones a Vietnamese word after navigation");
         client.focusOut();
     }
@@ -390,6 +406,63 @@ void testTelexImmediate(IBusBus *bus) {
     expectLiteral(IBUS_INPUT_PURPOSE_FREE_FORM, "mát", 2, 'f', "máft");
     expectLiteral(IBUS_INPUT_PURPOSE_URL, "má", 2, 'f', "máf");
     expectLiteral(IBUS_INPUT_PURPOSE_EMAIL, "má", 2, 'f', "máf");
+}
+
+void testCoordinateOffsets(IBusBus *bus) {
+#if IBUS_CHECK_VERSION(1, 5, 27)
+    for (const auto utf16 : {false, true}) {
+        Client client(bus, true, utf16);
+        client.focusIn();
+        client.select(bus, "fcitx5-unikey-vni-immediate");
+        client.field("é 🙂 má đ", 6, 6);
+        client.key('2');
+        client.expectField("é 🙂 mà đ", 6);
+        client.key('1');
+        client.expectField("é 🙂 má đ", 6);
+        check(client.deletions() == 2, "Retone uses the client's coordinate convention");
+        client.move(6, 4);
+        client.key('0');
+        client.expectField("é 🙂 0 đ", 5);
+        check(client.deletions() == 2, "The coordinate convention preserves selection bounds");
+        client.focusOut();
+    }
+    {
+        Client client(bus, true, true);
+        client.focusIn();
+        client.select(bus, "fcitx5-unikey-vni-immediate");
+        client.field("🙂 má", 4, 4);
+        client.report("🙂 má", 1, 1); // Half of the surrogate pair is not a valid position.
+        client.key('2');
+        client.expectField("🙂 má", 4, "2");
+        check(client.deletions() == 0, "Invalid Qt positions cannot authorize deletion");
+        client.focusOut();
+    }
+#else
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("🙂 má", 4, 4);
+    client.key('2');
+    client.expectField("🙂 má", 4, "2");
+    check(client.deletions() == 0, "Ambiguous positions without a client ID use preedit");
+    client.focusOut();
+#endif
+}
+
+void testPassthroughBackspace(IBusBus *bus) {
+    Client client(bus, true);
+    client.focusIn();
+    client.select(bus, "fcitx5-unikey-vni-immediate");
+    client.field("x má", 4, 4);
+    client.key(' ');
+    client.expectField("x má ", 5);
+    client.key(IBUS_KEY_BackSpace, 0, false);
+    client.field("x má", 4, 4); // Returns to the previous report after native deletion.
+    client.field("y cá", 4, 4);
+    client.key('2');
+    client.expectField("y cà", 4);
+    check(client.deletions() == 1, "A new report restores immediate editing after native Backspace");
+    client.focusOut();
 }
 
 } // namespace
@@ -484,6 +557,8 @@ int main() {
         testFallback(bus, engine);
     }
     testTelexImmediate(bus);
+    testCoordinateOffsets(bus);
+    testPassthroughBackspace(bus);
 
     g_object_unref(bus);
 }

@@ -41,6 +41,9 @@ before enabling immediate commits. A word that starts in preedit finishes
 in preedit. Missing, invalid or inconsistent feedback can switch the field
 to preedit for the current focus. Private fields avoid surrounding edits.
 Hidden, password and PIN fields receive the original keys.
+With IBus 1.5.27 or later, the engine uses the client ID to interpret Qt IBus
+offsets as UTF-16. IBus without a client ID uses preedit when an offset
+could identify different characters under the two conventions.
 
 IBus sends the deletion and insertion separately. A client that advertises
 surrounding text and then ignores a deletion can leave the insertion beside

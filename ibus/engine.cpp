@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <deque>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -24,6 +27,24 @@ constexpr auto feedbackWaitMs = 30;
 constexpr auto maxDeferredKeys = 16;
 constexpr viet::Context preeditOnly{
     {true}, {{}, 0, 0, -1, false, false, false, false}, false};
+
+bool isImmediateEngine(std::string_view name) {
+    return name == telexImmediateName || name == vniImmediateName || name == independentImmediateName;
+}
+
+enum class Offsets { Unidentified, Characters, Utf16 };
+
+std::optional<guint> fromUtf16(const char *text, guint position) {
+    guint characters = 0;
+    for (; position && *text; ++characters, text = g_utf8_next_char(text)) {
+        const auto width = g_utf8_get_char(text) > 0xffff ? 2u : 1u;
+        if (position < width) {
+            return std::nullopt;
+        }
+        position -= width;
+    }
+    return position ? std::nullopt : std::optional{characters};
+}
 
 void trace(const char *status) {
     if (g_strcmp0(g_getenv("UNIKEY_IBUS_TRACE"), "1") == 0) {
@@ -78,8 +99,7 @@ public:
     explicit Session(std::string_view engineName)
         : independent_(engineName == independentName || engineName == independentImmediateName),
           telex_(engineName == telexName || engineName == telexImmediateName),
-          immediateRequested_(engineName == telexImmediateName || engineName == vniImmediateName ||
-                              engineName == independentImmediateName),
+          immediateRequested_(isImmediateEngine(engineName)),
           composer_(makeComposer()), editor_(*composer_) {}
     ~Session() { cancelFeedbackTimeout(); }
 
@@ -195,7 +215,12 @@ public:
         dispatch(engine, {viet::EventType::Reset});
     }
 
-    void focusIn(IBusEngine *engine) {
+    void focusIn(IBusEngine *engine, const char *client = nullptr) {
+        offsets_ = client && *client ? Offsets::Characters : Offsets::Unidentified;
+        if (g_strcmp0(client, "QIBusInputContext") == 0) {
+            offsets_ = Offsets::Utf16;
+            trace("coordinates=utf16");
+        }
         focused_ = true;
         if (immediateRequested_) {
             trace("focus=in");
@@ -257,7 +282,7 @@ public:
         }
     }
 
-    bool observe(IBusEngine *engine, IBusText *text, guint cursor, guint anchor) {
+    bool observe(IBusEngine *engine, IBusText *text, guint &cursor, guint &anchor) {
         if (!canObserve(engine)) {
             if (immediateRequested_) {
                 trace("surrounding=unavailable");
@@ -266,7 +291,8 @@ public:
         }
         const auto *bytes = text ? ibus_text_get_text(text) : nullptr;
         const auto length = bytes ? viet::utf8::lengthValidated(bytes) : viet::utf8::INVALID_LENGTH;
-        if (length > G_MAXINT || cursor > length || anchor > length) {
+        if (length > G_MAXINT || !normalizePositions(bytes, cursor, anchor) ||
+            cursor > length || anchor > length) {
             usePreedit("fallback=invalid-feedback");
             return false;
         }
@@ -283,13 +309,16 @@ public:
             }
             previous_ = std::move(observed_);
             pending_.reset();
+        } else if (beforePassthrough_ &&
+                   (beforePassthrough_ == incoming || previous_ == incoming)) {
+            // Native Backspace can legitimately undo the last insertion.
+            // This also looks like stale feedback, so wait for different text.
+            return false;
         } else if (previous_ == incoming ||
                    (observed_ && editor_.history().active() && observed_->text != incoming.text)) {
             // An unsolicited replacement at the same position could be an
             // earlier report. Either way, the active history is invalid.
             usePreedit("fallback=reordered-or-unexpected-feedback");
-            return false;
-        } else if (beforePassthrough_ == incoming) {
             return false;
         } else if (observed_ != incoming) {
             editor_.clearHistory();
@@ -358,6 +387,25 @@ public:
     }
 
 private:
+    bool normalizePositions(const char *text, guint &cursor, guint &anchor) const {
+        if (offsets_ == Offsets::Characters) {
+            return true;
+        }
+        const auto characterCursor = fromUtf16(text, cursor);
+        const auto characterAnchor = anchor == cursor ? characterCursor : fromUtf16(text, anchor);
+        if (!characterCursor || !characterAnchor) {
+            return false;
+        }
+        if (offsets_ == Offsets::Unidentified) {
+            // Older daemons provide no client ID. Accept only positions
+            // that identify the same characters under either convention.
+            return *characterCursor == cursor && *characterAnchor == anchor;
+        }
+        cursor = *characterCursor;
+        anchor = *characterAnchor;
+        return true;
+    }
+
     bool canObserve(IBusEngine *engine) const {
         return immediateRequested_ && !privateSurrounding_ && focused_ && !preeditForFocus_ &&
                (engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT);
@@ -437,6 +485,17 @@ private:
                        viet::utf8::lengthValidated(before) < remove)) {
             return false;
         }
+        // IBus caches character offsets even when Qt uses UTF-16. The
+        // Vietnamese replacement must use the same width in both units.
+        if (remove && offsets_ != Offsets::Characters) {
+            const auto end = viet::utf8::byteOffset(snapshot.text, snapshot.cursor);
+            const auto begin = viet::utf8::byteOffset(snapshot.text, snapshot.cursor - remove);
+            const std::string_view removed(snapshot.text.data() + begin, end - begin);
+            if (std::any_of(removed.begin(), removed.end(),
+                            [](unsigned char byte) { return byte >= 0xf0; })) {
+                return false;
+            }
+        }
         // Shift+Space can produce a rewrite and a following space. Send the
         // insertion together so the client observes only one final commit.
         std::string insert;
@@ -490,6 +549,7 @@ private:
         guint state;
     };
     std::deque<DeferredInput> deferred_;
+    Offsets offsets_ = Offsets::Unidentified;
     guint feedbackTimeout_ = 0;
     guint lastShift_ = 0;
     bool visible_ = false;
@@ -540,6 +600,12 @@ void viet_engine_class_init(VietEngineClass *klass) {
     engineClass->enable = [](IBusEngine *engine) { session(engine).requestSurrounding(engine); };
     engineClass->focus_in = [](IBusEngine *engine) { session(engine).focusIn(engine); };
     engineClass->focus_out = [](IBusEngine *engine) { session(engine).focusOut(engine); };
+#if IBUS_CHECK_VERSION(1, 5, 27)
+    engineClass->focus_in_id = [](IBusEngine *engine, const gchar *, const gchar *client) {
+        session(engine).focusIn(engine, client);
+    };
+    engineClass->focus_out_id = [](IBusEngine *engine, const gchar *) { session(engine).focusOut(engine); };
+#endif
     engineClass->disable = [](IBusEngine *engine) { session(engine).focusOut(engine); };
     engineClass->set_capabilities = [](IBusEngine *engine, guint capabilities) {
         session(engine).setCapabilities(engine, capabilities);
@@ -577,6 +643,21 @@ int main() {
     ibus_factory_add_engine(factory, telexImmediateName, viet_engine_get_type());
     ibus_factory_add_engine(factory, vniImmediateName, viet_engine_get_type());
     ibus_factory_add_engine(factory, independentImmediateName, viet_engine_get_type());
+#if IBUS_CHECK_VERSION(1, 5, 27)
+    unsigned engineId = 0;
+    // Only the immediate variants need a client ID to interpret the offsets.
+    g_signal_connect(factory, "create-engine", G_CALLBACK(+[](IBusFactory *factory,
+                     const gchar *name, gpointer data) -> IBusEngine * {
+        if (!isImmediateEngine(name)) {
+            return nullptr;
+        }
+        auto &id = *static_cast<unsigned *>(data);
+        const auto path = "/org/freedesktop/IBus/Engine/UniKey" + std::to_string(++id);
+        return IBUS_ENGINE(g_object_new(viet_engine_get_type(), "engine-name", name,
+            "object-path", path.c_str(), "connection", ibus_service_get_connection(IBUS_SERVICE(factory)),
+            "has-focus-id", TRUE, nullptr));
+    }), &engineId);
+#endif
 
     constexpr guint primaryOwner = 1; // org.freedesktop.DBus RequestName reply
     if (ibus_bus_request_name(bus, componentName,
