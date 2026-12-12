@@ -222,7 +222,42 @@ but cannot bind the second half of an edit to its original position.
 Use native rewriting on supported clients and retain existing preedit
 exceptions. No timing fallback from the probe belongs in the addon.
 
-## Real VNI regression suite
+## Composition in real editors
+
+Use `--vni` or `--telex` to replace the operation probe with the checkout's
+engine. Repeat the toolkit options to exercise multiple versions in the
+same disposable desktop.
+
+```sh
+scripts/test-input-lab.sh --vni --gtk 3.0 --gtk 4.0 --module wayland
+scripts/test-input-lab.sh --telex --qt 5 --qt 6 --module fcitx --field textarea
+scripts/test-input-lab.sh --vni --gtk 4.0 --qt 6 --display xwayland
+scripts/test-input-lab.sh --vni --gtk 4.0 --qt 6 --display x11
+scripts/test-input-lab.sh --telex --gtk 3.0 --gtk 4.0 --sandbox
+```
+
+[Native editors](native.py) use GtkEntry and GtkTextView, QLineEdit and
+QPlainTextEdit. Each field change creates a new widget in the same window.
+The runner reads the committed buffer, selection, caret and preedit from
+the widget through private pipes. Native offsets are Unicode code points.
+The web page keeps UTF-16 offsets, which the runner converts for comparison.
+A field with a preview and the right visible text still fails an immediate
+commit check. Reports include toolkit version and platform, host, method,
+composer, display, module, sandbox and individual observations.
+
+The system Python needs GTK GI bindings and PySide6 for Qt6. Qt5 uses
+PyQt5. Set `LAB_QT5_PYTHON` and `LAB_QT5_PATH` to absolute paths for a
+separate Python and bindings directory if needed. To select matching
+platform plugins use `LAB_QT5_PLUGINS` or `LAB_QT6_PLUGINS`. These overrides
+apply only to the corresponding client. See [isolated X11 and
+XWayland](X11.md) and the [Bubblewrap fixture](SANDBOX.md) for setup.
+
+Native clients default to Wayland and exercise the Wayland protocol, IBus
+and Fcitx D-Bus. X11 and XWayland exercise the two toolkit modules.
+`--operation` selects a named trial, `--repeat` repeats the suite per
+editor, and `--key-delay-ms` changes the delay between press and release
+events from the default 12 ms. A filtered run verifies only its named
+operations.
 
 ```sh
 scripts/test-input-lab.sh --vni --app electron --app chromium --app firefox --field contenteditable
@@ -230,7 +265,7 @@ scripts/test-input-lab.sh --vni --preedit --app electron --app chromium --app fi
 ```
 
 Configure the build directory first. The launcher builds UniKey and
-[vni.py](vni.py) verifies that the private Fcitx process mapped this
+[composition.py](composition.py) verifies that the private Fcitx process mapped this
 checkout's module. It also verifies the focused frontend and records
 capability flags, the active IM and composition events. The private profile
 clears Fcitx's alternative trigger so left Shift reaches UniKey. A user
@@ -246,8 +281,9 @@ Shift+Shift.
 On clients with surrounding text it also checks retoning existing words,
 navigation and switching away while the editor changes. The other clients
 must compose through preedit. The second command forces ordinary preedit
-by disabling both options. Three navigation-dependent checks per preedit
-context report `skipped`. Contenteditable comparisons normalize nonbreaking
+by disabling both options. Committed-word checks report `skipped` on
+preedit paths. Tests also cover Backspace in and between words, a non-BMP
+prefix, two lines and mixed-language text. Contenteditable comparisons normalize nonbreaking
 spaces while preserving the original text in JSON.
 
 ### Host and composer matrix
@@ -256,11 +292,15 @@ The defaults are Fcitx5 and UniKey. With Fcitx5, `--module ibus` tests
 the Fcitx IBus bridge. To exercise [native IBus](../../ibus/README.md),
 install the IBus GI bindings and daemon and configure the optional build.
 The launcher uses a private daemon, the build-tree component and the GTK
-IBus module. Native IBus always uses preedit. Its reports verify the
-active engine ID and leave Fcitx capability information unavailable.
+or Qt IBus module. Native IBus defaults to preedit. Add `--ibus-immediate`
+to test the optional immediate engines. The suite verifies the active engine
+ID and reads delivery metadata from that daemon's log. Native IBus can
+fall back to preedit if the editor supplies no surrounding text.
 
 ```sh
 cmake -S . -B build-ibus -DENABLE_IBUS=ON -DENABLE_TEST=ON -DENABLE_QT=OFF
+VNI_HOST=ibus scripts/test-input-lab.sh --ibus-immediate --vni --gtk 4.0 --qt 6
+VNI_HOST=ibus scripts/test-input-lab.sh --ibus-immediate --telex --gtk 3.0
 for host in fcitx ibus; do
     for composer in unikey standalone; do
         VNI_HOST="$host" VNI_COMPOSER="$composer" scripts/test-input-lab.sh \

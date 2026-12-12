@@ -1,15 +1,16 @@
-"""Measure input operations across GTK and web editors."""
+"""Measure input operations across GTK, Qt and web editors."""
 import argparse
 import json
 import os
 import subprocess as sp
 import sys
 import time
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from itertools import product
 from pathlib import Path
 
 from apps import KEYS, launch, private_session, stop, wait_for
+from native import editor
 from samples import PROBE, snapshot
 from web import browser
 
@@ -133,49 +134,111 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path)
     parser.add_argument("--gtk", choices=["3.0", "4.0"], action="append")
+    parser.add_argument("--qt", choices=["5", "6"], action="append")
+    parser.add_argument("--display", choices=["wayland", "xwayland", "x11"])
+    parser.add_argument("--sandbox", action="store_true")
     parser.add_argument("--app", choices=["electron", "chromium", "firefox"], action="append")
     parser.add_argument("--field", choices=["input", "textarea", "contenteditable"], action="append")
     parser.add_argument("--module", choices=["wayland", "ibus", "fcitx"], action="append")
     parser.add_argument("--gap-ms", type=int, action="append", default=[])
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--vni", action="store_true")
+    mode.add_argument("--vni", dest="method", action="store_const", const="vni")
+    mode.add_argument("--telex", dest="method", action="store_const", const="telex")
+    parser.add_argument("--operation", action="append", help="run only this composition trial")
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--key-delay-ms", type=int, default=12,
+                        help="interval between key press and release events")
     mode.add_argument("--stress", action="store_true")
-    parser.add_argument("--preedit", action="store_true")
+    commit = parser.add_mutually_exclusive_group()
+    commit.add_argument("--preedit", action="store_true")
+    commit.add_argument("--ibus-immediate", action="store_true")
     args = parser.parse_args()
+    if args.repeat < 1 or args.key_delay_ms < 0:
+        parser.error("repeat must be positive and key delay nonnegative")
+    if not args.method and (args.operation or args.repeat != 1 or args.key_delay_ms != 12):
+        parser.error("trial options require --vni or --telex")
+    if args.ibus_immediate and not os.environ.get("NATIVE_IBUS"):
+        parser.error("--ibus-immediate requires VNI_HOST=ibus and --vni or --telex")
+    if args.sandbox:
+        if (not args.method or not args.gtk or args.app or args.qt or
+                args.display not in (None, "wayland") or
+                args.module not in (None, ["wayland"]) or os.environ.get("NATIVE_IBUS")):
+            parser.error("--sandbox requires GTK composition through native Wayland")
+        args.module = ["wayland"]
+        os.environ["LAB_SANDBOX"] = "bwrap"
     if os.environ.get("NATIVE_IBUS"):
         if args.module and args.module != ["ibus"]:
             parser.error("Native IBus requires the ibus GTK module")
         args.module = ["ibus"]
-    if args.preedit and not args.vni:
-        parser.error("--preedit requires --vni")
-    if (args.vni or args.stress) and (args.gtk or not args.app or args.gap_ms):
-        parser.error("--vni and --stress require --app and do not take --gtk or --gap-ms")
+    if args.preedit and not args.method:
+        parser.error("--preedit requires --vni or --telex")
+    if args.stress and (args.gtk or not args.app):
+        parser.error("--stress requires a web application")
+    if args.method and not (args.gtk or args.qt or args.app):
+        parser.error("composition requires --gtk, --qt or --app")
+    if (args.qt or args.display) and not args.method:
+        parser.error("--qt and --display require --vni or --telex")
+    if args.display in ("xwayland", "x11"):
+        if "wayland" in (args.module or []):
+            parser.error("Wayland text input requires a native Wayland client")
+        args.module = args.module or ["fcitx", "ibus"]
+    if args.display == "wayland" and any(app != "firefox" for app in (args.app or [])):
+        if args.module and args.module != ["wayland"]:
+            parser.error("Chromium and Electron use X11 for GTK input modules")
+        args.module = ["wayland"]
+    if args.gap_ms and (args.method or args.stress):
+        parser.error("--gap-ms is for operation probes")
+    if args.method and (args.gtk or args.qt) and "contenteditable" in (args.field or []):
+        parser.error("native fields are input and textarea")
     if any(g <= 0 for g in args.gap_ms):
         parser.error("extra gaps must be positive")
-    if args.field and not args.app:
+    if args.field and not (args.app or args.method):
         parser.error("--field requires --app")
     os.chdir(Path.home())
     failed = False
-    targets = (args.gtk or []) + (args.app or []) or ["3.0", "4.0"]
-    with private_session(args.logs) as kb, (args.logs / "results.jsonl").open("w") as out:
+    targets = ((args.gtk or []) + ["qt" + v for v in (args.qt or [])] +
+               (args.app or [])) or ["3.0", "4.0"]
+    with ExitStack() as stack, (args.logs / "results.jsonl").open("w") as out:
+        if args.display == "x11":
+            from x11 import private_x11
+            kb = stack.enter_context(private_x11(args.logs))
+        else:
+            kb = stack.enter_context(private_session(
+                args.logs, start_input_method=args.display != "xwayland"))
+            if args.display == "xwayland":
+                from x11 import xwayland
+                kb = stack.enter_context(xwayland(args.logs, kb))
+        if args.display:
+            os.environ["LAB_DISPLAY"] = args.display
         # An early GTK IBus client can focus before the private bridge is ready
         # and then pass every key straight through to the DOM.
-        if args.app and (not args.module or "ibus" in args.module):
+        if (args.app or args.method) and (not args.module or "ibus" in args.module):
             time.sleep(2)
         for app in targets:
             gtk = app in ("3.0", "4.0")
-            fields = ["entry"] if gtk else args.field or ["input", "textarea", "contenteditable"]
-            for module in args.module or (["wayland", "ibus", "fcitx"] if gtk else ["ibus", "wayland"]):
+            native = gtk or app.startswith("qt")
+            if native and args.method:
+                if gtk:
+                    app = "gtk" + app[0]
+                fields = args.field or ["input", "textarea"]
+            else:
+                fields = ["entry"] if gtk else args.field or ["input", "textarea", "contenteditable"]
+            for module in args.module or (["wayland", "ibus", "fcitx"] if native else ["ibus", "wayland"]):
                 os.environ["GTK_IM_MODULE"] = module
-                session = nullcontext((None, None)) if gtk else browser(args.logs, app, module)
+                if native:
+                    session = editor(args.logs, app, module) if args.method else nullcontext((None, None))
+                else:
+                    session = browser(args.logs, app, module)
                 with session as (proc, server):
-                    if args.vni or args.stress:
-                        if args.vni:
-                            from vni import run
-                        else:
-                            from stress import run
+                    if args.method or args.stress:
                         for field in fields:
-                            failed |= run(kb, server, proc, app, module, field, out)
+                            if args.method:
+                                from composition import run
+                                for repeat in range(1, args.repeat + 1):
+                                    failed |= run(kb, server, proc, app, module, field, out, args, repeat)
+                            else:
+                                from stress import run
+                                failed |= run(kb, server, proc, app, module, field, out)
                     else:
                         failed |= trials(args, kb, out, app, module, fields, proc, server)
     return int(failed)

@@ -80,15 +80,15 @@ composers were exercised with Immediate Commit enabled.
 
 | Application and field | Native Wayland frontend | Both VNI composers | Telex |
 | --- | --- | --- | --- |
-| KWrite 26.12.0 document | Qt text-input-v2 | Full | Preedit only |
-| Kate 26.12.0 document | Qt text-input-v2 | Full | Preedit only |
+| KWrite 26.12.0 document | Qt text-input-v2 | Full | Full |
+| Kate 26.12.0 document | Qt text-input-v2 | Full | Full |
 | VS Code 1.150.0 editor | Electron 43.8.13 text-input-v3 | Preedit only | Preedit only |
 | Konsole 26.12.0 input line | Qt text-input-v2 | Preedit only | Preedit only |
 | LibreOffice Writer 26.8.3.1 document | GTK3 text-input-v3 | Preedit only | Preedit only |
 
-Telex committed immediately in KWrite and Kate. The committed-word retoning
-checks inserted a literal `f`, which limits the compatibility classification
-to Preedit only.
+The initial Telex runs inserted a literal `f` after navigation. After
+enabling tone changes on previously accented words, KWrite and Kate passed
+both the navigation and the seeded sentence tests.
 
 Writer's Fedora GTK3 path reported `libreoffice-startcenter` to Fcitx5. Before
 that identifier was included in the preedit policy, retoning the `má` in

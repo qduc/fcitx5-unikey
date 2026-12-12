@@ -33,6 +33,8 @@ frame = bind("device_frame", None, P, T)
 
 
 class Keyboard:
+    key_delay = 0.012
+
     def __init__(self, kwin_pid):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         if self.owner("org.kde.KWin") != kwin_pid:
@@ -76,7 +78,7 @@ class Keyboard:
             key(self.dev, k, down)
             frame(self.dev, time.monotonic_ns() // 1000)
             dispatch(self.ctx)
-            time.sleep(0.012)
+            time.sleep(self.key_delay)
 
     def owner(self, name):
         return self.bus.call_sync(

@@ -120,7 +120,7 @@ class XKeyboard(Keyboard):
             if not self.fake_key(self.display, key + 8, down, 0):
                 raise RuntimeError(f"XTest rejected Linux keycode {key}")
             self.sync(self.display, 0)
-            time.sleep(0.012)
+            time.sleep(self.key_delay)
 
 
 def require_private_bus(bus):

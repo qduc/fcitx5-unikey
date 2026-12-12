@@ -52,7 +52,7 @@ def command(app, module, url):
 
 @contextmanager
 def display(logs, app, module):
-    if app == "firefox" or module == "wayland":
+    if app == "firefox" or module == "wayland" or os.environ.get("DISPLAY"):
         yield
         return
     cookie = token_hex(16)
