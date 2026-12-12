@@ -875,6 +875,18 @@ void composeReplacement(TestEditor &editor) {
     editor.expect("ấ cá x", 6);
 }
 
+void telexReplacement(TestEditor &editor) {
+    editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
+                              CapabilityFlag::Preedit);
+    editor.press("Control+a");
+    editor.report("má", 2);
+    editor.press({"s", "a", "w", "c", "s"});
+    editor.expect("", 0);
+    FCITX_ASSERT(editor.inputPanel().clientPreedit().toString() == "sắc");
+    editor.press("space");
+    editor.expect("sắc ", 4);
+}
+
 void gtk4Selection(TestEditor &editor) {
     editor.setCapabilityFlags(CapabilityFlags(CapabilityFlag::SurroundingText) |
                               CapabilityFlag::Preedit);
@@ -937,6 +949,7 @@ struct Scenario {
 constexpr std::array scenarios{
     Scenario{"electron-password", passwordReset, "VNI", "electron"},
     Scenario{"compose-replacement", composeReplacement},
+    Scenario{"telex-replacement", telexReplacement, "Telex"},
     Scenario{"gtk4-ibus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "ibus"},
     Scenario{"gtk4-dbus-selection", gtk4Selection, "VNI", "gtk4-im:editor", Mode::Preedit, "dbus"},
     Scenario{"firefox-dbus", gtkFirefox, "VNI", "org.mozilla.firefox", Mode::Immediate, "dbus"},

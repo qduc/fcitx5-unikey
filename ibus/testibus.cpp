@@ -447,6 +447,14 @@ void testTelexImmediate(IBusBus *bus) {
         client.type("casf ");
         client.expectField("Việt: cà ", 9);
         check(client.deletions() == 2, "Telex applies both tones during composition");
+        client.key(IBUS_KEY_a, IBUS_CONTROL_MASK, false);
+        client.reset();
+        client.move(9, 0);
+        client.type("sawcs");
+        client.expectSelection("Việt: cà ", 9, 0, "sắc");
+        client.key(IBUS_KEY_space);
+        client.expectField("sắc ", 4);
+        check(client.deletions() == 2, "Initial s starts a new syllable over the selection");
         client.focusOut();
     }
     {

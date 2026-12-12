@@ -558,7 +558,8 @@ public:
                 // Keep the first letter with the rest of its composition.
                 // A native key can trigger an IM reset while the next
                 // tone or shape key is already being processed.
-                if ((!reeditKey(keyval) || (preeditWordStarts_ && telex_)) &&
+                if ((!reeditKey(keyval) || (preeditWordStarts_ && telex_) ||
+                     fcitx::UnikeyComposer::isTelexToneInitial(keyval)) &&
                     !composer_->boundary(keyval)) {
                     clearSurrounding(true);
                     replacementCommit_.emplace();

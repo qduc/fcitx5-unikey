@@ -19,6 +19,11 @@ public:
         return key < 128 && std::string_view("sfrxjzSFRXJZ").find(
                                 static_cast<char>(key)) != std::string_view::npos;
     }
+    // These tone keys can also start a Vietnamese syllable.
+    static bool isTelexToneInitial(viet::Key key) {
+        return key < 128 && std::string_view("rsxRSX").find(
+                                static_cast<char>(key)) != std::string_view::npos;
+    }
     void reset() override { context_.resetBuf(); }
     void apply(const viet::Stroke &stroke, std::string &text) override;
     bool literal(viet::Key key) const override;

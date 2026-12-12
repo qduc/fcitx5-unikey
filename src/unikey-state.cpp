@@ -939,8 +939,8 @@ void UnikeyState::preedit(KeyEvent &keyEvent, bool allowImmediateCommitForThisKe
         // standalone tone key must still replace the selection literally.
         const bool replacement = selectionPending_ || hasActiveSelection();
         if (replacement && !editor_.history().active() && !flags.test(CapabilityFlag::Url) &&
-            flags.test(CapabilityFlag::Preedit) && !isModifier(*engine_->config().im, sym) &&
-            !isWordBreakSym(sym)) {
+            flags.test(CapabilityFlag::Preedit) && !isWordBreakSym(sym) &&
+            (!isModifier(*engine_->config().im, sym) || UnikeyComposer::isTelexToneInitial(sym))) {
             allowImmediateCommitForThisKey = false;
         } else if (!selectionPending_ && replacementCommit_.empty() &&
                    tryReeditImmediateFromSurrounding(sym)) {
