@@ -54,6 +54,36 @@ Left and Right with keyboard-us and checks that the caret moved and
 returned. Without that step Electron sometimes reported the previous
 field's text to Fcitx.
 
+### WebKitGTK
+
+`--app webkit` runs the same `input`, `textarea` and `contenteditable` trials
+in an ephemeral WebKitGTK view. The system Python needs GI bindings for
+GTK 3 and the `WebKit2` 4.1 namespace. The view opens the loopback fixture
+without a browser profile and uses the requested GTK input module. It runs
+on Wayland by default. `--display xwayland` or `--display x11` uses the
+corresponding private X display for GTK modules.
+
+```sh
+scripts/test-input-lab.sh --vni --app webkit --module wayland
+scripts/test-input-lab.sh --vni --app webkit --module fcitx
+VNI_HOST=ibus scripts/test-input-lab.sh --vni --app webkit --module ibus --ibus-immediate
+```
+
+The `webkit-<module>.log` file records the WebKitGTK version and actual GDK
+backend. The browser user-agent string in `results.jsonl` can report X11
+even on a Wayland display. Set `TRACE_WAYLAND=1` to capture the WebKitGTK
+window's Wayland protocol messages in the module log.
+
+On WebKitGTK 2.54.3 with GDK Wayland, Fcitx5 preedit passed the commit,
+repeated-tone, Backspace and raw-restoration checks in `input` over Wayland,
+GTK IBus and GTK Fcitx. Immediate VNI passed only selection replacement in
+the same focused matrix across all three field types. For example,
+retoning `má` yielded `má2` over Wayland and `mámà` over either GTK D-Bus
+module. Native IBus did not receive a confirmed surrounding-text snapshot
+in its initial probe and used preedit. It passed regular composition in
+all three fields and failed the trial that replaces a field during preedit.
+The Fcitx5 preedit commit smoke test also passed on X11 and XWayland.
+
 ## Experiment
 
 Each native case launches a new GtkEntry with the caret after `xế` and no selection.

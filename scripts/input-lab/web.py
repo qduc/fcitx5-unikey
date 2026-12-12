@@ -4,6 +4,7 @@ import os
 import select
 import shutil
 import subprocess as sp
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -17,6 +18,10 @@ HERE = Path(__file__).resolve().parent
 
 
 def command(app, module, url):
+    if app == "webkit":
+        backend = "x11" if os.environ.get("LAB_DISPLAY") in ("x11", "xwayland") else "wayland"
+        return ["env", f"GDK_BACKEND={backend}", sys.executable, "-Bu", HERE / "webkit.py", url]
+
     profile = Path.home() / f"{app}-{module}"
     profile.mkdir(exist_ok=True)
     if app == "firefox":
@@ -52,7 +57,7 @@ def command(app, module, url):
 
 @contextmanager
 def display(logs, app, module):
-    if app == "firefox" or module == "wayland" or os.environ.get("DISPLAY"):
+    if app in ("firefox", "webkit") or module == "wayland" or os.environ.get("DISPLAY"):
         yield
         return
     cookie = token_hex(16)
@@ -116,7 +121,7 @@ def browser(logs, app, module):
         server.trial = None
         url = f"http://127.0.0.1:{server.server_port}{path}"
         args = command(app, module, url)
-        if app == "firefox" and os.environ.get("TRACE_WAYLAND") == "1":
+        if app in ("firefox", "webkit") and os.environ.get("TRACE_WAYLAND") == "1":
             args = ["env", "WAYLAND_DEBUG=client", *args]
         proc = launch(logs, f"{app}-{module}", args)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,))

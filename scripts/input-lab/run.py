@@ -137,7 +137,7 @@ def main():
     parser.add_argument("--qt", choices=["5", "6"], action="append")
     parser.add_argument("--display", choices=["wayland", "xwayland", "x11"])
     parser.add_argument("--sandbox", action="store_true")
-    parser.add_argument("--app", choices=["electron", "chromium", "firefox"], action="append")
+    parser.add_argument("--app", choices=["electron", "chromium", "firefox", "webkit"], action="append")
     parser.add_argument("--field", choices=["input", "textarea", "contenteditable"], action="append")
     parser.add_argument("--module", choices=["wayland", "ibus", "fcitx"], action="append")
     parser.add_argument("--gap-ms", type=int, action="append", default=[])
@@ -182,7 +182,7 @@ def main():
         if "wayland" in (args.module or []):
             parser.error("Wayland text input requires a native Wayland client")
         args.module = args.module or ["fcitx", "ibus"]
-    if args.display == "wayland" and any(app != "firefox" for app in (args.app or [])):
+    if args.display == "wayland" and any(app in ("electron", "chromium") for app in (args.app or [])):
         if args.module and args.module != ["wayland"]:
             parser.error("Chromium and Electron use X11 for GTK input modules")
         args.module = ["wayland"]
