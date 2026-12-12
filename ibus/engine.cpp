@@ -412,39 +412,39 @@ public:
         }
     }
 
-    bool observe(IBusEngine *engine, IBusText *text, guint &cursor, guint &anchor) {
+    void observe(IBusEngine *engine, IBusText *text, guint cursor, guint anchor) {
         if (!canObserve(engine)) {
             if (immediateRequested_) {
                 trace("surrounding=unavailable");
             }
-            return false;
+            return;
         }
         const auto *bytes = text ? ibus_text_get_text(text) : nullptr;
         const auto length = bytes ? viet::utf8::lengthValidated(bytes) : viet::utf8::INVALID_LENGTH;
         if (length > G_MAXINT || !normalizePositions(bytes, cursor, anchor) ||
             cursor > length || anchor > length) {
             usePreedit("fallback=invalid-feedback");
-            return false;
+            return;
         }
         SurroundingText incoming{bytes, cursor, anchor};
         if (replacementCommit_) {
             if (editor_.composing() ||
                 !viet::confirmsReplacement(incoming.snapshot(), *replacementCommit_)) {
-                return false;
+                return;
             }
             replacementCommit_.reset();
         }
         if (preeditWordStarts_ && editor_.composing()) {
             // This may include only part of the visible preedit. It is
             // not a source for committed-word editing.
-            return false;
+            return;
         }
         const bool repeatsPrevious = previous_ == incoming && observed_ != incoming &&
                                      !confirmsHorizontalMove(incoming);
         if (pending_) {
             if (pending_->ignoredDeletion == incoming) {
                 usePreedit("fallback=client-ignored-deletion");
-                return false;
+                return;
             }
             const bool appliedText = pending_->matchesAppliedText(incoming);
             if (!appliedText || !pending_->applied.samePositions(incoming)) {
@@ -453,7 +453,7 @@ public:
                                      (retiredChange_ && retiredChange_->matches(incoming)))) {
                     // The client can report the old text or the state between
                     // DeleteSurroundingText and CommitText. Wait for both effects.
-                    return false;
+                    return;
                 }
                 // An unexpected document can be a replacement widget in the
                 // same input context, even when the caret didn't move. Never
@@ -475,18 +475,18 @@ public:
                 editor_.clearHistory();
                 lastShift_ = 0;
             }
-            return false;
+            return;
         } else if (beforePassthrough_ &&
                    (beforePassthrough_ == incoming || repeatsPrevious)) {
             // Native Backspace can legitimately undo the last insertion.
             // This also looks like stale feedback, so wait for different text.
-            return false;
+            return;
         } else if (repeatsPrevious ||
                    (observed_ && editor_.history().active() && observed_->text != incoming.text)) {
             // An unsolicited replacement at the same position could be an
             // earlier report. Either way, the active history is invalid.
             usePreedit("fallback=reordered-or-unexpected-feedback");
-            return false;
+            return;
         } else if (observed_ != incoming) {
             // Firefox can send earlier fragments even after acknowledging
             // the committed word. A move within the committed document or
@@ -494,7 +494,7 @@ public:
             if (afterPreeditBoundary_ && observed_) {
                 if (observed_->text != incoming.text && previous_ &&
                     previous_->couldBePreedit(incoming)) {
-                    return false;
+                    return;
                 }
                 afterPreeditBoundary_ = false;
             }
@@ -506,7 +506,6 @@ public:
         observed_ = std::move(incoming);
         waitingForInitial_ = false;
         trace("surrounding=observed");
-        return true;
     }
 
     bool key(IBusEngine *engine, guint keyval, guint state) {
@@ -928,9 +927,10 @@ void viet_engine_class_init(VietEngineClass *klass) {
     };
     engineClass->set_surrounding_text = [](IBusEngine *engine, IBusText *text, guint cursor,
                                            guint anchor) {
-        if (session(engine).observe(engine, text, cursor, anchor)) {
-            IBUS_ENGINE_CLASS(viet_engine_parent_class)->set_surrounding_text(engine, text, cursor, anchor);
-        }
+        // Session owns the surrounding snapshot. Caching the signal's text
+        // in the parent would let a deferred deletion release that text
+        // before the IBus dispatcher finishes with it.
+        session(engine).observe(engine, text, cursor, anchor);
         session(engine).drainDeferred(engine);
     };
 }

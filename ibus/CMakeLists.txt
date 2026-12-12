@@ -27,6 +27,6 @@ if(ENABLE_TEST)
         add_test(NAME testibus COMMAND "${DBUS_RUN_SESSION}" --
                  sh "${CMAKE_CURRENT_SOURCE_DIR}/test-daemon.sh"
                  "${IBUS_DAEMON}" "${IBUS_TEST_COMPONENTS}" "$<TARGET_FILE:testibus>")
-        set_tests_properties(testibus PROPERTIES TIMEOUT 30)
+        set_tests_properties(testibus PROPERTIES TIMEOUT 30 ENVIRONMENT "G_DEBUG=fatal-criticals")
     endif()
 endif()
