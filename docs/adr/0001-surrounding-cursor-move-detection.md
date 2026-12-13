@@ -5,6 +5,12 @@
 - **Component:** `src/unikey-state.cpp`, `src/unikey-surrounding-text.cpp`
 - **Related:** `KNOWN_ISSUES.md`, `firefox-surrounding-text.md`
 
+> **Implementation update (2026-12-13).** The cursor-move rationale still applies. The implementation no longer uses
+> `kCursorMoveBackwardTolerance`. Fcitx5 can now re-edit existing words with
+> VNI digits and eligible Telex tone keys.
+> See [ADR 0003](0003-composition-and-client-editing.md) and the
+> [architecture guide](../architecture.md) for current behavior.
+
 ## Context
 
 The engine composes Vietnamese text from a stream of key events. In

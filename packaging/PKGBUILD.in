@@ -1,0 +1,32 @@
+# Generated for a local source snapshot by packaging/build-arch.sh.
+pkgname=fcitx5-unikey-plus
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Vietnamese input for Fcitx 5 with a setup assistant'
+arch=('x86_64')
+url='https://github.com/qduc/fcitx5-unikey'
+license=('GPL-2.0-or-later AND LGPL-2.0-or-later')
+depends=('fcitx5>=5.1.13' 'fcitx5-qt' 'qt6-base' 'glibc' 'gcc-libs')
+optdepends=('fcitx5-configtool: additional input method settings'
+            'fcitx5-gtk: GTK application integration')
+makedepends=('cmake' 'extra-cmake-modules')
+checkdepends=('desktop-file-utils')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('@SHA256@')
+
+build() {
+    cmake -S "$pkgname-$pkgver" -B build \
+        -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_BUILD_TYPE=None -DENABLE_PLUS=ON
+    cmake --build build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+}
+
+check() {
+    cmake --build build --target check-unikeyplus-setup
+    desktop-file-validate "$pkgname-$pkgver/setup/unikeyplus-setup.desktop"
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$pkgname-$pkgver"/LICENSES/*.txt
+}

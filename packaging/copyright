@@ -1,0 +1,9 @@
+This package is built from https://github.com/qduc/fcitx5-unikey.
+
+The Fcitx 5 addon, shared editor and standalone VNI composer are covered by
+GPL-2.0-or-later. See GPL-2.0-or-later.txt in this directory.
+
+The embedded UniKey library by Pham Kim Long is covered by LGPL-2.0-or-later.
+See LGPL-2.0-or-later.txt in this directory.
+
+Individual source files carry their respective copyright and license notices.

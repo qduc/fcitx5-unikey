@@ -1,0 +1,12 @@
+[Addon]
+Name=UniKey Plus
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Enabled=True
+Library=libunikeyplus
+Type=SharedLibrary
+OnDemand=True
+Configurable=True
+
+[Addon/Dependencies]
+0=core:@REQUIRED_FCITX_VERSION@

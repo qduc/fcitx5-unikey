@@ -78,7 +78,7 @@ compositor or input module changes.
   uses preedit and a confirmed caret to retone a marked word. Keep it
   opt-in. A repeated report after an edit cannot permit a second deletion.
 - Preedit is the default. For a problem program use its exact focused
-  [PreeditApplications](README.md#application-compatibility) name. A
+  [PreeditApplications](README.en.md#application-compatibility) name. A
   missing privacy hint remains a separate problem.
 
 ## Remaining investigations

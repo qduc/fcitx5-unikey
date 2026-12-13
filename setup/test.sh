@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Test the installed package without connecting to the user's desktop.
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp" XDG_RUNTIME_DIR="$tmp" QT_IM_MODULE=fcitx QT_QPA_PLATFORM=xcb
+unset XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME WAYLAND_DISPLAY XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XAUTHORITY
+export LC_ALL=C.UTF-8
+
+dbus-run-session -- xvfb-run -a bash -eu <<'SESSION'
+ctl() {
+    gdbus call --session -d org.fcitx.Fcitx5 -o /controller \
+        -m org.fcitx.Fcitx.Controller1."$@"
+}
+fcitx5 -k --disable=all --enable=keyboard,dbus,dbusfrontend,unikey,unikeyplus >"$HOME/log" 2>&1 &
+server=$!
+trap 'kill "$server" || true' EXIT
+trap 'cat "$HOME/log" >&2' ERR
+gdbus wait --session --timeout 5 org.fcitx.Fcitx5
+group=$(ctl CurrentInputMethodGroup | cut -d"'" -f2)
+ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us',''),('unikey','')]"
+original=$(ctl InputMethodGroupInfo "$group")
+stock=$(ctl GetConfig fcitx://config/addon/unikey)
+unikeyplus-setup &
+app=$!
+window=$(timeout 5 xdotool search --sync --onlyvisible --pid "$app" --name 'UniKey Plus' | head -1)
+test -n "$window"
+xdotool windowfocus --sync "$window"
+for method in Telex VNI VIQR; do
+    keys=cas
+    if [ "$method" != Telex ]; then
+        xdotool key alt+k sleep 0.25 key Down
+        keys=ca1
+        if [ "$method" = VIQR ]; then keys="ca'"; fi
+    fi
+    xdotool key alt+b sleep 0.5
+    ctl InputMethodGroupInfo "$group"
+    ctl GetConfig fcitx://config/addon/unikeyplus | grep -Fq "'InputMethod': <'$method'>"
+    ctl CurrentInputMethod | grep -q unikeyplus
+    xdotool type --delay 100 "$keys"
+    xdotool key space sleep 0.3 key ctrl+a ctrl+c sleep 0.2
+    text=$(timeout 3 xclip -selection clipboard -o)
+    echo "$method: $text"
+    test "$text" = "cá "
+done
+xdotool key alt+g sleep 0.4
+test "$(ctl InputMethodGroupInfo "$group")" = "$original"
+test "$(ctl GetConfig fcitx://config/addon/unikey)" = "$stock"
+kill "$app"
+SESSION

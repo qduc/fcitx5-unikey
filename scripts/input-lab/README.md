@@ -421,7 +421,7 @@ method could change unrelated text. See the
 
 ### Per-application preedit
 
-To test the Fcitx [per-app preedit list](../../README.md#application-compatibility)
+To test the Fcitx [per-app preedit list](../../README.en.md#application-compatibility)
 without changing desktop settings, use the exact `context.program` from
 an earlier report. For example, this GTK3 D-Bus client reports `native.py`
 on the test machine.

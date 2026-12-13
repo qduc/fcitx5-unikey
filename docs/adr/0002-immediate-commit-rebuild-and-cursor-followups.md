@@ -5,6 +5,12 @@
 - **Component:** `src/unikey-state.cpp`, `src/unikey-surrounding-text.cpp`, `src/unikey-state.h`, `test/testsurroundingtext.cpp`
 - **Related:** `docs/adr/0001-surrounding-cursor-move-detection.md`, `KNOWN_ISSUES.md`, `firefox-surrounding-text.md`
 
+> **Implementation update (2026-12-13).** The rebuild functions still exist, but the shared editor now owns word
+> history. The Fcitx5 host reads `editor_.history().fallback()` in place of
+> the former `lastImmediateWord_` field.
+> See [ADR 0003](0003-composition-and-client-editing.md) and the
+> [architecture guide](../architecture.md) for current behavior.
+
 ## Context
 
 ADR 0001 established expected-cursor tracking so mouse-driven caret moves could be detected without relying on a key event. That solved the immediate corruption case, but later changes pushed Immediate Commit into a more self-contained model:

@@ -8,6 +8,7 @@
 #define _FCITX5_UNIKEY_UNIKEY_CONFIG_H_
 
 #include "keycons.h"
+#include "unikey-identity.h"
 #include <fcitx-config/configuration.h>
 #include <fcitx-config/enum.h>
 #include <fcitx-config/option.h>
@@ -85,10 +86,12 @@ FCITX_CONFIGURATION(
                                               _("Style of the preedit text"),
                                               EmbeddedPreeditStyle::Underline};
 #ifdef ENABLE_QT
-    ExternalOption macroEditor{this, "MacroEditor", _("Macro Editor"),
-                               "fcitx://config/addon/unikey/macro"};
-    ExternalOption keymapEditor{this, "KeymapEditor", _("Keymap Editor"),
-                                "fcitx://config/addon/unikey/keymap.txt"};
+    ExternalOption macroEditor{
+        this, "MacroEditor", _("Macro Editor"),
+        "fcitx://config/addon/" UNIKEY_ADDON_ID "/macro"};
+    ExternalOption keymapEditor{
+        this, "KeymapEditor", _("Keymap Editor"),
+        "fcitx://config/addon/" UNIKEY_ADDON_ID "/keymap.txt"};
 #endif
 );
 } // namespace fcitx

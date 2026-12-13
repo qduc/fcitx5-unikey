@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=UniKey Plus
+Comment=Thiết lập và gõ thử tiếng Việt với Fcitx 5
+Exec=unikeyplus-setup
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;
+Keywords=Vietnamese;Tiếng Việt;Telex;VNI;Fcitx;

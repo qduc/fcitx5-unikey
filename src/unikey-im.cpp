@@ -58,7 +58,7 @@
 
 namespace fcitx {
 
-FCITX_DEFINE_LOG_CATEGORY(unikey, "unikey");
+FCITX_DEFINE_LOG_CATEGORY(unikey, UNIKEY_ADDON_ID);
 
 namespace {
 
@@ -80,14 +80,15 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
     : instance_(instance), factory_([this](InputContext &ic) {
           return new UnikeyState(this, &ic);
       }) {
-    instance_->inputContextManager().registerProperty("unikey-state",
-                                                      &factory_);
+    instance_->inputContextManager().registerProperty(
+        UNIKEY_ADDON_ID "-state", &factory_);
 
     auto &uiManager = instance_->userInterfaceManager();
     inputMethodAction_ = std::make_unique<SimpleAction>();
     inputMethodAction_->setIcon("document-edit");
     inputMethodAction_->setShortText(_("Input Method"));
-    uiManager.registerAction("unikey-input-method", inputMethodAction_.get());
+    uiManager.registerAction(UNIKEY_ADDON_ID "-input-method",
+                             inputMethodAction_.get());
 
     inputMethodMenu_ = std::make_unique<Menu>();
     inputMethodAction_->setMenu(inputMethodMenu_.get());
@@ -98,13 +99,14 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
         auto *action = inputMethodSubAction_.back().get();
         action->setShortText(UkInputMethodI18NAnnotation::toString(im));
         action->setCheckable(true);
-        uiManager.registerAction(
-            "unikey-input-method-" + UkInputMethodToString(im), action);
+        uiManager.registerAction(UNIKEY_ADDON_ID "-input-method-" +
+                                     UkInputMethodToString(im),
+                                 action);
         connections_.emplace_back(action->connect<SimpleAction::Activated>(
             [this, im](InputContext *ic) {
                 config_.im.setValue(im);
                 populateConfig();
-                safeSaveAsIni(config_, "conf/unikey.conf");
+                safeSaveAsIni(config_, unikeyConfigPath);
                 updateInputMethodAction(ic);
             }));
 
@@ -114,7 +116,7 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
     charsetAction_ = std::make_unique<SimpleAction>();
     charsetAction_->setShortText(_("Output charset"));
     charsetAction_->setIcon("character-set");
-    uiManager.registerAction("unikey-charset", charsetAction_.get());
+    uiManager.registerAction(UNIKEY_ADDON_ID "-charset", charsetAction_.get());
     charsetMenu_ = std::make_unique<Menu>();
     charsetAction_->setMenu(charsetMenu_.get());
 
@@ -129,10 +131,11 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
             [this, conv](InputContext *ic) {
                 config_.oc.setValue(conv);
                 populateConfig();
-                safeSaveAsIni(config_, "conf/unikey.conf");
+                safeSaveAsIni(config_, unikeyConfigPath);
                 updateCharsetAction(ic);
             }));
-        uiManager.registerAction("unikey-charset-" + UkConvToString(conv),
+        uiManager.registerAction(UNIKEY_ADDON_ID "-charset-" +
+                                     UkConvToString(conv),
                                  action);
         charsetMenu_->addAction(action);
     }
@@ -144,10 +147,11 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
             [this](InputContext *ic) {
                 config_.spellCheck.setValue(!*config_.spellCheck);
                 populateConfig();
-                safeSaveAsIni(config_, "conf/unikey.conf");
+                safeSaveAsIni(config_, unikeyConfigPath);
                 updateSpellAction(ic);
             }));
-    uiManager.registerAction("unikey-spell-check", spellCheckAction_.get());
+    uiManager.registerAction(UNIKEY_ADDON_ID "-spell-check",
+                             spellCheckAction_.get());
     macroAction_ = std::make_unique<SimpleAction>();
     macroAction_->setLongText(_("Macro"));
     macroAction_->setIcon("edit-find");
@@ -155,10 +159,10 @@ UnikeyEngine::UnikeyEngine(Instance *instance)
         [this](InputContext *ic) {
             config_.macro.setValue(!*config_.macro);
             populateConfig();
-            safeSaveAsIni(config_, "conf/unikey.conf");
+            safeSaveAsIni(config_, unikeyConfigPath);
             updateMacroAction(ic);
         }));
-    uiManager.registerAction("unikey-macro", macroAction_.get());
+    uiManager.registerAction(UNIKEY_ADDON_ID "-macro", macroAction_.get());
 
     eventWatchers_.emplace_back(instance_->watchEvent(
         EventType::InputContextSurroundingTextUpdated,
@@ -277,7 +281,7 @@ void UnikeyEngine::populateConfig() {
 }
 
 void UnikeyEngine::reloadConfig() {
-    readAsIni(config_, "conf/unikey.conf");
+    readAsIni(config_, unikeyConfigPath);
     reloadKeymap();
     populateConfig();
     reloadMacroTable();
@@ -285,8 +289,8 @@ void UnikeyEngine::reloadConfig() {
 
 void UnikeyEngine::reloadKeymap() {
     // Keymap need to be reloaded before populateConfig.
-    auto keymapFile = StandardPaths::global().open(StandardPathsType::PkgConfig,
-                                                   "unikey/keymap.txt");
+    auto keymapFile = StandardPaths::global().open(
+        StandardPathsType::PkgConfig, UNIKEY_ADDON_ID "/keymap.txt");
     if (keymapFile.isValid()) {
         UkLoadKeyMap(keymapFile.fd(), im_.sharedMem()->usrKeyMap);
         im_.sharedMem()->usrKeyMapLoaded = true;
@@ -347,4 +351,8 @@ void UnikeyEngine::updateUI(InputContext *ic) {
 
 } // namespace fcitx
 
+#ifdef ENABLE_PLUS
+FCITX_ADDON_FACTORY_V2(unikeyplus, fcitx::UnikeyFactory)
+#else
 FCITX_ADDON_FACTORY_V2(unikey, fcitx::UnikeyFactory)
+#endif

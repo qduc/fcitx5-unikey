@@ -1,163 +1,43 @@
-# fcitx5-unikey
+# UniKey cho Linux
 
-A Vietnamese input method engine for [Fcitx 5](https://github.com/fcitx/fcitx5), based on the Unikey engine.
+[English](README.en.md) · [Cài đặt](docs/cai-dat.md) · [Cách gõ dấu](docs/go-tieng-viet.md) · [Xử lý lỗi](docs/go-tieng-viet.md#khi-gặp-lỗi)
 
-## Origin and Rationale
+Dự án này phát triển từ [fcitx5-unikey](https://github.com/fcitx/fcitx5-unikey), bộ gõ tiếng Việt cho Fcitx 5. Bạn có thể dùng Telex, VNI hoặc VIQR.
 
-This project is a fork of the official [fcitx5-unikey](https://github.com/fcitx/fcitx5-unikey).
+So với bản gốc, bản này bổ sung hai tùy chọn cho các ứng dụng có hỗ trợ.
 
-The primary motivation for this fork is to implement **Immediate Commit Mode**. In the official version, text remains in "preedit" mode until committed, which often prevents browsers (like Firefox and Chromium) from accurately reading the input field for URL bar autocompletion and search suggestions.
+- **Gõ trực tiếp** giúp trình duyệt nhận chữ và hiện gợi ý tìm kiếm ngay khi bạn đang gõ dở một từ.
+- **Sửa dấu trên từ đã gõ** cho phép bạn đặt con trỏ sau một từ để đổi dấu. Ví dụ, với VNI, đặt con trỏ sau **má** rồi bấm `2` để đổi thành **mà**.
 
-By committing characters immediately to the application while still maintaining the Vietnamese composition state internally, this fork makes typed text available to browser suggestions. Reliability depends on how the application reports and applies edits.
+Cả hai tùy chọn đều tắt theo mặc định. [Cách bật và tắt từng tùy chọn](docs/go-tieng-viet.md#tùy-chọn-gõ).
 
-## Features
+## Cài đặt
 
-- **Multiple Input Methods**: Supports Telex, VNI, VIQR, and Simple Telex variants.
-- **Modern Vietnamese Support**: Built-in spell checking, modern tone placement, and macro support.
-- **Rich Integration**:
-    - Per-context state management.
-    - **Surrounding Text** support: Rebuilds composition state from existing text, critical for apps like Firefox and Chromium.
-    - **Immediate Commit Mode**: Direct character commits for applications with limited preedit support.
-- **Interactive Editors**: Includes Qt6-based editors for Macros and Custom Keymaps.
-- **Smart Shortcuts**:
-    - `Shift` + `Shift`: Restoration of previous keystrokes for quick editing.
-    - `Shift` + `Space`: Commit current composition with a space.
+**UniKey Plus** dùng chung với Fcitx 5 và có thể cài bên cạnh UniKey của hệ điều hành. Các gói dưới đây đang được thử nghiệm trên máy Intel hoặc AMD 64 bit. Hiện chưa có bản phát hành công khai.
 
-## Application compatibility
+| Hệ điều hành | Cách cài UniKey Plus |
+| --- | --- |
+| Fedora 45 | [Gói RPM cho Fedora](docs/cai-dat.md#fedora) |
+| Arch Linux | [Gói của pacman](docs/cai-dat.md#arch-linux) · đang chờ kiểm tra trên Arch |
+| Ubuntu 26.04 | [Gói DEB cho Ubuntu](docs/cai-dat.md#ubuntu) |
 
-Our goal is **reliable Vietnamese typing on Linux**. We support immediate
-commits and editing previously committed words where the application can
-safely apply those edits. Standard preedit is a supported way to type
-Vietnamese when those capabilities are missing or unreliable. Check the
-[tested configurations](docs/compatibility-results.md) and
-[known limitations](KNOWN_ISSUES.md) before enabling direct editing.
-The [compatibility guide](docs/compatibility.md) explains how we evaluate
-each field.
+Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng UniKey có sẵn trong Ubuntu](docs/cai-dat.md#cài-bộ-gõ-trên-ubuntu). Nếu chưa có tệp cài đặt, xem [cách tạo gói UniKey Plus](packaging/README.md) (tiếng Anh).
 
-Fcitx5 defaults to preedit. Both `ImmediateCommit` and
-`ModifySurroundingText` are off. Immediate Commit requires Unicode and
-surrounding-text support. Even when enabled, the addon uses preedit in
-contexts marked as terminals, Konsole and recognized VS Code and
-LibreOffice clients. [Writer](scripts/browser/README.md#writer-with-the-direct-fcitx-module)
-and [VS Code](scripts/input-lab/electron-fixes/README.md) have separate
-experimental options.
+## Gõ thử
 
-When the client identifies a password field, the addon passes through
-the original keys. A sensitive field uses preedit. A change in these
-hints clears pending input and cached text even without a focus change.
-Some input modules omit the hints. Preedit alone cannot restore them.
+Mở **UniKey Plus** và bấm **Bật UniKey Plus**. Nếu dùng bản của Ubuntu, [chọn Unikey trong Fcitx 5](docs/cai-dat.md#thêm-unikey-vào-danh-sách-bộ-gõ). Mở một ghi chú và gõ theo kiểu bạn đang dùng. Mặc định là Telex.
 
-If a client reports the original word followed by the replacement at
-the expected cursor, the addon can detect the ignored deletion and
-switch to preedit until the context resets. The first duplicate may
-need manual correction.
-
-To prevent the first bad rewrite in a particular app, add its exact Fcitx
-program name to the end of `~/.config/fcitx5/conf/unikey.conf`. For example,
-if Fcitx identifies two troublesome clients as `my-editor` and
-`gtk3-im:my-editor`, use
-
-```ini
-[PreeditApplications]
-0=my-editor
-1=gtk3-im:my-editor
-```
-
-Use the program shown for the focused context in Fcitx DebugInfo. Names
-are case-sensitive, including any frontend prefix. This list is empty by
-default. A match disables both immediate commits and re-editing existing
-text, including the experimental Writer and VS Code options. Other apps
-keep their own delivery mode. Reload the Fcitx configuration after editing.
-
-In ordinary Firefox Wayland fields, the addon checks the word and caret
-before rewriting. If feedback is too late or ambiguous, a tone digit may
-remain literal or Shift+Shift may leave the word intact. For consistent
-preedit throughout a session, disable both Immediate Commit and Modify
-Surrounding Text. See the [editing decisions](docs/adr/0003-composition-and-client-editing.md)
-and the [application tests](scripts/input-lab/README.md).
-
-## Portable editing core
-
-The [C++20 editor](core/README.md) supports two hosts and two Vietnamese
-composers. The defaults remain Fcitx5 and UniKey.
-
-| Host | UniKey | [Standalone VNI](vni/README.md) |
+| Kiểu gõ | Phím cần gõ | Kết quả |
 | --- | --- | --- |
-| Fcitx5 | Existing input methods and settings | Select VNI, Unicode and enable `StandaloneVNI` |
-| [Native IBus](ibus/README.md) | `fcitx5-unikey-telex` or `fcitx5-unikey-vni` | `viet-vni` |
+| Telex | `Chaof car nhaf` | Chào cả nhà |
+| VNI | `Chao2 ca3 nha2` | Chào cả nhà |
 
-The independent composer is experimental. It uses traditional tone placement
-and supports NFC Vietnamese text. UniKey-specific options such as spell
-checking, macros and modern tone placement have no effect on it. Other
-input methods and character sets continue to use UniKey.
+Nếu chữ vẫn không có dấu, thử **Ctrl + phím cách** để chuyển bộ gõ rồi gõ lại. Bạn cũng có thể [đổi giữa Telex và VNI](docs/go-tieng-viet.md#đổi-giữa-telex-và-vni).
 
-Configure `-DENABLE_IBUS=ON` to build the native IBus host. The engines
-listed above use preedit. [Immediate Commit variants](ibus/README.md)
-are available separately.
-The [input compatibility lab](scripts/input-lab/README.md) exercises each
-combination in private desktop sessions.
+Khi đang gõ một từ, nhấn **Shift + phím cách** để lấy lại các phím vừa gõ và thêm khoảng trắng. Ví dụ, nếu Telex đổi `as` thành **á**, tổ hợp này sẽ trả lại **as** kèm một khoảng trắng.
 
-## Requirements
+## Tài liệu kỹ thuật
 
-This project requires a modern Linux environment with Fcitx 5 development headers.
+[Biên dịch và cài đặt](docs/building.md) · [Sơ đồ hoạt động](docs/architecture.md) · [Kết quả thử nghiệm](docs/compatibility-results.md) · [Giới hạn đã biết](KNOWN_ISSUES.md)
 
-- **Fcitx 5**: Version 5.1.13 or newer is recommended.
-- **C++ Standard**: C++20 (GCC 12+ or Clang 14+).
-- **Qt 6**: For macro and keymap editors (optional, can be disabled).
-
-### Verified Distributions
-- **Arch Linux**: Builds successfully with latest `fcitx5` (5.1.17+).
-- **Debian Testing/Unstable (Sid)**: Verified to work with Fcitx 5 (5.1.17).
-- **Fedora**: Supported.
-- *Note: Ubuntu 24.04 and earlier may require manual backporting of Fcitx 5 as they ship older versions (5.1.7).*
-
-## Build and Install
-
-> [!IMPORTANT]
-> This package provides the same components as the official `fcitx5-unikey`. To avoid file conflicts and ensure correct behavior, you **must uninstall the official package** before installing this fork.
-
-### Dependencies
-
-On Arch Linux:
-```bash
-sudo pacman -S base-devel cmake extra-cmake-modules gettext fcitx5 fcitx5-qt qt6-base
-```
-
-On Debian/Ubuntu (Requires fcitx5 >= 5.1.13):
-```bash
-sudo apt install build-essential cmake extra-cmake-modules gettext libfcitx5core-dev libfcitx5utils-dev fcitx5-modules-dev libfcitx5-qt6-dev qt6-base-dev
-```
-
-On Fedora:
-```bash
-sudo dnf install gcc-c++ cmake extra-cmake-modules gettext fcitx5-devel fcitx5-qt-devel qt6-qtbase-devel
-```
-
-### Building
-
-```bash
-mkdir build && cd build
-cmake .. -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
-sudo make install
-```
-
-### Build Options
-
-- `-DENABLE_QT=On/Off`: Enable/Disable Qt6-based editors (Default: `On`).
-- `-DENABLE_TEST=On/Off`: Build unit tests (Default: `On`).
-
-## Development
-
-To run tests:
-```bash
-cd build
-ctest --output-on-failure
-```
-
-For more detailed development information, see [AGENTS.md](AGENTS.md).
-
-## License
-
-This project is released under **GPLv2+**.
-The core Unikey engine included in the `unikey/` directory may have its own licensing terms; please refer to the files in that directory for details.
+Dự án sử dụng giấy phép GPL phiên bản 2 trở lên. Xem thêm [thông tin về giấy phép của UniKey](README.en.md#license).

@@ -8,7 +8,7 @@ word, select it and type it again.
 For immediate editing, check the application **and** the input path.
 In VNI, type `ca1`, press Left and Right, then press `2` to change
 `cá` to `cà`. In Telex use `cas` and then `f`. A successful new word
-alone tells you little about that edit. Use [PreeditApplications](../README.md#application-compatibility)
+alone tells you little about that edit. Use [PreeditApplications](../README.en.md#application-compatibility)
 to opt a program out by its exact focused Fcitx name.
 
 ## Scope
@@ -127,7 +127,7 @@ failed conversion even though all the original keys survived. Of the
 it with the [switch trials](../scripts/input-lab/README.md#switching-input-methods-during-a-burst).
 
 To keep immediate editing elsewhere, add the exact Firefox program
-name from Fcitx DebugInfo to [PreeditApplications](../README.md#application-compatibility).
+name from Fcitx DebugInfo to [PreeditApplications](../README.en.md#application-compatibility).
 On this system it was `org.mozilla.firefox`. With both global editing
 options on, this exception passed all 90 switches at 1 ms. To reproduce
 it, set `LAB_PREEDIT_APPLICATION=org.mozilla.firefox` for the switch trials.

@@ -1,0 +1,135 @@
+name: UniKey Plus package
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential cmake dpkg-dev extra-cmake-modules gettext \
+            libfcitx5core-dev libfcitx5utils-dev pkg-config qt6-base-dev
+      - name: Build package
+        run: bash packaging/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fcitx5-unikey-plus-ubuntu-26.04-amd64
+          path: build-plus-deb/*.deb
+          if-no-files-found: error
+
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fcitx5-unikey-plus-ubuntu-26.04-amd64
+          path: build-plus-deb
+      - name: Install with the distribution UniKey addon
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            dbus-daemon desktop-file-utils fcitx5-unikey \
+            libglib2.0-bin xauth xclip xdotool xvfb
+          sudo apt-get install --no-install-recommends -y ./build-plus-deb/*.deb
+          dpkg-query -S /usr/share/fcitx5/inputmethod/unikey.conf | grep '^fcitx5-unikey:'
+          dpkg-query -S /usr/share/fcitx5/inputmethod/unikeyplus.conf | grep '^fcitx5-unikey-plus:'
+          desktop-file-validate /usr/share/applications/unikeyplus-setup.desktop
+      - name: Smoke-test Fcitx and the setup assistant
+        run: bash setup/test.sh
+
+  fedora:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [44, 45]
+    container: registry.fedoraproject.org/fedora:${{ matrix.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install RPM build tools
+        run: |
+          dnf install -y rpm-build redhat-rpm-config gcc-c++ cmake make ninja-build \
+            extra-cmake-modules pkgconf-pkg-config gettext fcitx5-devel \
+            qt6-qtbase-devel desktop-file-utils tar gzip
+      - name: Build RPM and run setup checks
+        run: bash packaging/build-rpm.sh
+      - name: Install next to stock UniKey and test removal
+        run: |
+          dnf install -y fcitx5-unikey dbus-daemon glib2 xorg-x11-server-Xvfb \
+            xorg-x11-xauth xclip xdotool dejavu-sans-fonts \
+            ./build-plus-rpm/x86_64/fcitx5-unikey-plus-[0-9]*.rpm
+          bash setup/test.sh
+          dnf remove -y --no-autoremove fcitx5-unikey-plus
+          test -f /usr/share/fcitx5/inputmethod/unikey.conf
+          test ! -e /usr/share/fcitx5/inputmethod/unikeyplus.conf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fcitx5-unikey-plus-fedora-${{ matrix.release }}-x86_64
+          path: build-plus-rpm/x86_64/fcitx5-unikey-plus-[0-9]*.rpm
+          if-no-files-found: error
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test tools
+        run: |
+          pacman -Syu --needed --noconfirm cmake extra-cmake-modules qt6-base \
+            fcitx5 fcitx5-qt fcitx5-unikey desktop-file-utils dbus glib2 \
+            xorg-server-xvfb xorg-xauth xclip xdotool ttf-dejavu
+      - name: Build as an unprivileged user
+        run: |
+          useradd -m builder
+          bash packaging/build-arch.sh --prepare
+          chown -R builder:builder build-plus-arch
+          cd build-plus-arch
+          runuser -u builder -- makepkg --cleanbuild
+      - name: Install next to stock UniKey and test removal
+        run: |
+          pacman -U --noconfirm ./build-plus-arch/fcitx5-unikey-plus-[0-9]*.pkg.tar.zst
+          bash setup/test.sh
+          pacman -R --noconfirm fcitx5-unikey-plus
+          test -f /usr/share/fcitx5/inputmethod/unikey.conf
+          test ! -e /usr/share/fcitx5/inputmethod/unikeyplus.conf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fcitx5-unikey-plus-arch-x86_64
+          path: build-plus-arch/fcitx5-unikey-plus-[0-9]*.pkg.tar.zst
+          if-no-files-found: error
+
+  release-files:
+    needs: [smoke-test, fedora, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fcitx5-unikey-plus-*
+          merge-multiple: true
+          path: packages
+      - name: Verify the four release files and generate checksums
+        working-directory: packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(*_amd64.deb *.fc44.x86_64.rpm *.fc45.x86_64.rpm *-x86_64.pkg.tar.zst)
+          test "${#files[@]}" = 4
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unikey-plus-release-files
+          path: packages/
+          if-no-files-found: error

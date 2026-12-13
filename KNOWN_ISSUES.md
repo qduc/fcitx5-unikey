@@ -2,7 +2,7 @@
 
 Use standard preedit when the application cannot safely edit committed
 text. In Fcitx5 leave `ImmediateCommit` and `ModifySurroundingText` off,
-or use [PreeditApplications](README.md#application-compatibility) to opt
+or use [PreeditApplications](README.en.md#application-compatibility) to opt
 out in a specific program. Native IBus has [separate preedit engines](ibus/README.md).
 An application can change behavior between input modules, window systems
 and even fields. The [acceptance criteria](docs/compatibility.md) distinguish

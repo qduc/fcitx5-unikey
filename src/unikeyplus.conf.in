@@ -1,0 +1,6 @@
+[InputMethod]
+Name=UniKey Plus
+Icon=input-keyboard
+LangCode=vi
+Addon=unikeyplus
+Configurable=True

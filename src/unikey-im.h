@@ -44,7 +44,7 @@ public:
     const Configuration *getConfig() const override { return &config_; }
     void setConfig(const RawConfig &config) override {
         config_.load(config, true);
-        safeSaveAsIni(config_, "conf/unikey.conf");
+        safeSaveAsIni(config_, unikeyConfigPath);
         populateConfig();
     }
 
@@ -85,8 +85,8 @@ public:
 private:
     void populateConfig();
     void reloadMacroTable() {
-        auto path = StandardPaths::global().locate(StandardPathsType::PkgConfig,
-                                                   "unikey/macro");
+        auto path = StandardPaths::global().locate(
+            StandardPathsType::PkgConfig, UNIKEY_ADDON_ID "/macro");
 
         if (!path.empty()) {
             im_.loadMacroTable(path.string().c_str());
@@ -114,7 +114,7 @@ private:
 class UnikeyFactory : public AddonFactory {
 public:
     AddonInstance *create(AddonManager *manager) override {
-        registerDomain("fcitx5-unikey", FCITX_INSTALL_LOCALEDIR);
+        registerDomain(FCITX_GETTEXT_DOMAIN, FCITX_INSTALL_LOCALEDIR);
         return new UnikeyEngine(manager->instance());
     }
 };
