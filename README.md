@@ -13,15 +13,18 @@ Mặc định cả hai tùy chọn này đều tắt. [Cách bật và tắt t�
 
 ## Cài đặt
 
-**UniKey (qduc)** hoạt động trên Fcitx 5 và có thể cài song song với bản UniKey có sẵn của hệ điều hành. Các gói dưới đây đang được thử nghiệm trên máy Intel hoặc AMD 64 bit. Hiện dự án chưa có bản phát hành chính thức.
+**UniKey (qduc)** hoạt động trên Fcitx 5 và có thể cài song song với bản UniKey có sẵn của hệ điều hành. Chọn gói **5.1.13-1** phù hợp với hệ điều hành của bạn. Các gói này dành cho máy Intel hoặc AMD 64 bit.
 
-| Hệ điều hành | Cách cài UniKey (qduc) |
-| --- | --- |
-| Fedora 44, 45 | [Gói RPM cho Fedora](docs/cai-dat.md#fedora) |
-| Arch Linux | [Gói pacman](docs/cai-dat.md#arch-linux) |
-| Ubuntu 26.04 | [Gói DEB cho Ubuntu](docs/cai-dat.md#ubuntu) |
+| Hệ điều hành | Tải xuống | Hướng dẫn |
+| --- | --- | --- |
+| Fedora 44 | [Tải RPM](https://github.com/qduc/fcitx5-unikey/releases/download/qduc-5.1.13-1/fcitx5-unikey-qduc-5.1.13-1.qduc.fc44.x86_64.rpm) | [Cài trên Fedora](docs/cai-dat.md#fedora) |
+| Fedora 45 | [Tải RPM](https://github.com/qduc/fcitx5-unikey/releases/download/qduc-5.1.13-1/fcitx5-unikey-qduc-5.1.13-1.qduc.fc45.x86_64.rpm) | [Cài trên Fedora](docs/cai-dat.md#fedora) |
+| Arch Linux | [Tải PKG.TAR.ZST](https://github.com/qduc/fcitx5-unikey/releases/download/qduc-5.1.13-1/fcitx5-unikey-qduc-5.1.13-1-x86_64.pkg.tar.zst) | [Cài trên Arch Linux](docs/cai-dat.md#arch-linux) |
+| Ubuntu 26.04 | [Tải DEB](https://github.com/qduc/fcitx5-unikey/releases/download/qduc-5.1.13-1/fcitx5-unikey-qduc_5.1.13-1qduc1_amd64.deb) | [Cài trên Ubuntu](docs/cai-dat.md#ubuntu) |
 
-Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng UniKey có sẵn trong Ubuntu](docs/cai-dat.md#cài-bộ-gõ-trên-ubuntu). Nếu chưa có tệp cài đặt, xem [cách tạo gói UniKey (qduc)](packaging/README.md) (tiếng Anh).
+[Mã kiểm tra SHA256](https://github.com/qduc/fcitx5-unikey/releases/download/qduc-5.1.13-1/SHA256SUMS) · [Các bản phát hành](https://github.com/qduc/fcitx5-unikey/releases) · [Gỡ UniKey (qduc)](docs/cai-dat.md#gỡ-unikey-qduc)
+
+Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng UniKey có sẵn trong Ubuntu](docs/cai-dat.md#cài-bộ-gõ-trên-ubuntu).
 
 ## Gõ thử
 

@@ -136,3 +136,25 @@ jobs:
           name: unikey-qduc-release-files
           path: packages/
           if-no-files-found: error
+
+  publish:
+    needs: release-files
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/qduc-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unikey-qduc-release-files
+          path: packages
+      - name: Publish tested packages to GitHub Releases
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^qduc-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "UniKey (qduc) ${GITHUB_REF_NAME#qduc-}" \
+            --generate-notes ./*

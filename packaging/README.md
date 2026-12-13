@@ -88,3 +88,12 @@ the remaining input methods and original UniKey settings with their initial
 values. It does not test login integration, Wayland or browser behavior.
 The Fedora and Arch jobs also remove the package and check that the distribution
 registration remains.
+
+## Publishing
+
+Push a tag named `qduc-X.Y.Z-N` (version and packaging revision) on the
+commit to release. The package workflow publishes the four tested packages
+and `SHA256SUMS` to [GitHub Releases](https://github.com/qduc/fcitx5-unikey/releases)
+only after all package checks pass. Branch builds keep their artifacts in Actions.
+After publication, update the version and five direct links in [README.md](../README.md)
+and verify the downloaded files with `sha256sum --check SHA256SUMS`.

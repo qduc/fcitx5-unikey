@@ -1,6 +1,6 @@
 # fcitx5-unikey
 
-[Tiếng Việt](README.md) · [UniKey (qduc) packages](packaging/README.md) · [Build, install and roll back](docs/building.md) · [Architecture](docs/architecture.md)
+[Tiếng Việt](README.md) · [Download UniKey (qduc)](https://github.com/qduc/fcitx5-unikey/releases/latest) · [Build packages](packaging/README.md) · [Build, install and roll back](docs/building.md) · [Architecture](docs/architecture.md)
 
 A Vietnamese input method engine for [Fcitx 5](https://github.com/fcitx/fcitx5), based on the Unikey engine.
 

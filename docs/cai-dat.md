@@ -6,7 +6,7 @@
 
 ## Cài UniKey (qduc)
 
-Chọn đúng gói cho hệ điều hành của bạn. Nếu đã có UniKey, bạn có thể giữ lại và chuyển qua lại giữa hai bộ gõ. Các gói thử nghiệm dưới đây dành cho máy Intel hoặc AMD 64 bit. Chỉ cài tệp từ nguồn bạn tin cậy.
+[Tải gói cho hệ điều hành của bạn](https://github.com/qduc/fcitx5-unikey/releases/latest) trong mục **Assets**. Nếu đã có UniKey, bạn có thể giữ lại và chuyển qua lại giữa hai bộ gõ. Các gói này dành cho máy Intel hoặc AMD 64 bit. Chỉ cài tệp từ nguồn bạn tin cậy.
 
 ### Fedora
 
