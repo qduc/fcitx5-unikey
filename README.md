@@ -17,8 +17,8 @@ Cả hai tùy chọn đều tắt theo mặc định. [Cách bật và tắt t�
 
 | Hệ điều hành | Cách cài UniKey Plus |
 | --- | --- |
-| Fedora 45 | [Gói RPM cho Fedora](docs/cai-dat.md#fedora) |
-| Arch Linux | [Gói của pacman](docs/cai-dat.md#arch-linux) · đang chờ kiểm tra trên Arch |
+| Fedora 44, 45 | [Gói RPM cho Fedora](docs/cai-dat.md#fedora) |
+| Arch Linux | [Gói của pacman](docs/cai-dat.md#arch-linux) |
 | Ubuntu 26.04 | [Gói DEB cho Ubuntu](docs/cai-dat.md#ubuntu) |
 
 Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng UniKey có sẵn trong Ubuntu](docs/cai-dat.md#cài-bộ-gõ-trên-ubuntu). Nếu chưa có tệp cài đặt, xem [cách tạo gói UniKey Plus](packaging/README.md) (tiếng Anh).

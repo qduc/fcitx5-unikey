@@ -10,19 +10,19 @@ Chọn đúng gói cho hệ điều hành của bạn. Nếu đã có UniKey, b�
 
 ### Fedora
 
-Trên Fedora 45, mở tệp `fcitx5-unikey-plus-…fc45.x86_64.rpm` bằng **Software** hoặc **Discover** rồi chọn **Cài đặt** (Install). Đừng dùng tệp có chữ `debuginfo`, `debugsource` hoặc đuôi `.src.rpm`.
+Chọn tệp `.rpm` có chữ `fc44` cho Fedora 44 hoặc `fc45` cho Fedora 45. Mở tệp bằng **Software** hoặc **Discover** rồi chọn **Cài đặt** (Install). Đừng dùng tệp có chữ `debuginfo`, `debugsource` hoặc đuôi `.src.rpm`.
 
-Nếu dùng Terminal, mở thư mục chứa gói rồi chạy lệnh sau khi trong thư mục chỉ có một phiên bản phù hợp.
+Nếu dùng Terminal, mở thư mục chứa gói và chạy lệnh sau trên Fedora 45. Với Fedora 44, thay `fc45` bằng `fc44`.
 
 ```bash
 sudo dnf install ./fcitx5-unikey-plus-[0-9]*.fc45.x86_64.rpm
 ```
 
-[Bật và gõ thử](#bật-và-gõ-thử). Với Fedora 44, cần gói riêng có chữ `fc44`. Bản này chưa được kiểm tra trên Fedora 44.
+[Bật và gõ thử](#bật-và-gõ-thử). Nếu Fedora báo xung đột phiên bản Qt, hãy chờ bản cập nhật phù hợp của `fcitx5-qt6`. Tránh hạ phiên bản Qt của hệ thống.
 
 ### Arch Linux
 
-Gói Arch đang chờ kiểm tra trên Arch Linux và chưa có trên AUR. Nếu đã có tệp `.pkg.tar.zst`, mở Terminal trong thư mục chứa một phiên bản của gói và chạy
+Gói Arch chưa có trên AUR. Nếu đã có tệp `.pkg.tar.zst`, mở Terminal trong thư mục chứa một phiên bản của gói và chạy
 
 ```bash
 sudo pacman -U ./fcitx5-unikey-plus-[0-9]*-x86_64.pkg.tar.zst

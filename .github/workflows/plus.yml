@@ -60,14 +60,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install RPM build tools
         run: |
-          dnf install -y rpm-build redhat-rpm-config gcc-c++ cmake make ninja-build \
+          # Select compatible Qt development and input-module builds together.
+          # Fedora updates may publish qtbase before the matching fcitx5-qt6.
+          dnf install --setopt=best=False -y fcitx5-qt6 fcitx5-unikey rpm-build redhat-rpm-config gcc-c++ cmake make ninja-build \
             extra-cmake-modules pkgconf-pkg-config gettext fcitx5-devel \
             qt6-qtbase-devel desktop-file-utils tar gzip
       - name: Build RPM and run setup checks
         run: bash packaging/build-rpm.sh
       - name: Install next to stock UniKey and test removal
         run: |
-          dnf install -y fcitx5-unikey dbus-daemon glib2 xorg-x11-server-Xvfb \
+          dnf install -y dbus-daemon glib2 xorg-x11-server-Xvfb \
             xorg-x11-xauth xclip xdotool dejavu-sans-fonts \
             ./build-plus-rpm/x86_64/fcitx5-unikey-plus-[0-9]*.rpm
           bash setup/test.sh
@@ -99,6 +101,7 @@ jobs:
           runuser -u builder -- makepkg --cleanbuild
       - name: Install next to stock UniKey and test removal
         run: |
+          dbus-uuidgen --ensure
           pacman -U --noconfirm ./build-plus-arch/fcitx5-unikey-plus-[0-9]*.pkg.tar.zst
           bash setup/test.sh
           pacman -R --noconfirm fcitx5-unikey-plus
