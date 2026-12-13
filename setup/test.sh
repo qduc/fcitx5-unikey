@@ -16,7 +16,7 @@ ctl() {
 fcitx5 -k --disable=all --enable=keyboard,dbus,dbusfrontend,unikey,unikey-qduc >"$HOME/log" 2>&1 &
 server=$!
 trap 'kill "$server" || true' EXIT
-trap 'cat "$HOME/log" >&2' ERR
+trap 'echo "Setup check failed at: $BASH_COMMAND" >&2; cat "$HOME/log" >&2' ERR
 gdbus wait --session --timeout 5 org.fcitx.Fcitx5
 if [[ -n ${EXPECT_SAVED_METHOD:-} ]]; then
     ctl GetConfig fcitx://config/addon/unikey-qduc | grep -Fq "'InputMethod': <'$EXPECT_SAVED_METHOD'>"
@@ -42,12 +42,20 @@ for method in Telex VNI VIQR; do
         keys=ca1
         if [ "$method" = VIQR ]; then keys="ca'"; fi
     fi
-    xdotool key alt+b sleep 0.5
+    xdotool key alt+b sleep 0.2
+    # Qt reports focus asynchronously. Wait for activation, never retry typing.
+    for attempt in {1..40}; do
+        active=$(ctl CurrentInputMethod)
+        config=$(ctl GetConfig fcitx://config/addon/unikey-qduc)
+        if [[ $active == *"'unikey-qduc'"* && $config == *"'InputMethod': <'$method'>"* ]]; then break; fi
+        sleep 0.05
+    done
     entries=$(ctl InputMethodGroupInfo "$group")
+    echo "$method: active=$active group=$entries"
     [[ "$entries" == *"'unikey-qduc'"* ]]
     if [[ -n ${stock:-} ]]; then [[ "$entries" == *"'unikey'"* ]]; fi
-    ctl GetConfig fcitx://config/addon/unikey-qduc | grep -Fq "'InputMethod': <'$method'>"
-    ctl CurrentInputMethod | grep -q unikey-qduc
+    [[ $config == *"'InputMethod': <'$method'>"* ]]
+    [[ $active == *"'unikey-qduc'"* ]]
     xdotool type --delay 100 "$keys"
     xdotool key space sleep 0.3 key ctrl+a ctrl+c sleep 0.2
     text=$(timeout 3 xclip -selection clipboard -o)
