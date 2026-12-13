@@ -23,9 +23,13 @@ if [[ -n ${EXPECT_SAVED_METHOD:-} ]]; then
     exit 0
 fi
 group=$(ctl CurrentInputMethodGroup | cut -d"'" -f2)
-ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us',''),('unikey','')]"
+if [[ ${WITHOUT_STOCK:-} == 1 ]]; then
+    ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us','')]"
+else
+    ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us',''),('unikey','')]"
+    stock=$(ctl GetConfig fcitx://config/addon/unikey)
+fi
 original=$(ctl InputMethodGroupInfo "$group")
-stock=$(ctl GetConfig fcitx://config/addon/unikey)
 unikey-qduc-setup &
 app=$!
 window=$(timeout 5 xdotool search --sync --onlyvisible --pid "$app" --name 'Thiết lập UniKey \(qduc\)' | head -1)
@@ -40,7 +44,8 @@ for method in Telex VNI VIQR; do
     fi
     xdotool key alt+b sleep 0.5
     entries=$(ctl InputMethodGroupInfo "$group")
-    [[ "$entries" == *"'unikey'"* && "$entries" == *"'unikey-qduc'"* ]]
+    [[ "$entries" == *"'unikey-qduc'"* ]]
+    if [[ -n ${stock:-} ]]; then [[ "$entries" == *"'unikey'"* ]]; fi
     ctl GetConfig fcitx://config/addon/unikey-qduc | grep -Fq "'InputMethod': <'$method'>"
     ctl CurrentInputMethod | grep -q unikey-qduc
     xdotool type --delay 100 "$keys"
@@ -52,6 +57,8 @@ done
 test -s "$HOME/.config/fcitx5/conf/unikey-qduc.conf"
 xdotool key alt+g sleep 0.4
 test "$(ctl InputMethodGroupInfo "$group")" = "$original"
-test "$(ctl GetConfig fcitx://config/addon/unikey)" = "$stock"
+if [[ -n ${stock:-} ]]; then
+    test "$(ctl GetConfig fcitx://config/addon/unikey)" = "$stock"
+fi
 kill "$app"
 SESSION

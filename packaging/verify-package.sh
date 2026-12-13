@@ -59,27 +59,30 @@ for addon in "${addons[@]}"; do [[ -f $addon ]] && break; done
 ldd "$addon" /usr/bin/unikey-qduc-setup > libraries.txt
 if grep 'not found' libraries.txt; then exit 1; fi
 echo '::endgroup::'
-echo '::group::Install test tools and distribution UniKey'
-"${add[@]}" "${tools[@]}" fcitx5-unikey
+echo '::group::Install test tools'
+"${add[@]}" "${tools[@]}"
 dbus-uuidgen --ensure
 desktop-file-validate /usr/share/applications/unikey-qduc-setup.desktop
 echo '::endgroup::'
-bash setup/test.sh
+[[ ! -e $stock ]]
+WITHOUT_STOCK=1 bash setup/test.sh
+"${add[@]}" fcitx5-unikey
+TEST_PROFILE="$PWD/standalone-profile" bash setup/test.sh
+TEST_PROFILE="$PWD/standalone-profile" EXPECT_SAVED_METHOD=VIQR bash setup/test.sh
 uninstall
 if [[ -d previous ]]; then
     echo '::group::Upgrade with saved settings'
     install_file previous
     old=$(version)
     [[ $old != "$current" ]]
-    export TEST_PROFILE="$PWD/profile"
-    bash setup/test.sh
-    conf="$TEST_PROFILE/.config/fcitx5/conf/unikey-qduc.conf"
+    TEST_PROFILE="$PWD/profile" bash setup/test.sh
+    conf="$PWD/profile/.config/fcitx5/conf/unikey-qduc.conf"
     cp "$conf" before.conf
     install_file candidate
     [[ $(version) == "$current" ]]
     cmp before.conf "$conf"
-    EXPECT_SAVED_METHOD=VIQR bash setup/test.sh
-    TEST_PROFILE= bash setup/test.sh
+    TEST_PROFILE="$PWD/profile" EXPECT_SAVED_METHOD=VIQR bash setup/test.sh
+    bash setup/test.sh
     uninstall
     echo '::endgroup::'
 fi
