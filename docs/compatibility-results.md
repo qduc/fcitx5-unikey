@@ -11,6 +11,9 @@ In VNI, type `ca1`, press Left and Right, then press `2` to change
 alone tells you little about that edit. Use [PreeditApplications](../README.en.md#application-compatibility)
 to opt a program out by its exact focused Fcitx name.
 
+For the separate Fedora 45 live desktop test of the published RPM, see the
+[KVM guest observations and reproduction steps](../scripts/desktop-lab/README.md).
+
 ## Scope
 
 Measured on Fedora 45 with Fcitx5 5.1.25, IBus 1.5.35, KWin 6.8.4,

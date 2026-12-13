@@ -28,7 +28,9 @@ Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng Un
 
 ## Gõ thử
 
-Mở **Thiết lập UniKey (qduc)** và bấm **Bật UniKey (qduc)**. Nếu dùng bản của Ubuntu, [chọn Unikey trong Fcitx 5](docs/cai-dat.md#thêm-unikey-vào-danh-sách-bộ-gõ). Mở một ứng dụng ghi chú (hoặc trình soạn thảo bất kỳ) và gõ theo kiểu bạn quen dùng. Mặc định là Telex.
+Mở **Thiết lập UniKey (qduc)**. Nếu thấy **Fcitx 5 chưa chạy**, hãy [xem cách bật Fcitx 5](docs/cai-dat.md#bật-và-gõ-thử). Trên GNOME, cài gói UniKey không tự chuyển từ IBus sang Fcitx 5.
+
+Khi thấy ô **Kiểu gõ**, bấm **Bật UniKey (qduc)**. Nếu dùng bản của Ubuntu, [chọn Unikey trong Fcitx 5](docs/cai-dat.md#thêm-unikey-vào-danh-sách-bộ-gõ). Mở một ứng dụng ghi chú (hoặc trình soạn thảo bất kỳ) và gõ theo kiểu bạn quen dùng. Mặc định là Telex.
 
 | Kiểu gõ | Phím cần gõ | Kết quả |
 | --- | --- | --- |

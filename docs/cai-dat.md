@@ -50,6 +50,8 @@ Khi thấy **Fcitx 5 chưa chạy**, hãy ghi lại lựa chọn hiện tại tr
 | **Mở Input Method (im-config)** trên Ubuntu | Chọn **fcitx5**, xác nhận, đăng xuất rồi đăng nhập lại. |
 | **Fcitx5 trên ArchWiki** hoặc nút hướng dẫn khác | Làm theo hướng dẫn cho môi trường đang dùng. Các trang này viết bằng tiếng Anh. |
 
+**Nếu chỉ muốn thử trong phiên hiện tại trên Fedora 45 GNOME Wayland:** Lưu công việc trước. Khi thấy **Fcitx 5 chưa chạy**, bạn có thể chạy `fcitx5 -r` trong Terminal, không dùng `sudo`. Lệnh này có thể thay IBus trong phiên đang dùng. Giữ Terminal mở trong lúc thử. Nếu muốn giữ IBus, đừng chạy lệnh này. Trên Fedora Workstation 45 dùng thiết lập mặc định, đăng xuất rồi đăng nhập lại sẽ đưa bạn về IBus. Muốn dùng Fcitx 5 sau mỗi lần đăng nhập, xem **Hướng dẫn Fcitx 5 trên GNOME**. Cài gói và chọn kiểu gõ không tự bật Fcitx 5 khi đăng nhập.
+
 1. Khi Fcitx 5 đã chạy, mở lại **Thiết lập UniKey (qduc)** hoặc bấm **Kiểm tra lại**.
 2. Chọn **Telex**, **VNI** hoặc **VIQR**, rồi bấm **Bật UniKey (qduc)**. Nếu đã thêm từ trước, bấm **Bật và gõ thử**.
 3. Trong ô gõ thử, gõ `cas` với Telex, `ca1` với VNI hoặc `ca'` với VIQR rồi bấm phím cách. Kết quả là **cá**.
