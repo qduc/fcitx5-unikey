@@ -137,8 +137,14 @@ jobs:
           path: packages/
           if-no-files-found: error
 
-  publish:
+  acceptance:
     needs: release-files
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      candidate: true
+
+  publish:
+    needs: acceptance
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/qduc-')
     runs-on: ubuntu-latest
     permissions:

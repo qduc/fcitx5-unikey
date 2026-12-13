@@ -3,7 +3,8 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-export HOME="$tmp" XDG_RUNTIME_DIR="$tmp" QT_IM_MODULE=fcitx QT_QPA_PLATFORM=xcb
+export HOME="${TEST_PROFILE:-$tmp}" XDG_RUNTIME_DIR="$tmp" QT_IM_MODULE=fcitx QT_QPA_PLATFORM=xcb
+mkdir -p "$HOME"
 unset XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME WAYLAND_DISPLAY XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XAUTHORITY
 export LC_ALL=C.UTF-8
 
@@ -17,6 +18,10 @@ server=$!
 trap 'kill "$server" || true' EXIT
 trap 'cat "$HOME/log" >&2' ERR
 gdbus wait --session --timeout 5 org.fcitx.Fcitx5
+if [[ -n ${EXPECT_SAVED_METHOD:-} ]]; then
+    ctl GetConfig fcitx://config/addon/unikey-qduc | grep -Fq "'InputMethod': <'$EXPECT_SAVED_METHOD'>"
+    exit 0
+fi
 group=$(ctl CurrentInputMethodGroup | cut -d"'" -f2)
 ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us',''),('unikey','')]"
 original=$(ctl InputMethodGroupInfo "$group")
