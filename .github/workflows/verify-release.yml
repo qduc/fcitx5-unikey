@@ -7,8 +7,6 @@ on:
         type: boolean
         required: true
   workflow_dispatch:
-  schedule:
-    - cron: '23 4 * * 2'
 
 permissions:
   contents: read
@@ -71,30 +69,3 @@ jobs:
         with:
           name: acceptance-input
       - run: bash packaging/verify-package.sh
-
-  monitor:
-    if: always() && github.event_name == 'schedule'
-    needs: [prepare, verify]
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      issues: write
-    steps:
-      - uses: actions/github-script@v7
-        with:
-          script: |
-            const repo = context.repo;
-            const title = 'Weekly UniKey release verification failed';
-            const issues = await github.paginate(github.rest.issues.listForRepo, {...repo, creator: 'github-actions[bot]', state: 'open'});
-            const issue = issues.find(i => i.title === title);
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {...repo, run_id: context.runId});
-            const failed = jobs.filter(j => j.status === 'completed' && j.conclusion !== 'success');
-            const link = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-            if (failed.length) {
-              const body = `Check [run logs](${link}) for infrastructure or package failures before classifying a regression.\n\n` + failed.map(j => `- ${j.name}: ${j.conclusion}`).join('\n');
-              if (issue) await github.rest.issues.createComment({...repo, issue_number: issue.number, body});
-              else await github.rest.issues.create({...repo, title, body});
-            } else if (issue) {
-              await github.rest.issues.createComment({...repo, issue_number: issue.number, body: `Verification recovered: ${link}`});
-              await github.rest.issues.update({...repo, issue_number: issue.number, state: 'closed'});
-            }

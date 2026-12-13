@@ -150,6 +150,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: unikey-qduc-release-files
@@ -164,3 +167,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "UniKey (qduc) ${GITHUB_REF_NAME#qduc-}" \
             --generate-notes ./*
+      - name: Compare anonymous downloads with tested packages
+        run: |
+          bash packaging/release-files.sh "$GITHUB_REF_NAME" public download
+          cmp packages/SHA256SUMS public/SHA256SUMS
