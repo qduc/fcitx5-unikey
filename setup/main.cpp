@@ -39,7 +39,7 @@ class Window : public QWidget {
     QLabel *status = new QLabel;
     QComboBox *method = new QComboBox;
     QPushButton *apply = new QPushButton;
-    QPushButton *remove = new QPushButton("&Gỡ khỏi nhóm");
+    QPushButton *remove = new QPushButton("&Gỡ khỏi nhóm bàn phím");
     QPushButton *retry = new QPushButton("&Kiểm tra lại");
     QPushButton *choose = new QPushButton;
     QLabel *prompt = new QLabel;
@@ -98,7 +98,7 @@ class Window : public QWidget {
             if (!enable || settings->isHidden()) {
                 return;
             }
-            prompt->setText(QString("Gõ <b>%1</b> rồi bấm phím cách. Kết quả cần thấy là <b>cá</b>.")
+            prompt->setText(QString("Gõ <b>%1</b> rồi bấm phím cách. Kết quả đúng sẽ là <b>cá</b>.")
                                 .arg(practiceKeys(choice)));
             practice->show();
             feedback->setText(switchHint());
@@ -162,7 +162,7 @@ public:
             } else if (!guidance.guideUrl.isEmpty() &&
                        !QDesktopServices::openUrl(QUrl(guidance.guideUrl))) {
                 QMessageBox::warning(this, "UniKey (qduc)",
-                                     QString("Không mở được trình duyệt. Mở địa chỉ %1.")
+                                     QString("Không mở được trình duyệt. Hãy tự mở địa chỉ %1 trong trình duyệt.")
                                          .arg(guidance.guideUrl));
             }
         });

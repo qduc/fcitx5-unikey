@@ -56,8 +56,8 @@ SetupGuidance setupGuidance(const SetupEnvironment &environment,
     } else if (wayland && gnome) {
         guidance.message = "GNOME trên Wayland thường dùng IBus. Nếu muốn dùng UniKey (qduc), "
                            "hãy làm theo mục GNOME trong hướng dẫn bên dưới. "
-                           "Bật Fcitx 5 tự khởi động có thể thay thế IBus. "
-                           "Nếu muốn giữ các nguồn nhập GNOME hiện tại, hãy giữ nguyên thiết lập.";
+                           "Việc bật Fcitx 5 tự khởi động có thể thay thế IBus. "
+                           "Nếu muốn giữ các bộ gõ đang dùng trên GNOME, hãy giữ nguyên thiết lập.";
         guidance.guideUrl = "https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland#GNOME";
         guidance.guideLabel = "Hướng dẫn Fcitx 5 trên GNOME";
     } else {
@@ -70,7 +70,7 @@ SetupGuidance setupGuidance(const SetupEnvironment &environment,
                 guidance.button = "Mở Input Method Selector";
                 guidance.message = "Trong Input Method Selector, chọn Fcitx 5. "
                                    "Lưu công việc rồi đăng xuất và đăng nhập lại. "
-                                   "Muốn quay lại, chọn bộ gõ trước đó trong cùng cửa sổ.";
+                                   "Muốn quay lại, chọn bộ gõ trước đó trong chính cửa sổ này.";
             } else if (x11) {
                 guidance.message = "Trên Fedora, dùng Input Method Selector (im-chooser) hoặc "
                                    "kiểm tra gói fcitx5-autostart. Sau khi thiết lập, "
@@ -91,7 +91,7 @@ SetupGuidance setupGuidance(const SetupEnvironment &environment,
             }
             break;
         case Distribution::Arch:
-            guidance.message = "Trên Arch Linux và các bản dựa trên Arch, xem mục Fcitx5 "
+            guidance.message = "Trên Arch Linux và các bản phân phối dựa trên Arch, xem mục Fcitx5 "
                                "trong ArchWiki để bật Fcitx 5 cho môi trường đang dùng.";
             guidance.guideUrl = "https://wiki.archlinux.org/title/fcitx5";
             guidance.guideLabel = "Fcitx5 trên ArchWiki";

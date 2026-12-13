@@ -107,13 +107,13 @@ void updateGroup(const QString &expectedGroup, const QString &method, bool enabl
         } else {
             group.items.removeIf([](const Item &item) { return item.first == id; });
             if (group.items.isEmpty()) {
-                throw QString("Hãy thêm bàn phím khác trong Cấu Hình Fcitx 5 trước khi bỏ UniKey (qduc).");
+                throw QString("Hãy thêm bàn phím khác trong Cấu Hình Fcitx 5 trước khi gỡ UniKey (qduc).");
             }
         }
         call("SetInputMethodGroupInfo",
              {group.name, group.layout, QVariant::fromValue(group.items)});
         if (currentGroup().containsFork() != enable) {
-            throw QString("Không xác nhận được danh sách bộ gõ. Hãy kiểm tra Cấu Hình Fcitx 5.");
+            throw QString("Không kiểm tra lại được danh sách bộ gõ. Hãy kiểm tra Cấu Hình Fcitx 5.");
         }
     }
 }
