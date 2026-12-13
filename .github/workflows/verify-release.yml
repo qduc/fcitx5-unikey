@@ -31,14 +31,17 @@ jobs:
             (cd candidate && sha256sum --check SHA256SUMS)
             exit 0
           fi
-          mapfile -t tags < <(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("qduc-"))) | .tag_name')
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           if [[ -d candidate ]]; then
             bash packaging/release-files.sh "$GITHUB_REF_NAME" candidate
-            previous=${tags[0]}
-            [[ $previous != "$GITHUB_REF_NAME" ]]
+            previous=$latest
+            printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -V -C -u
           else
-            bash packaging/release-files.sh "${tags[0]}" candidate download
-            previous=${tags[1]:-}
+            bash packaging/release-files.sh "$latest" candidate download
+            python3 packaging/download-links.py "$latest" candidate
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/releases" | jq -r --arg latest "$latest" '
+              [.[] | select(.draft == false and .prerelease == false) | .tag_name
+               | select(startswith("qduc-") and . != $latest)] | .[0] // empty')
           fi
           if [[ -n $previous ]]; then
             bash packaging/release-files.sh "$previous" previous download
@@ -68,4 +71,5 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: acceptance-input
-      - run: bash packaging/verify-package.sh
+      - name: Install, type, check settings and remove
+        run: bash packaging/verify-package.sh

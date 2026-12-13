@@ -86,14 +86,38 @@ The test uses a temporary home, a private session bus and Xvfb. It verifies
 Telex, VNI and VIQR in the assistant, removes the fork from the group and compares
 the remaining input methods and original UniKey settings with their initial
 values. It does not test login integration, Wayland or browser behavior.
-The Fedora and Arch jobs also remove the package and check that the distribution
-registration remains.
+The [acceptance workflow](../.github/workflows/verify-release.yml) tests the
+same package files in separate Fedora 44/45, Ubuntu 26.04 and Arch base
+containers. It installs the fork with the native package manager and checks
+linked libraries before installing test tools. It tests typing without stock
+UniKey, then with it, reloads VIQR settings in a fresh Fcitx session, and
+removes the fork while checking the stock registration. Never run
+`verify-package.sh` on a workstation: it installs and removes system packages.
+
+To test the **published** binaries rather than build from source, run
+`gh workflow run verify-release.yml --ref master` in this repository. This
+downloads the latest release anonymously, checks the four filenames and
+checksums, and checks the five README links. If an earlier release exists,
+it also installs that version, saves settings, upgrades to the latest package
+and checks the saved configuration and typing. See the job summaries for
+results. [5.1.13-1 passed on all four targets](https://github.com/qduc/fcitx5-unikey/actions/runs/49097009887);
+there was no previous release to upgrade from. These are Xvfb tests, not
+desktop, Wayland, reboot or browser qualification.
+
+The [weekly check](../.github/workflows/weekly.yml) runs the same public
+verification on Tuesdays at 04:23 UTC. A failure opens or updates one tracking
+issue; the next successful scheduled run closes it. Inspect the failing step
+before treating network, mirror or runner problems as package regressions.
 
 ## Publishing
 
-Push a tag named `qduc-X.Y.Z-N` (version and packaging revision) on the
-commit to release. The package workflow publishes the four tested packages
-and `SHA256SUMS` to [GitHub Releases](https://github.com/qduc/fcitx5-unikey/releases)
-only after all package checks pass. Branch builds keep their artifacts in Actions.
-After publication, update the version and five direct links in [README.md](../README.md)
-and verify the downloaded files with `sha256sum --check SHA256SUMS`.
+Update the source and package versions first. For revision N use RPM
+`N.qduc`, Arch `pkgrel=N` and Debian `1qducN`. Push a new `qduc-X.Y.Z-N`
+tag higher than the latest release. Branch builds run clean acceptance but
+keep artifacts in Actions. Release tags additionally check filenames and
+upgrade from the latest public version before publishing the tested files
+and `SHA256SUMS` to [GitHub Releases](https://github.com/qduc/fcitx5-unikey/releases).
+After publication the workflow downloads the files again, compares checksums
+with the tested bundle and updates the version and links in [README.md](../README.md)
+on `master`. If that final step fails, the release is already public: check
+the downloads and repair the README rather than recreating the tag.

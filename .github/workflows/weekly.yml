@@ -31,7 +31,12 @@ jobs:
             const failed = jobs.filter(j => j.status === 'completed' && j.conclusion !== 'success');
             const link = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
             if ('${{ needs.verify.result }}' !== 'success') {
-              const body = `Check [run logs](${link}) for infrastructure or package failures before classifying a regression.\n\n` + failed.map(j => `- ${j.name}: ${j.conclusion}`).join('\n');
+              const report = failed.map(job => {
+                const step = job.steps?.find(s => s.conclusion === 'failure');
+                const reason = step?.name === 'Initialize containers' ? 'runner or registry failure' : step?.name ?? job.conclusion;
+                return `- [${job.name}](${job.html_url}): ${reason}`;
+              });
+              const body = `Check [run logs](${link}) for infrastructure or package failures before classifying a regression.\n\n` + report.join('\n');
               if (issue) await github.rest.issues.createComment({...repo, issue_number: issue.number, body});
               else await github.rest.issues.create({...repo, title, body});
             } else if (issue) {

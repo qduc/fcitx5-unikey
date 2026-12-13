@@ -17,6 +17,6 @@ if [[ ${3:-} == download ]]; then
     done
 fi
 # Check exactly the expected paths, not arbitrary filenames from a manifest.
-sha256sum "${files[@]}" | sort > ../expected-sums
-sort SHA256SUMS | diff -u ../expected-sums -
+expected=$(sha256sum "${files[@]}" | sort)
+sort SHA256SUMS | diff -u <(echo "$expected") -
 sha256sum --check SHA256SUMS
