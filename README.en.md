@@ -1,6 +1,6 @@
 # fcitx5-unikey
 
-[Tiếng Việt](README.md) · [UniKey Plus packages](packaging/README.md) · [Build, install and roll back](docs/building.md) · [Architecture](docs/architecture.md)
+[Tiếng Việt](README.md) · [UniKey (qduc) packages](packaging/README.md) · [Build, install and roll back](docs/building.md) · [Architecture](docs/architecture.md)
 
 A Vietnamese input method engine for [Fcitx 5](https://github.com/fcitx/fcitx5), based on the Unikey engine.
 
@@ -55,7 +55,7 @@ switch to preedit until the context resets. The first duplicate may
 need manual correction.
 
 To prevent the first bad rewrite in a particular app, add its exact Fcitx
-program name to the end of `~/.config/fcitx5/conf/unikey.conf` (`unikeyplus.conf` for UniKey Plus). For example,
+program name to the end of `~/.config/fcitx5/conf/unikey.conf` (`unikey-qduc.conf` for UniKey (qduc)). For example,
 if Fcitx identifies two troublesome clients as `my-editor` and
 `gtk3-im:my-editor`, use
 

@@ -54,7 +54,7 @@ SetupGuidance setupGuidance(const SetupEnvironment &environment,
         guidance.button = "Mở Bàn phím ảo";
         guidance.arguments = {"kcm_virtualkeyboard"};
     } else if (wayland && gnome) {
-        guidance.message = "GNOME trên Wayland thường dùng IBus. Nếu muốn dùng UniKey Plus, "
+        guidance.message = "GNOME trên Wayland thường dùng IBus. Nếu muốn dùng UniKey (qduc), "
                            "hãy làm theo mục GNOME trong hướng dẫn bên dưới. "
                            "Bật Fcitx 5 tự khởi động có thể thay thế IBus. "
                            "Nếu muốn giữ các nguồn nhập GNOME hiện tại, hãy giữ nguyên thiết lập.";

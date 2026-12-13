@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=UniKey Plus
+Name=Thiết lập UniKey (qduc)
 Comment=Thiết lập và gõ thử tiếng Việt với Fcitx 5
-Exec=unikeyplus-setup
+Exec=unikey-qduc-setup
 Icon=input-keyboard
 Terminal=false
 Categories=Settings;

@@ -1,6 +1,6 @@
-Name:           fcitx5-unikey-plus
+Name:           fcitx5-unikey-qduc
 Version:        5.1.13
-Release:        1%{?dist}
+Release:        1.qduc%{?dist}
 Summary:        Vietnamese input for Fcitx 5 with a setup assistant
 License:        GPL-2.0-or-later AND LGPL-2.0-or-later
 URL:            https://github.com/qduc/fcitx5-unikey
@@ -23,31 +23,31 @@ Recommends:     fcitx5-gtk3
 Recommends:     fcitx5-gtk4
 
 %description
-UniKey Plus adds Vietnamese typing and a setup assistant to Fcitx 5.
+UniKey (qduc) adds Vietnamese typing and a setup assistant to Fcitx 5.
 It uses its own input method and settings alongside fcitx5-unikey.
 
 %prep
 %autosetup
 
 %build
-%cmake -DENABLE_PLUS=ON
+%cmake -DENABLE_QDUC=ON
 %cmake_build
 
 %install
 %cmake_install
 
 %check
-%cmake_build --target check-unikeyplus-setup
-desktop-file-validate %{buildroot}%{_datadir}/applications/unikeyplus-setup.desktop
+%cmake_build --target check-unikey-qduc-setup
+desktop-file-validate %{buildroot}%{_datadir}/applications/unikey-qduc-setup.desktop
 
 %files
 %license LICENSES/*.txt
-%{_bindir}/unikeyplus-setup
-%{_libdir}/fcitx5/libunikeyplus.so
-%{_datadir}/fcitx5/addon/unikeyplus.conf
-%{_datadir}/fcitx5/inputmethod/unikeyplus.conf
-%{_datadir}/applications/unikeyplus-setup.desktop
+%{_bindir}/unikey-qduc-setup
+%{_libdir}/fcitx5/libunikey-qduc.so
+%{_datadir}/fcitx5/addon/unikey-qduc.conf
+%{_datadir}/fcitx5/inputmethod/unikey-qduc.conf
+%{_datadir}/applications/unikey-qduc-setup.desktop
 
 %changelog
-* Sun Dec 13 2026 UniKey Plus contributors - 5.1.13-1
+* Sun Dec 13 2026 UniKey (qduc) contributors - 5.1.13-1.qduc
 - Initial side-by-side Fcitx5 package and Vietnamese setup assistant.

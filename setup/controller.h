@@ -16,5 +16,5 @@ bool running();
 bool ibusRunning();
 Status inspect();
 void updateGroup(const QString &expectedGroup, const QString &method, bool enable);
-void activatePlus();
-bool usingPlus();
+void activateFork();
+bool usingFork();

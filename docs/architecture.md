@@ -111,17 +111,17 @@ For a change to editing rules, start with the [standalone core tests](../core/RE
 For delivery problems, compare the [host tests](../test/CMakeLists.txt) with
 [observed client behavior](compatibility-results.md).
 
-## UniKey Plus distribution
+## UniKey (qduc) distribution
 
-Each [UniKey Plus package](../packaging/README.md) builds the Fcitx5 integration under
-the [unikeyplus identity](../src/unikey-identity.h). The engine shares the same
+Each [UniKey (qduc) package](../packaging/README.md) builds the Fcitx5 integration under
+the [unikey-qduc identity](../src/unikey-identity.h). The engine shares the same
 editing code but has separate Fcitx registration, actions, context properties,
 settings and data files. It can load alongside the distribution's `unikey`.
 
 The [setup window](../setup/main.cpp) uses the [Fcitx controller](../setup/controller.cpp)
-over the session bus. It sets the Plus input method and Unicode output, adds
-Plus to the current group, then selects it for a real Qt text field. Removing
-Plus preserves the other entries. When Fcitx is absent, [setup guidance](../setup/guidance.cpp) checks the
+over the session bus. It sets the fork’s input method and Unicode output, adds
+the fork to the current group, then selects it for a real Qt text field. Removing
+the fork preserves the other entries. When Fcitx is absent, [setup guidance](../setup/guidance.cpp) checks the
 desktop and session first, then the distribution and available programs.
 KDE and GNOME on Wayland take precedence over distribution-specific X11 tools.
 Only an explicit button click launches a settings tool or opens a guide.

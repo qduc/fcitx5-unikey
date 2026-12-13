@@ -1,5 +1,5 @@
 # Generated for a local source snapshot by packaging/build-arch.sh.
-pkgname=fcitx5-unikey-plus
+pkgname=fcitx5-unikey-qduc
 pkgver=@VERSION@
 pkgrel=1
 pkgdesc='Vietnamese input for Fcitx 5 with a setup assistant'
@@ -17,13 +17,13 @@ sha256sums=('@SHA256@')
 build() {
     cmake -S "$pkgname-$pkgver" -B build \
         -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
-        -DCMAKE_BUILD_TYPE=None -DENABLE_PLUS=ON
+        -DCMAKE_BUILD_TYPE=None -DENABLE_QDUC=ON
     cmake --build build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 }
 
 check() {
-    cmake --build build --target check-unikeyplus-setup
-    desktop-file-validate "$pkgname-$pkgver/setup/unikeyplus-setup.desktop"
+    cmake --build build --target check-unikey-qduc-setup
+    desktop-file-validate "$pkgname-$pkgver/setup/unikey-qduc-setup.desktop"
 }
 
 package() {

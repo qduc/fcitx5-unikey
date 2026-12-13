@@ -2,9 +2,9 @@
 
 [← Trang chính](../README.md) · [Chọn Telex hoặc VNI](go-tieng-viet.md) · [Quay lại bản cũ](#quay-lại-bản-cũ)
 
-[Fedora](#fedora) · [Arch Linux](#arch-linux) · [Ubuntu](#ubuntu) · [Bật và gõ thử](#bật-và-gõ-thử) · [Gỡ UniKey Plus](#gỡ-unikey-plus)
+[Fedora](#fedora) · [Arch Linux](#arch-linux) · [Ubuntu](#ubuntu) · [Bật và gõ thử](#bật-và-gõ-thử) · [Gỡ UniKey (qduc)](#gỡ-unikey-qduc)
 
-## Cài UniKey Plus
+## Cài UniKey (qduc)
 
 Chọn đúng gói cho hệ điều hành của bạn. Nếu đã có UniKey, bạn có thể giữ lại và chuyển giữa hai bộ gõ. Các gói thử nghiệm dưới đây dành cho máy Intel hoặc AMD 64 bit. Chỉ cài tệp từ nguồn bạn tin cậy.
 
@@ -15,7 +15,7 @@ Chọn tệp `.rpm` có chữ `fc44` cho Fedora 44 hoặc `fc45` cho Fedora 45. 
 Nếu dùng Terminal, mở thư mục chứa gói và chạy lệnh sau trên Fedora 45. Với Fedora 44, thay `fc45` bằng `fc44`.
 
 ```bash
-sudo dnf install ./fcitx5-unikey-plus-[0-9]*.fc45.x86_64.rpm
+sudo dnf install ./fcitx5-unikey-qduc-[0-9]*.fc45.x86_64.rpm
 ```
 
 [Bật và gõ thử](#bật-và-gõ-thử). Nếu Fedora báo xung đột phiên bản Qt, hãy chờ bản cập nhật phù hợp của `fcitx5-qt6`. Tránh hạ phiên bản Qt của hệ thống.
@@ -25,20 +25,20 @@ sudo dnf install ./fcitx5-unikey-plus-[0-9]*.fc45.x86_64.rpm
 Gói Arch chưa có trên AUR. Nếu đã có tệp `.pkg.tar.zst`, mở Terminal trong thư mục chứa một phiên bản của gói và chạy
 
 ```bash
-sudo pacman -U ./fcitx5-unikey-plus-[0-9]*-x86_64.pkg.tar.zst
+sudo pacman -U ./fcitx5-unikey-qduc-[0-9]*-x86_64.pkg.tar.zst
 ```
 
 Sau đó [bật và gõ thử](#bật-và-gõ-thử). Nếu muốn tự tạo gói, xem [hướng dẫn cho Arch](../packaging/README.md#arch-linux).
 
 ### Ubuntu
 
-Trên Ubuntu 26.04, bấm đúp vào tệp `fcitx5-unikey-plus_…_amd64.deb` rồi chọn **Cài đặt** (Install). Nếu máy mở trình giải nén, bấm chuột phải vào tệp và chọn mở bằng **App Center**.
+Trên Ubuntu 26.04, bấm đúp vào tệp `fcitx5-unikey-qduc_…_amd64.deb` rồi chọn **Cài đặt** (Install). Nếu máy mở trình giải nén, bấm chuột phải vào tệp và chọn mở bằng **App Center**.
 
 Nếu chỉ cần bộ gõ thông thường, bạn có thể [cài UniKey từ kho phần mềm Ubuntu](#cài-bộ-gõ-trên-ubuntu).
 
 ### Bật và gõ thử
 
-Mở **UniKey Plus** trong danh sách ứng dụng. Nếu đã thấy ô **Kiểu gõ**, bạn có thể bỏ qua bảng này. Nếu Fcitx 5 chưa nhận bản vừa cài, hãy lưu công việc, đăng xuất và đăng nhập lại.
+Mở **Thiết lập UniKey (qduc)** trong danh sách ứng dụng. Nếu đã thấy ô **Kiểu gõ**, bạn có thể bỏ qua bảng này. Nếu Fcitx 5 chưa nhận bản vừa cài, hãy lưu công việc, đăng xuất và đăng nhập lại.
 
 Khi thấy **Fcitx 5 chưa chạy**, hãy ghi lại lựa chọn hiện tại trước khi đổi. Việc chuyển từ IBus sang Fcitx 5 có thể ảnh hưởng đến các bộ gõ khác trong tài khoản.
 
@@ -50,22 +50,22 @@ Khi thấy **Fcitx 5 chưa chạy**, hãy ghi lại lựa chọn hiện tại tr
 | **Mở Input Method (im-config)** trên Ubuntu | Chọn **fcitx5**, xác nhận, đăng xuất rồi đăng nhập lại. |
 | **Fcitx5 trên ArchWiki** hoặc nút hướng dẫn khác | Làm theo hướng dẫn cho môi trường đang dùng. Các trang này viết bằng tiếng Anh. |
 
-1. Khi Fcitx 5 đã chạy, mở lại **UniKey Plus** hoặc bấm **Kiểm tra lại**.
-2. Chọn **Telex**, **VNI** hoặc **VIQR**, rồi bấm **Bật UniKey Plus**. Nếu đã thêm từ trước, bấm **Bật và gõ thử**.
+1. Khi Fcitx 5 đã chạy, mở lại **Thiết lập UniKey (qduc)** hoặc bấm **Kiểm tra lại**.
+2. Chọn **Telex**, **VNI** hoặc **VIQR**, rồi bấm **Bật UniKey (qduc)**. Nếu đã thêm từ trước, bấm **Bật và gõ thử**.
 3. Trong ô gõ thử, gõ `cas` với Telex, `ca1` với VNI hoặc `ca'` với VIQR rồi bấm phím cách. Kết quả là **cá**.
-4. Mở ứng dụng thường dùng, chọn **UniKey Plus** trong trình đơn bộ gõ và thử lại.
+4. Mở ứng dụng thường dùng, chọn **UniKey (qduc)** trong trình đơn bộ gõ và thử lại.
 
-![Cửa sổ UniKey Plus sau khi gõ ca1 bằng VNI](images/unikey-plus.png)
+![Cửa sổ UniKey (qduc) sau khi gõ ca1 bằng VNI](images/unikey-qduc.png)
 
-### Gỡ UniKey Plus
+### Gỡ UniKey (qduc)
 
-Mở **UniKey Plus** và bấm **Gỡ khỏi nhóm**. Thao tác này chỉ bỏ UniKey Plus khỏi nhóm bàn phím hiện tại. Nếu muốn xóa gói phần mềm, dùng trình quản lý phần mềm hoặc chạy lệnh tương ứng.
+Mở **Thiết lập UniKey (qduc)** và bấm **Gỡ khỏi nhóm**. Thao tác này chỉ bỏ UniKey (qduc) khỏi nhóm bàn phím hiện tại. Nếu muốn xóa gói phần mềm, dùng trình quản lý phần mềm hoặc chạy lệnh tương ứng.
 
 | Hệ điều hành | Lệnh gỡ |
 | --- | --- |
-| Fedora | `sudo dnf remove fcitx5-unikey-plus` |
-| Arch Linux | `sudo pacman -R fcitx5-unikey-plus` |
-| Ubuntu | `sudo apt remove fcitx5-unikey-plus` |
+| Fedora | `sudo dnf remove fcitx5-unikey-qduc` |
+| Arch Linux | `sudo pacman -R fcitx5-unikey-qduc` |
+| Ubuntu | `sudo apt remove fcitx5-unikey-qduc` |
 
 Nếu đã đổi bộ gõ của hệ thống, mở lại phần cài đặt đã dùng và chọn mục cũ trước khi đăng xuất và đăng nhập lại.
 
@@ -103,7 +103,7 @@ Tìm **fcitx5-unikey** trong trình quản lý phần mềm của máy. Nếu d�
 
 ## Cài phiên bản của dự án
 
-**Cách biên dịch thủ công.** Cách này thay thế bộ gõ Unikey trong tài khoản của bạn. Nếu đã cài gói UniKey Plus ở trên, hãy bỏ qua phần này.
+**Cách biên dịch thủ công.** Cách này thay thế bộ gõ Unikey trong tài khoản của bạn. Nếu đã cài gói UniKey (qduc) ở trên, hãy bỏ qua phần này.
 
 Hướng dẫn này dành cho máy chạy **Ubuntu 26.04** đã gõ được tiếng Việt bằng UniKey trên Fcitx 5. Bạn sẽ biên dịch bộ gõ từ mã nguồn và cài riêng cho tài khoản đang dùng. **Giữ lại gói UniKey của Ubuntu** để có thể quay lại bản cũ.
 
@@ -131,7 +131,7 @@ Nếu không thấy thông báo thành công, dừng ở đó. Nếu máy báo `
 
 ## Quay lại bản cũ
 
-Nếu đã cài UniKey Plus, xem [cách gỡ theo hệ điều hành](#gỡ-unikey-plus). Nếu đã biên dịch thủ công và muốn dùng lại UniKey của Ubuntu, mở Terminal và chạy
+Nếu đã cài UniKey (qduc), xem [cách gỡ theo hệ điều hành](#gỡ-unikey-qduc). Nếu đã biên dịch thủ công và muốn dùng lại UniKey của Ubuntu, mở Terminal và chạy
 
 ```bash
 bash "$HOME/unikey-cai-tien/scripts/install-user.sh" rollback

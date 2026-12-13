@@ -78,11 +78,11 @@ class Window : public QWidget {
             choose->hide();
             settings->show();
             status->setText(state.enabled
-                ? QString("Đã thêm UniKey Plus vào nhóm “%1” của Fcitx 5.").arg(group)
-                : QString("Thêm UniKey Plus vào nhóm “%1” của Fcitx 5. Các bộ gõ khác vẫn được giữ lại.").arg(group));
+                ? QString("Đã thêm UniKey (qduc) vào nhóm “%1” của Fcitx 5.").arg(group)
+                : QString("Thêm UniKey (qduc) vào nhóm “%1” của Fcitx 5. Các bộ gõ khác vẫn được giữ lại.").arg(group));
             method->setCurrentIndex(method->findText(state.method));
             remove->setVisible(state.enabled);
-            apply->setText(state.enabled ? "&Bật và gõ thử" : "&Bật UniKey Plus");
+            apply->setText(state.enabled ? "&Bật và gõ thử" : "&Bật UniKey (qduc)");
             apply->setEnabled(method->currentIndex() >= 0);
             method->setFocus();
         } catch (const QString &error) {
@@ -107,7 +107,7 @@ class Window : public QWidget {
             QTimer::singleShot(100, field, [this] {
                 if (field->hasFocus() && isActiveWindow()) {
                     try {
-                        activatePlus();
+                        activateFork();
                     } catch (const QString &error) {
                         fail(error);
                     }
@@ -119,7 +119,7 @@ class Window : public QWidget {
     }
 
     QString switchHint() const {
-        auto hint = QString("Nếu chữ chưa có dấu, chọn UniKey Plus từ biểu tượng bàn phím.");
+        auto hint = QString("Nếu chữ chưa có dấu, chọn UniKey (qduc) từ biểu tượng bàn phím.");
         if (!shortcut.isEmpty()) {
             hint += "\nPhím chuyển bộ gõ trên máy này: " + shortcut;
         }
@@ -128,7 +128,7 @@ class Window : public QWidget {
 
 public:
     Window() {
-        setWindowTitle("UniKey Plus");
+        setWindowTitle("Thiết lập UniKey (qduc)");
         setWindowIcon(QIcon::fromTheme("input-keyboard"));
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(28, 24, 28, 20);
@@ -140,7 +140,7 @@ public:
         for (auto *button : {retry, remove, closeButton}) {
             button->setMinimumHeight(fontMetrics().height() + 12);
         }
-        auto *heading = new QLabel("UniKey Plus");
+        auto *heading = new QLabel("UniKey (qduc)");
         auto font = heading->font();
         font.setPointSizeF(font.pointSizeF() * 1.5);
         font.setBold(true);
@@ -156,12 +156,12 @@ public:
         connect(choose, &QPushButton::clicked, this, [this] {
             if (!guidance.executable.isEmpty()) {
                 if (!QProcess::startDetached(guidance.executable, guidance.arguments)) {
-                    QMessageBox::warning(this, "UniKey Plus",
+                    QMessageBox::warning(this, "UniKey (qduc)",
                                          "Không mở được cài đặt. Hãy mở mục này từ menu ứng dụng.");
                 }
             } else if (!guidance.guideUrl.isEmpty() &&
                        !QDesktopServices::openUrl(QUrl(guidance.guideUrl))) {
-                QMessageBox::warning(this, "UniKey Plus",
+                QMessageBox::warning(this, "UniKey (qduc)",
                                      QString("Không mở được trình duyệt. Mở địa chỉ %1.")
                                          .arg(guidance.guideUrl));
             }
@@ -204,7 +204,7 @@ public:
         });
         connect(field, &QLineEdit::textEdited, this, [this](const QString &text) {
             try {
-                if (text.trimmed() == "cá" && usingPlus()) {
+                if (text.trimmed() == "cá" && usingFork()) {
                     feedback->setText(shortcut.isEmpty()
                         ? QString("Đã gõ được tiếng Việt trong ô này.")
                         : QString("Đã gõ được tiếng Việt trong ô này.\nChuyển bộ gõ bằng %1.").arg(shortcut));

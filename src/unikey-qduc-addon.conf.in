@@ -1,9 +1,9 @@
 [Addon]
-Name=UniKey Plus
+Name=UniKey (qduc)
 Category=InputMethod
 Version=@PROJECT_VERSION@
 Enabled=True
-Library=libunikeyplus
+Library=libunikey-qduc
 Type=SharedLibrary
 OnDemand=True
 Configurable=True

@@ -4,7 +4,7 @@
 
 ## Đổi giữa Telex và VNI
 
-Với gói **UniKey Plus**, mở ứng dụng cùng tên, chọn kiểu gõ rồi bấm **Bật và gõ thử**. Với bản **Unikey** của Ubuntu, làm theo các bước dưới đây.
+Với gói **UniKey (qduc)**, mở **Thiết lập UniKey (qduc)**, chọn kiểu gõ rồi bấm **Bật và gõ thử**. Với bản **Unikey** của Ubuntu, làm theo các bước dưới đây.
 
 1. Mở danh sách ứng dụng trên máy, tìm **Cấu Hình Fcitx 5** (Fcitx 5 Configuration). Nếu có biểu tượng bàn phím của Fcitx trên thanh công cụ, bạn cũng có thể bấm chuột phải vào đó và chọn **Configure** (Cấu hình).
 2. Chọn **Unikey** trong danh sách bộ gõ đang dùng, rồi bấm nút có hình bánh răng. [Chưa thấy Unikey?](cai-dat.md#thêm-unikey-vào-danh-sách-bộ-gõ)
@@ -34,7 +34,7 @@ Gõ từ trước rồi thêm dấu ở cuối. Ví dụ, với Telex, gõ `ca` 
 
 ## Tùy chọn gõ
 
-Trong **Cấu Hình Fcitx 5**, chọn **UniKey Plus** (hoặc **Unikey** nếu đã biên dịch thủ công) rồi bấm nút có hình bánh răng. Hãy thử từng tùy chọn một, bấm **OK** sau mỗi lần thay đổi.
+Trong **Cấu Hình Fcitx 5**, chọn **UniKey (qduc)** (hoặc **Unikey** nếu đã biên dịch thủ công) rồi bấm nút có hình bánh răng. Hãy thử từng tùy chọn một, bấm **OK** sau mỗi lần thay đổi.
 
 - **Gõ trực tiếp.** Bật **Immediate Commit Mode**. Thử gõ vài chữ vào thanh địa chỉ. Trình duyệt có thể nhận chữ ngay cả khi bạn chưa bấm phím cách. Trình duyệt vẫn quyết định có hiện gợi ý hay không.
 - **Sửa dấu trên từ đã gõ.** Tắt **Immediate Commit Mode**, rồi bật **Cho phép sửa từ đã gõ (thử nghiệm)** (Allow to modify surrounding text). Trong ghi chú, dùng VNI gõ `ma1` rồi bấm phím cách. Bấm mũi tên trái một lần để con trỏ nằm sát sau chữ **á**. Bấm `2`. Nếu ứng dụng hỗ trợ, **má** sẽ thành **mà**.

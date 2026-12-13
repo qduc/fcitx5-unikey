@@ -351,8 +351,9 @@ void UnikeyEngine::updateUI(InputContext *ic) {
 
 } // namespace fcitx
 
-#ifdef ENABLE_PLUS
-FCITX_ADDON_FACTORY_V2(unikeyplus, fcitx::UnikeyFactory)
+#ifdef ENABLE_QDUC
+// The hyphen in the addon ID cannot appear in a C++ identifier.
+FCITX_ADDON_FACTORY_V2_BACKWARDS(unikey_qduc, fcitx::UnikeyFactory)
 #else
 FCITX_ADDON_FACTORY_V2(unikey, fcitx::UnikeyFactory)
 #endif

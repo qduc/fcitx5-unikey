@@ -12,7 +12,7 @@ ctl() {
     gdbus call --session -d org.fcitx.Fcitx5 -o /controller \
         -m org.fcitx.Fcitx.Controller1."$@"
 }
-fcitx5 -k --disable=all --enable=keyboard,dbus,dbusfrontend,unikey,unikeyplus >"$HOME/log" 2>&1 &
+fcitx5 -k --disable=all --enable=keyboard,dbus,dbusfrontend,unikey,unikey-qduc >"$HOME/log" 2>&1 &
 server=$!
 trap 'kill "$server" || true' EXIT
 trap 'cat "$HOME/log" >&2' ERR
@@ -21,9 +21,9 @@ group=$(ctl CurrentInputMethodGroup | cut -d"'" -f2)
 ctl SetInputMethodGroupInfo "$group" us "[('keyboard-us',''),('unikey','')]"
 original=$(ctl InputMethodGroupInfo "$group")
 stock=$(ctl GetConfig fcitx://config/addon/unikey)
-unikeyplus-setup &
+unikey-qduc-setup &
 app=$!
-window=$(timeout 5 xdotool search --sync --onlyvisible --pid "$app" --name 'UniKey Plus' | head -1)
+window=$(timeout 5 xdotool search --sync --onlyvisible --pid "$app" --name 'Thiết lập UniKey \(qduc\)' | head -1)
 test -n "$window"
 xdotool windowfocus --sync "$window"
 for method in Telex VNI VIQR; do
@@ -34,15 +34,17 @@ for method in Telex VNI VIQR; do
         if [ "$method" = VIQR ]; then keys="ca'"; fi
     fi
     xdotool key alt+b sleep 0.5
-    ctl InputMethodGroupInfo "$group"
-    ctl GetConfig fcitx://config/addon/unikeyplus | grep -Fq "'InputMethod': <'$method'>"
-    ctl CurrentInputMethod | grep -q unikeyplus
+    entries=$(ctl InputMethodGroupInfo "$group")
+    [[ "$entries" == *"'unikey'"* && "$entries" == *"'unikey-qduc'"* ]]
+    ctl GetConfig fcitx://config/addon/unikey-qduc | grep -Fq "'InputMethod': <'$method'>"
+    ctl CurrentInputMethod | grep -q unikey-qduc
     xdotool type --delay 100 "$keys"
     xdotool key space sleep 0.3 key ctrl+a ctrl+c sleep 0.2
     text=$(timeout 3 xclip -selection clipboard -o)
     echo "$method: $text"
     test "$text" = "cá "
 done
+test -s "$HOME/.config/fcitx5/conf/unikey-qduc.conf"
 xdotool key alt+g sleep 0.4
 test "$(ctl InputMethodGroupInfo "$group")" = "$original"
 test "$(ctl GetConfig fcitx://config/addon/unikey)" = "$stock"

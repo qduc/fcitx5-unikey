@@ -1,6 +1,6 @@
 [InputMethod]
-Name=UniKey Plus
+Name=UniKey (qduc)
 Icon=input-keyboard
 LangCode=vi
-Addon=unikeyplus
+Addon=unikey-qduc
 Configurable=True

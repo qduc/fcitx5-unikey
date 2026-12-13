@@ -2,7 +2,7 @@
 
 [Tiếng Việt](cai-dat.md) · [English overview](../README.en.md)
 
-## UniKey Plus packages
+## UniKey (qduc) packages
 
 See the [Fedora, Arch and Ubuntu recipes](../packaging/README.md) for side-by-side packages.
 The rest of this guide describes the original addon identity.
@@ -72,7 +72,7 @@ sudo cmake --install build
 
 ### Build Options
 
-- `-DENABLE_PLUS=ON` selects the separate Fcitx5 addon and Qt 6 setup assistant.
+- `-DENABLE_QDUC=ON` selects the separate Fcitx5 addon and Qt 6 setup assistant.
   This profile excludes the upstream editors, translations, native IBus and
   regular test targets. Run the installed-package smoke test separately.
 

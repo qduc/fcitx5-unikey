@@ -4,8 +4,8 @@
 #ifndef UNIKEY_IDENTITY_H
 #define UNIKEY_IDENTITY_H
 
-#ifdef ENABLE_PLUS
-#define UNIKEY_ADDON_ID "unikeyplus"
+#ifdef ENABLE_QDUC
+#define UNIKEY_ADDON_ID "unikey-qduc"
 #else
 #define UNIKEY_ADDON_ID "unikey"
 #endif

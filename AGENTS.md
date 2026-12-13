@@ -50,7 +50,7 @@ has repeatedly triggered SELinux desktop alerts, even with escalated execution.
 Do not weaken SELinux policy or suppress alerts to work around this.
 
 Use CI for builds and tests that require another distribution. For Fedora, Arch
-and Ubuntu, see the [UniKey Plus workflow](.github/workflows/plus.yml) and
+and Ubuntu, see the [UniKey (qduc) workflow](.github/workflows/qduc.yml) and
 [package checks](packaging/README.md#verification). If CI is unavailable,
 run the applicable native checks and report which distribution-specific checks
 remain unverified.
