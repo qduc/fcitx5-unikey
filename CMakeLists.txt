@@ -2,6 +2,20 @@ cmake_minimum_required(VERSION 3.6)
 
 project(fcitx5-unikey VERSION 5.1.13)
 
+option(ENABLE_QDUC "Build the side-by-side UniKey (qduc) addon and setup assistant" OFF)
+option(ENABLE_IBUS "Build native IBus input method" OFF)
+
+# A fresh development build overrides only the current account's Fcitx addon.
+set(UNIKEY_USER_INSTALL OFF)
+if(NOT ENABLE_QDUC AND NOT ENABLE_IBUS AND NOT "$ENV{HOME}" STREQUAL "")
+    if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+        set(CMAKE_INSTALL_PREFIX "$ENV{HOME}/.local" CACHE PATH "Install prefix" FORCE)
+    endif()
+    if(CMAKE_INSTALL_PREFIX STREQUAL "$ENV{HOME}/.local")
+        set(UNIKEY_USER_INSTALL ON)
+    endif()
+endif()
+
 set(REQUIRED_FCITX_VERSION 5.1.13)
 find_package(ECM 1.0.0 REQUIRED)
 set(CMAKE_MODULE_PATH ${ECM_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake" ${CMAKE_MODULE_PATH})
@@ -16,8 +30,6 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR};\$ORIGIN")
 
 
-option(ENABLE_QDUC "Build the side-by-side UniKey (qduc) addon and setup assistant" OFF)
-option(ENABLE_IBUS "Build native IBus input method" OFF)
 option(ENABLE_QT "Enable Qt based macro editor" On)
 option(ENABLE_TEST "Build Test" On)
 option(ENABLE_COVERAGE "Build the project with gcov support (Need ENABLE_TEST=On)" Off)
@@ -57,7 +69,7 @@ if (ENABLE_QT)
   add_subdirectory(keymap-editor)
 endif (ENABLE_QT)
 
-if(NOT ENABLE_QDUC)
+if(NOT ENABLE_QDUC AND NOT UNIKEY_USER_INSTALL)
     add_subdirectory(po)
 endif()
 add_subdirectory(unikey)
@@ -69,7 +81,7 @@ add_subdirectory(vni)
 add_subdirectory(src)
 if(ENABLE_QDUC)
     add_subdirectory(setup)
-else()
+elseif(NOT UNIKEY_USER_INSTALL)
     add_subdirectory(data)
 endif()
 if(ENABLE_IBUS)
@@ -88,7 +100,7 @@ if (ENABLE_TEST)
     endif()
 endif ()
 
-if(NOT ENABLE_QDUC)
+if(NOT ENABLE_QDUC AND NOT UNIKEY_USER_INSTALL)
     fcitx5_translate_desktop_file(org.fcitx.Fcitx5.Addon.Unikey.metainfo.xml.in
         org.fcitx.Fcitx5.Addon.Unikey.metainfo.xml XML)
 

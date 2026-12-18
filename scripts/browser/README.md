@@ -149,13 +149,9 @@ text. Both Konsole paths ignored native deletion in the Readline fixture.
 
 ## User override
 
-For a machine with the system UniKey input method already installed,
-`scripts/install-user.sh` copies the built module under
-`~/.local/lib/fcitx5-unikey` and writes a per-user Fcitx addon descriptor.
-This pins the module until you update it or run
-`scripts/install-user.sh rollback` to disable the override. Log out and back
-in after either change. Neither operation restarts the running input method
-or changes your typing preferences.
+Follow the [CMake install and rollback instructions](../../docs/building.md#try-it-for-one-account).
+Log out and back in after either change. Neither operation restarts the
+running input method or changes your typing preferences.
 
 ## Firefox diagnostics
 

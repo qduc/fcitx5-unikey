@@ -2,6 +2,8 @@
 
 [Tiếng Việt](README.md) · [Download UniKey (qduc)](https://github.com/qduc/fcitx5-unikey/releases/latest) · [Build packages](packaging/README.md) · [Build, install and roll back](docs/building.md) · [Architecture](docs/architecture.md)
 
+A fresh standard Fcitx5 build defaults to a [per-account override](docs/building.md#try-it-for-one-account) in `~/.local`. This is separate from the side-by-side UniKey (qduc) packages.
+
 A Vietnamese input method engine for [Fcitx 5](https://github.com/fcitx/fcitx5), based on the Unikey engine.
 
 ## Origin and Rationale

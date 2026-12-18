@@ -113,6 +113,11 @@ both link the composition libraries. The [top-level build](../CMakeLists.txt)
 also provides optional Qt [macro](../macro-editor/) and [keymap](../keymap-editor/)
 editors. These tools run separately from key handling.
 
+The default [per-account installation](building.md#try-it-for-one-account)
+overrides the distribution's `unikey` addon with a local library and descriptor.
+It reuses the installed input method registration and editors. An explicit
+`/usr` prefix installs the complete system layout instead.
+
 For a change to editing rules, start with the [standalone core tests](../core/README.md).
 For delivery problems, compare the [host tests](../test/CMakeLists.txt) with
 [observed client behavior](compatibility-results.md).

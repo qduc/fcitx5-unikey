@@ -121,9 +121,9 @@ Hướng dẫn này dành cho máy chạy **Ubuntu 26.04** đã gõ được ti�
    ```bash
    git clone --depth 1 https://github.com/qduc/fcitx5-unikey.git "$HOME/unikey-cai-tien" &&
    cd "$HOME/unikey-cai-tien" &&
-   cmake -S . -B build -DENABLE_QT=OFF -DENABLE_TEST=OFF -DCMAKE_BUILD_TYPE=Release &&
+   cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DENABLE_QT=OFF -DENABLE_TEST=OFF -DCMAKE_BUILD_TYPE=Release &&
    cmake --build build --parallel 2 &&
-   bash scripts/install-user.sh install
+   cmake --install build
    ```
 
 4. Khi thấy dòng **Installed … for next login**, lưu công việc rồi đăng xuất và đăng nhập lại. Giữ thư mục `unikey-cai-tien` để có thể quay lại bản cũ.
@@ -136,7 +136,7 @@ Nếu không thấy thông báo thành công, hãy dừng lại tại bước n�
 Nếu đã cài UniKey (qduc), xem [cách gỡ theo hệ điều hành](#gỡ-unikey-qduc). Nếu đã biên dịch thủ công và muốn dùng lại UniKey của Ubuntu, mở Terminal và chạy lệnh sau:
 
 ```bash
-bash "$HOME/unikey-cai-tien/scripts/install-user.sh" rollback
+cmake --build "$HOME/unikey-cai-tien/build" --target rollback
 ```
 
 Khi thấy **System UniKey will load at next login**, lưu công việc, đăng xuất và đăng nhập lại. Lệnh này tắt phiên bản của dự án cho tài khoản của bạn, vẫn giữ các tệp đã tải và tùy chọn gõ.

@@ -21,4 +21,6 @@ target_link_libraries(fcitx5-unikey-macro-editor
     unikey-lib
     )
 
-install(TARGETS fcitx5-unikey-macro-editor DESTINATION ${CMAKE_INSTALL_LIBDIR}/fcitx5/qt${QT_MAJOR_VERSION})
+if(NOT UNIKEY_USER_INSTALL)
+    install(TARGETS fcitx5-unikey-macro-editor DESTINATION ${CMAKE_INSTALL_LIBDIR}/fcitx5/qt${QT_MAJOR_VERSION})
+endif()

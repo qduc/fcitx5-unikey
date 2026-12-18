@@ -29,6 +29,15 @@ else()
     configure_file(unikey-addon.conf.in.in unikey-addon.conf.in)
     fcitx5_translate_desktop_file("${CMAKE_CURRENT_BINARY_DIR}/unikey-addon.conf.in" unikey-addon.conf)
 endif()
+if(UNIKEY_USER_INSTALL)
+    configure_file(UserOverride.cmake.in UserOverride.cmake @ONLY)
+    install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/UserOverride.cmake")
+    add_custom_target(rollback
+        COMMAND "${CMAKE_COMMAND}" -DROLLBACK=ON -P "${CMAKE_CURRENT_BINARY_DIR}/UserOverride.cmake"
+        VERBATIM)
+    return()
+endif()
+
 install(TARGETS ${unikey_addon} DESTINATION "${CMAKE_INSTALL_LIBDIR}/fcitx5")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${unikey_addon}.conf" DESTINATION "${CMAKE_INSTALL_DATADIR}/fcitx5/inputmethod" COMPONENT config)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${unikey_addon}-addon.conf" RENAME "${unikey_addon}.conf" DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon" COMPONENT config)

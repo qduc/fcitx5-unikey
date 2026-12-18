@@ -26,6 +26,8 @@ Mặc định cả hai tùy chọn này đều tắt. [Cách bật và tắt t�
 
 Nếu chỉ cần gõ tiếng Việt thông thường, bạn có thể [dùng UniKey có sẵn trong Ubuntu](docs/cai-dat.md#cài-bộ-gõ-trên-ubuntu).
 
+Nếu muốn [tự biên dịch từ mã nguồn](docs/cai-dat.md#cài-phiên-bản-của-dự-án), hãy giữ lại gói UniKey của hệ điều hành. Khác với gói **UniKey (qduc)**, bản tự biên dịch mặc định thay thế UniKey chỉ trong tài khoản của bạn. Dùng `cmake --install build` để cài và `cmake --build build --target rollback` để [quay lại bản cũ](docs/cai-dat.md#quay-lại-bản-cũ).
+
 ## Gõ thử
 
 Mở **Thiết lập UniKey (qduc)**. Nếu thấy **Fcitx 5 chưa chạy**, hãy [xem cách bật Fcitx 5](docs/cai-dat.md#bật-và-gõ-thử). Trên GNOME, cài gói UniKey không tự chuyển từ IBus sang Fcitx 5.

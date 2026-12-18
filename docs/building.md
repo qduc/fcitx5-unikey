@@ -44,21 +44,32 @@ sudo dnf install gcc-c++ cmake extra-cmake-modules gettext fcitx5-devel fcitx5-q
 ### Build
 
 ```bash
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
 ### Try it for one account
 
-Keep the system Fcitx5 UniKey package installed. After a successful build,
-run `bash scripts/install-user.sh install`, then sign out and back in. This
-overrides the addon library for your account only. The system still provides
-the input method registration, translations and optional editors.
+Keep the system Fcitx5 UniKey package installed. It provides the input method
+registration, translations and optional editors. A fresh standard Fcitx5 build
+defaults to `$HOME/.local`. The explicit prefix above also updates older build
+directories. Select the prefix at configure time, not with `cmake --install --prefix`.
+Use separate build directories for the IBus, qduc and system profiles.
 
-To restore the system addon, run `bash scripts/install-user.sh rollback`
-from the same checkout, then sign out and back in. The script disables the
-override. It leaves the local library and user preferences in place.
+After building, run `cmake --install build` without sudo, then restart Fcitx5
+or sign out and back in. With Unix Makefiles, `make -C build install` builds
+and installs in one step. CMake replaces `~/.local/lib/fcitx5-unikey/libunikey.so`
+atomically, keeps the previous distinct library as `libunikey.so.previous`
+and sets `Library` in `${XDG_DATA_HOME:-$HOME/.local/share}/fcitx5/addon/unikey.conf`.
+
+On KDE Wayland, restarting the Fcitx5 service alone can leave it without
+KWin's input method connection. If that happens, reselect Fcitx 5 in KDE's
+virtual keyboard settings or sign out and back in.
+
+To restore the system addon, run `cmake --build build --target rollback`,
+then sign out and back in. This disables the override without removing the
+local library or changing your preferences.
 
 ### System-wide installation
 
@@ -67,7 +78,9 @@ This installs files under the configured prefix. Remove the distribution's
 Disable any per-user override before testing a system installation.
 
 ```bash
-sudo cmake --install build
+cmake -S . -B build-system -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+cmake --build build-system --parallel
+sudo cmake --install build-system
 ```
 
 ### Build Options
