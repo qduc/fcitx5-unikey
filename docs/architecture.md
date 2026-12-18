@@ -78,6 +78,12 @@ policy. The [editor contract](../core/README.md) measures positions in Unicode
 code points. Hosts convert platform offsets and apply the returned edits in
 order. A request to delete text does not establish that the client deleted it.
 
+With spell checking and automatic restoration enabled, UniKey evaluates the
+word when Space arrives (VNI `e2e` displays `èe` until then). In Immediate
+Commit, the editor sends the restored spelling and space as one replacement
+only if the snapshot confirms the word and caret. Otherwise it inserts just
+the space. Preedit finalizes the spelling before committing it.
+
 For clients with delayed feedback, the host may hold a rewrite while it
 checks the source word and caret. A timeout alone never authorizes deletion.
 Focus changes, selections and unexpected caret moves can invalidate the

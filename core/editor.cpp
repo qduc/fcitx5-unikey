@@ -303,10 +303,22 @@ Result Editor::handle(Event event, const Context &context) {
             composer_->restoreRaw(text_);
         }
         if (immediate) {
+            bool spaceIncluded = false;
             if (event.rawSpace) {
                 replace(session_.word(), text_);
+            } else if (session_.active() && text_ == session_.word() &&
+                       confirmsWord(context.snapshot, text_)) {
+                // UniKey checks invalid spellings on the word break itself.
+                // Only rewrite a confirmed word, including Space in that edit.
+                composer_->apply({event.key}, text_);
+                if (text_ != session_.word() + " ") {
+                    replace(session_.word(), text_);
+                    spaceIncluded = true;
+                }
             }
-            commit(" ");
+            if (!spaceIncluded) {
+                commit(" ");
+            }
             session_.clearWord();
         } else {
             text_ += ' ';

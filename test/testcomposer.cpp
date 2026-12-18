@@ -72,4 +72,28 @@ int main() {
     host.send({EventType::Restore});
     check(host.document == "mẹ" && !host.editor.history().active(),
           "do not overwrite a different word at the same offset");
+
+    for (bool immediate : {false, true}) {
+        for (bool restore : {false, true}) {
+            UnikeyOptions options{};
+            options.spellCheckEnabled = true;
+            options.autoNonVnRestore = restore;
+            method.setOptions(&options);
+            fcitx::UnikeyComposer engine(&method);
+            Host input(engine);
+            input.surrounding = immediate;
+            input.type("e2e ");
+            check(input.document == (restore ? "e2e " : "èe "),
+                  immediate ? "immediate VNI auto restore" : "preedit VNI auto restore");
+            input.type("tie6ng1 ");
+            check(input.document.ends_with(" tiếng "), "keep valid VNI spelling");
+            if (immediate && restore) {
+                const auto prefix = input.document;
+                input.type("e2e");
+                input.document = prefix + "me";
+                input.type(" ");
+                check(input.document == prefix + "me ", "do not restore over changed text");
+            }
+        }
+    }
 }
